@@ -2,17 +2,18 @@
 
 **English** · [简体中文](local-setup.zh-CN.md)
 
-Clone AI is a macOS desktop application. The window is served by a resident
-local runtime (`src/desktop-sidecar.ts`) over loopback; the runtime owns the
-journal, memory, scheduling, approvals and Cloudark. Nothing leaves the
-device unless you configure an external model or integration.
+Clone AI is a local-first desktop application for macOS and Windows (Beta). The
+window is served by a resident local runtime (`src/desktop-sidecar.ts`) over
+loopback; the runtime owns the journal, memory, scheduling, approvals and
+Cloudark. Nothing leaves the device unless you configure an external model or
+integration.
 
 **Naming:** 云舟（Cloudark）is Clone AI's orchestrator; internal event and config identifiers such as `main_agent.turn_*` and `maxConcurrentMainAgents` keep their historical names.
 
 ## 1. Requirements
 
-- macOS (Apple Silicon or Intel), with Xcode Command Line Tools (`swiftc`,
-  `codesign`).
+- macOS 13.5+ on Apple Silicon with Xcode Command Line Tools (`swiftc`,
+  `codesign`), or Windows with the Tauri build prerequisites.
 - Node.js 26+ — the runtime runs TypeScript directly, with no build step.
 - Git.
 
@@ -58,10 +59,12 @@ home. There is no browser preview: the installed window is the only UI. Use
 
 ## 4. Configure the model
 
-Open **设置 → Agent**. Apply a model exposed by the local Magpie gateway, or set
-the endpoint and key there. The key is write-only: after saving, the app shows
-only that it is stored. `CLONE_AI_NATIVE_MODEL`, `CLONE_AI_NATIVE_BASE_URL` and
-`CLONE_AI_NATIVE_API_KEY` remain available for development.
+Open **设置 → 模型与账号** to import a subscription account, add an API-key
+profile, or connect the local Magpie gateway. **设置 → Agent** keeps the gateway,
+built-in worker and runtime connection. Keys are write-only: after saving, the app
+shows only that they are stored. `CLONE_AI_NATIVE_MODEL`,
+`CLONE_AI_NATIVE_BASE_URL` and `CLONE_AI_NATIVE_API_KEY` remain available for
+development.
 
 ### Cloudark runtime
 
@@ -80,16 +83,19 @@ per-turn and not stored in the ledger.
   result that needs review. When Cloudark needs a choice it asks with
   2–4 buttons in the chat; your click resumes the same turn. Pending approvals
   and reviews from every task are docked at the top of the conversation you are
-  reading; the macOS notification is only a hint, not the place to answer, and
-  no task page has to be opened.
+  reading; no task page has to be opened.
+- **设置 → 模型与账号** — subscription login, API import, local model profiles
+  and connection status.
+- **设置 → Agent** — gateway, built-in worker and runtime connection.
+- **设置 → 工具与技能** — MCP servers, skills and computer-use installation state.
 - **设置 → 权限与安全** — per-domain autonomy and owner-written standing
   policies. Every change is journaled.
 - **设置 → 记忆与数据** — the memory library, governed changes and undo, and
   **导出全部数据**: pick a folder and the runtime writes a timestamped archive
   (manifest + copied data) outside the clone home.
 - **设置 → 上下文** — compactions and full-history search.
-- **设置 → 手机通道** — WhatsApp binding and the public webhook tunnel.
-- **设置 → 审计与评估** — runs, Cloudark turns, Agent invocations, bad cases,
+- **设置 → 情境与配置** — current situation and configuration.
+- **设置 → 审计与轨迹** — runs, Cloudark turns, Agent invocations, bad cases,
   self-check rounds, improvement suggestions, and cancellation of an active run.
 
 ## 6. Workers
@@ -100,12 +106,48 @@ made, and its token usage is recorded exactly.
 
 | Worker | How it runs | Set up |
 | --- | --- | --- |
-| Native worker | In-process loop against an OpenAI-compatible endpoint | Configure it in 设置 → Agent |
+| Native worker | In-process loop against the selected model account | Configure it in 设置 → 模型与账号 / Agent |
 
 Black-box CLI workers (Claude Code, Codex, the Pi CLI, opencode) were removed.
 A CLI hides its tool calls and credentials from the Kernel, so the harness can
-neither audit nor gate them. The `external` role has no provider until a
-governed action connector exists.
+neither audit nor gate them. The `external` role has no default provider;
+external actions run through a configured governed action connector after
+exact owner approval.
+
+### Governed action connectors
+
+The SMTP email action connector is configured in `<clone home>/connectors.json`
+under `actions`; credentials are named by environment variable, never stored:
+
+```json
+{
+  "actions": [{
+    "id": "email-action",
+    "enabled": true,
+    "kind": "smtp",
+    "host": "smtp.example.com",
+    "port": 587,
+    "from": "owner@example.com",
+    "to": "owner@example.com",
+    "user": "owner",
+    "passwordEnv": "CLONE_AI_SMTP_PASSWORD",
+    "startTls": true
+  }]
+}
+```
+
+The Main Agent sees the configured action in its briefing. A worker receives
+the generated `connector_action` tool only after the owner approves an
+`external_side_effect` step whose scope covers `network:<host>:write`; the
+Kernel re-checks the approval and scope and records the receipt. Calendar and
+third-party action connectors are not wired yet.
+
+For desktop setup, open **Settings → Tools → 连接邮箱**. Choose Gmail/Google,
+Outlook/Microsoft, QQ Mail, 163 Mail, iCloud or custom SMTP; the wizard opens
+the provider login and authorization-code page, pre-fills host/port/TLS, and
+saves the declaration to `connectors.json` while keeping the authorization code
+in a 0600 `connectors-secrets.json` file. The status API never returns the
+code.
 
 ### Worker concurrency
 
@@ -138,32 +180,33 @@ turn without a restart.
 | Item | Location |
 | --- | --- |
 | Clone home | `~/.clone` (or `CLONE_AI_DATA_DIR`) |
-| Journal | `<clone home>/journal.jsonl` (`CLONE_AI_JOURNAL=sqlite` for WAL) |
+| Journal | `<clone home>/journal.sqlite3` (legacy `journal.jsonl` imported once; `CLONE_AI_JOURNAL=jsonl` for compatibility) |
 | Memory | `<clone home>/memory-index.db` + `<clone home>/memory/*.md` |
 | Bad cases | `<clone home>/reporting/bad-cases.md` |
 | Authority | `<clone home>/policies.json` |
 | Failure taxonomy | `<clone home>/outcomes/failures.json` |
-| Isolated workspaces | `<clone home>/isolated-workspaces/` |
+| Agent worktrees | `<clone home>/isolated-workspaces/` |
 | Owner export | The folder you choose in 设置 → 记忆与数据 |
 | Env template | `.env.example` in the repo (names only, never secret values) |
 
 ## 8. Platform notes
 
-- **macOS**: worker processes run in their own POSIX process group and are
-  terminated as a group. The app requires Xcode Command Line Tools to build.
+- **macOS**: MCP server and command child processes run in their own POSIX
+  process group and are terminated as a group. The app requires Xcode Command
+  Line Tools to build.
 - **Windows**: the Tauri shell is still buildable with
   `npm run desktop:build`; `.cmd` shims are resolved to their real executables,
-  and worker process trees are terminated with `taskkill /T` on timeout.
+  and child process trees are terminated with `taskkill /T` on timeout.
 
 ## 9. First-run checklist
 
 1. `npm run desktop:mac:build` then `open "dist/Clone AI.app"` → the window opens.
-2. 设置 → Agent: configure a model, then send one message → Cloudark replies.
-3. 审计与评估 → 运行记录 shows the run.
-4. 设置 → 权限与安全: files, shell and network default to 全部放行 (`allow_all`): a step needs no per-target scope and external/irreversible work does not ask, while protected locations stay closed. Choose 批准 for scoped approvals, or 自动执行 for model-judged scopes with external confirmation.
+2. 设置 → 模型与账号: configure a model account, then send one message → Cloudark replies.
+3. 审计与轨迹 → 运行记录 shows the run.
+4. 设置 → 权限与安全: domains default to Auto (`act_auto`); protected locations stay closed and external or irreversible work still follows the approval gate unless you explicitly choose 完全允许 (`allow_all`). Choose 批准 (`ask`) for scoped approvals or 观察 (`observe`) to deny writes.
 5. 设置 → 记忆与数据 → 导出全部数据: export once, inspect `manifest.json`, then
    move the folder somewhere you can keep.
-6. 审计与评估 → 坏案例 starts accumulating failures — that file drives your
+6. 审计与轨迹 → 坏案例 starts accumulating failures — that file drives your
    optimization loop.
 
 ## 10. Maintenance entry points

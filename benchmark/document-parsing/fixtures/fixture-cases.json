@@ -1,9 +1,14 @@
 {
   "name": "document-parsing-quality-v1",
+  "version": "1",
+  "split": "development",
+  "source": "benchmark/document-parsing/fixtures/fixture-cases.json",
   "generatedAt": "2026-12-25T10:42:45.415720+00:00",
   "cases": [
     {
       "id": "pdf_report",
+      "bucket": "positive",
+      "difficulty": "L2",
       "file": "pdf_report.pdf",
       "mimeType": "application/pdf",
       "category": "PDF",
@@ -52,6 +57,8 @@
     },
     {
       "id": "pdf_columns",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "file": "pdf_columns.pdf",
       "mimeType": "application/pdf",
       "category": "PDF",
@@ -80,6 +87,8 @@
     },
     {
       "id": "pdf_chinese",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "file": "pdf_chinese.pdf",
       "mimeType": "application/pdf",
       "category": "PDF · CJK",
@@ -98,6 +107,8 @@
     },
     {
       "id": "pdf_scanned",
+      "bucket": "boundary",
+      "difficulty": "L4",
       "file": "pdf_scanned.pdf",
       "mimeType": "application/pdf",
       "category": "Scanned PDF",
@@ -117,6 +128,8 @@
     },
     {
       "id": "docx_report",
+      "bucket": "positive",
+      "difficulty": "L2",
       "file": "docx_report.docx",
       "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       "category": "DOCX",
@@ -160,6 +173,8 @@
     },
     {
       "id": "xlsx_finance",
+      "bucket": "positive",
+      "difficulty": "L2",
       "file": "xlsx_finance.xlsx",
       "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       "category": "XLSX",
@@ -208,6 +223,8 @@
     },
     {
       "id": "pptx_deck",
+      "bucket": "positive",
+      "difficulty": "L2",
       "file": "pptx_deck.pptx",
       "mimeType": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
       "category": "PPTX",
@@ -256,6 +273,8 @@
     },
     {
       "id": "odt_brief",
+      "bucket": "positive",
+      "difficulty": "L2",
       "file": "odt_brief.odt",
       "mimeType": "application/vnd.oasis.opendocument.text",
       "category": "ODF",
@@ -294,6 +313,8 @@
     },
     {
       "id": "ods_budget",
+      "bucket": "positive",
+      "difficulty": "L2",
       "file": "ods_budget.ods",
       "mimeType": "application/vnd.oasis.opendocument.spreadsheet",
       "category": "ODF",
@@ -332,6 +353,8 @@
     },
     {
       "id": "odp_roadmap",
+      "bucket": "positive",
+      "difficulty": "L2",
       "file": "odp_roadmap.odp",
       "mimeType": "application/vnd.oasis.opendocument.presentation",
       "category": "ODF",
@@ -375,6 +398,8 @@
     },
     {
       "id": "epub_book",
+      "bucket": "positive",
+      "difficulty": "L2",
       "file": "epub_book.epub",
       "mimeType": "application/epub+zip",
       "category": "EPUB",
@@ -413,6 +438,8 @@
     },
     {
       "id": "rtf_note",
+      "bucket": "positive",
+      "difficulty": "L2",
       "file": "rtf_note.rtf",
       "mimeType": "application/rtf",
       "category": "RTF",
@@ -436,6 +463,8 @@
     },
     {
       "id": "eml_mail",
+      "bucket": "positive",
+      "difficulty": "L2",
       "file": "eml_mail.eml",
       "mimeType": "message/rfc822",
       "category": "EML",
@@ -459,6 +488,8 @@
     },
     {
       "id": "image_invoice",
+      "bucket": "boundary",
+      "difficulty": "L4",
       "file": "scan_invoice.png",
       "mimeType": "image/png",
       "category": "Image OCR",
@@ -478,6 +509,8 @@
     },
     {
       "id": "image_invoice_zh",
+      "bucket": "boundary",
+      "difficulty": "L4",
       "file": "scan_invoice_zh.png",
       "mimeType": "image/png",
       "category": "Image OCR · CJK",
@@ -497,6 +530,8 @@
     },
     {
       "id": "xls_legacy",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "file": "xlsx_finance.xls",
       "mimeType": "application/vnd.ms-excel",
       "category": "Legacy XLS",

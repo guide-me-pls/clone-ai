@@ -22,17 +22,18 @@ closed.
 
 ## Enable it
 
-The default remains the transparent local demo planner, so local demos never
-make a paid API request unexpectedly.
+The default remains the transparent local fallback planner, so local runs never
+make a paid API request unexpectedly. Set the environment before starting the
+desktop app or daemon:
 
-```powershell
-$env:CLONE_AI_PLANNER = "openai"
-$env:OPENAI_API_KEY = "..."
-$env:CLONE_AI_PLANNER_MODEL = "gpt-5"
-npm run demo
+```bash
+export CLONE_AI_PLANNER=openai
+export OPENAI_API_KEY=...
+export CLONE_AI_PLANNER_MODEL=gpt-5
+npm run desktop:dev
 ```
 
-Unset `CLONE_AI_PLANNER` to use the offline `buildDemoPlan()` fallback.
+Unset `CLONE_AI_PLANNER` to use the offline deterministic planner fallback.
 
 ## Boundary
 

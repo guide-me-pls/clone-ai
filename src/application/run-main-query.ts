@@ -51,6 +51,8 @@ export interface MainAgentQueryOptions {
   mcpWriteTools?: boolean;
   /** Restrict tool table to screen MCP tools (+ view_image) for pixel benchmarks. 纯像素基准专用：仅开放屏幕工具。 */
   pixelOnly?: boolean;
+  /** Restrict tool table to interactive MCP tools with a neutral computer-use prompt. 仅开放交互式 MCP 工具并使用中性 computer-use 指引。 */
+  mcpOnly?: boolean;
   /** Optional attribution tag sent as User-Agent to the gateway (benchmark only). 基准归因用网关 User-Agent 标签。 */
   requestTag?: string;
   /**
@@ -98,6 +100,10 @@ export interface MainAgentQueryOptions {
    */
   model?: string;
   effort?: string;
+  /** Opt-in per-call Main Agent effort policy; fixed is the default. 可选的主 Agent 逐调用强度策略；默认 fixed。 */
+  effortPolicy?: "fixed" | "auto";
+  /** Sticky target effort for auto escalation; defaults to high. auto 升级的粘性目标，默认 high。 */
+  escalationEffort?: string;
   /** The owner-question broker; without it the Main Agent cannot ask with buttons. 所有者提问经纪人；没有它 Main Agent 无法用按钮提问。 */
   questions?: OwnerQuestionBroker;
 }
@@ -187,12 +193,15 @@ export async function runMainAgentQuery(
           ...(options.imageTools === undefined ? {} : { imageTools: options.imageTools }),
           ...(options.mcpWriteTools === undefined ? {} : { mcpWriteTools: options.mcpWriteTools }),
           ...(options.pixelOnly === undefined ? {} : { pixelOnly: options.pixelOnly }),
+          ...(options.mcpOnly === undefined ? {} : { mcpOnly: options.mcpOnly }),
           ...(options.requestTag === undefined ? {} : { requestTag: options.requestTag }),
           ...(options.documents === undefined ? {} : { documents: options.documents }),
           ...(options.signal === undefined ? {} : { signal: options.signal }),
           ...(options.onToolEvent === undefined ? {} : { onToolEvent: options.onToolEvent }),
           ...(options.model === undefined ? {} : { model: options.model }),
           ...(options.effort === undefined ? {} : { effort: options.effort }),
+          ...(options.effortPolicy === undefined ? {} : { effortPolicy: options.effortPolicy }),
+          ...(options.escalationEffort === undefined ? {} : { escalationEffort: options.escalationEffort }),
           ...(options.questions === undefined ? {} : { questions: options.questions }),
           onMetadata: (metadata) => audit.note(metadata),
         });

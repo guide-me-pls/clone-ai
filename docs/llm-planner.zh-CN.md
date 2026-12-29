@@ -20,16 +20,17 @@ Planner 必须返回一次严格的 `create_work_plan` Function Call。Clone AI 
 
 ## 启用方式
 
-默认仍使用透明的本地 Demo Planner，因此本地 Demo 不会意外产生付费 API 调用。
+默认仍使用透明的本地回退 Planner，因此本地运行不会意外产生付费 API 调用。在启动桌面
+应用或 daemon 前设置环境变量：
 
-```powershell
-$env:CLONE_AI_PLANNER = "openai"
-$env:OPENAI_API_KEY = "..."
-$env:CLONE_AI_PLANNER_MODEL = "gpt-5"
-npm run demo
+```bash
+export CLONE_AI_PLANNER=openai
+export OPENAI_API_KEY=...
+export CLONE_AI_PLANNER_MODEL=gpt-5
+npm run desktop:dev
 ```
 
-取消设置 `CLONE_AI_PLANNER` 后，会使用离线的 `buildDemoPlan()` 回退策略。
+取消设置 `CLONE_AI_PLANNER` 后，会使用离线的确定性 Planner 回退策略。
 
 ## 边界
 

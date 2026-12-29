@@ -2,15 +2,15 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-This benchmark measures the **harness**, not the model: whether the black-box
+This benchmark measures the **harness**, not the model: whether the native
 execution path (orchestration, dependency waves, evidence, verification,
-recovery) reliably completes fixed tasks against a **real provider CLI**. It
+recovery) reliably completes fixed tasks against a **configured model account**. It
 is deliberately small and cheap so it can run before every upgrade.
 
 ## Run
 
-The benchmark runs through the in-process native worker; there is no CLI to
-sandbox or consent to.
+The benchmark runs through the in-process native worker; there is no external
+CLI to launch.
 
 ```bash
 CLONE_AI_NATIVE_MODEL=<model-id> CLONE_AI_NATIVE_BASE_URL=<openai-compatible-url> \
@@ -154,7 +154,7 @@ case carries a `provenance` of `agent` or `incident`. None of them is an owner
 label: the owner has labeled no run yet.
 
 The gate measures the rules around the model, not model quality. A live
-trajectory eval would need recorded cassettes or a sandboxed provider; see
+trajectory eval would need recorded cassettes or an isolated provider harness; see
 [incident cassettes](../docs/engineering/incident-cassettes.md) for the
 offline part.
 
@@ -242,7 +242,7 @@ million journal tokens for the agent and 1.0 million for the judge, so the
 (4.3 million agent tokens, then the cap stopped the run). Read the numbers
 there as a cost measurement, not a rank; a two-task slice cannot be set
 beside the public Lite rows. The run directories (outputs,
-journals, judge sandboxes) live next to the record and are not committed.
+journals, judge work directories) live next to the record and are not committed.
 
 
 ## Capability benchmark: one-query FPS (`benchmark/capability/shadowport-fps`)

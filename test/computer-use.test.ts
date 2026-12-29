@@ -7,6 +7,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 
 import { acceptanceGuidance } from "../src/integrations/acceptance-guidance.ts";
+import { readToolCatalog, setMcpServerEnabled } from "../src/mcp/mcp-catalog.ts";
 import { enabledServers, loadMcpConfig, MCP_CONFIG_FILE } from "../src/workers/mcp-client.ts";
 
 async function temporary(t: TestContext, prefix: string): Promise<string> {
@@ -36,9 +37,13 @@ test("the computer-use installer defaults to an explicitly isolated browser work
   assert.ok(server.args?.includes("--allowed-origin"));
   assert.ok(server.args?.includes("http://127.0.0.1:8135"));
   assert.deepEqual(server.tools.map((tool) => tool.name).sort(), [
-    "act", "click", "drag", "key", "navigate", "screenshot", "scroll", "type", "wait",
+    "act", "click", "drag", "fill", "key", "navigate", "screenshot", "scroll", "snapshot", "timeline", "type", "wait", "wait_for",
   ]);
   assert.equal(server.tools.find((tool) => tool.name === "screenshot")?.risk, "read");
+  assert.equal(server.tools.find((tool) => tool.name === "snapshot")?.risk, "read");
+  assert.equal(server.tools.find((tool) => tool.name === "timeline")?.risk, "read");
+  assert.equal(server.tools.find((tool) => tool.name === "fill")?.risk, "write");
+  assert.equal(server.tools.find((tool) => tool.name === "wait_for")?.risk, "read");
   assert.equal(server.tools.find((tool) => tool.name === "click")?.risk, "write");
   assert.equal(server.tools.find((tool) => tool.name === "navigate")?.risk, "write");
 });
@@ -51,11 +56,39 @@ test("installing the browser backend copies a self-contained MCP server and writ
   ], { cwd: process.cwd(), encoding: "utf8" });
   const serverPath = join(cloneHome, "mcp-servers", "isolated-browser-computer-use.ts");
   assert.equal(existsSync(serverPath), true);
+  assert.equal(existsSync(join(cloneHome, "mcp-servers", "png-overlay.ts")), true);
   const loaded = await loadMcpConfig(join(cloneHome, MCP_CONFIG_FILE));
   assert.deepEqual(loaded.errors, []);
   const server = enabledServers(loaded).find((entry) => entry.id === "computer-use");
   assert.equal(server?.isolation, "isolated");
   assert.deepEqual(server?.args?.slice(0, 2), ["--experimental-strip-types", serverPath]);
+});
+
+test("the MCP catalog exposes computer-use isolation and toggles it without dropping the backend", async (t) => {
+  const cloneHome = await temporary(t, "clone-ai-computer-catalog-");
+  await writeFile(join(cloneHome, MCP_CONFIG_FILE), JSON.stringify({
+    servers: [{
+      id: "computer-use",
+      enabled: true,
+      isolation: "isolated",
+      transport: "stdio",
+      command: process.execPath,
+      args: ["unused-helper.ts"],
+      env: { SECRET_TOKEN: "do-not-expose" },
+      tools: [{ name: "screenshot", risk: "read" }, { name: "click", risk: "write" }],
+    }],
+  }));
+  const catalog = await readToolCatalog(cloneHome, cloneHome);
+  const server = catalog.servers.find((entry) => entry.id === "computer-use");
+  assert.equal(server?.isolation, "isolated");
+  assert.equal(server?.enabled, true);
+  assert.doesNotMatch(JSON.stringify(catalog), /do-not-expose|unused-helper/);
+  const off = await setMcpServerEnabled(cloneHome, cloneHome, "computer-use", false);
+  assert.equal(off.servers.find((entry) => entry.id === "computer-use")?.enabled, false);
+  assert.equal(off.servers.find((entry) => entry.id === "computer-use")?.isolation, "isolated");
+  const on = await setMcpServerEnabled(cloneHome, cloneHome, "computer-use", true);
+  assert.equal(on.servers.find((entry) => entry.id === "computer-use")?.enabled, true);
+  assert.equal(on.servers.find((entry) => entry.id === "computer-use")?.isolation, "isolated");
 });
 
 test("the installer can configure a remote macOS guest but refuses local shared-desktop control", () => {
@@ -102,7 +135,8 @@ test("computer-use guidance describes an isolated workspace rather than foregrou
         { name: "click", risk: "write" }, { name: "type", risk: "write" },
         { name: "key", risk: "write" }, { name: "scroll", risk: "write" },
         { name: "drag", risk: "write" }, { name: "navigate", risk: "write" },
-        { name: "wait", risk: "read" }, { name: "act", risk: "write" },
+        { name: "wait", risk: "read" }, { name: "wait_for", risk: "read" }, { name: "timeline", risk: "read" },
+        { name: "act", risk: "write" },
       ],
     }],
   }));
@@ -113,6 +147,9 @@ test("computer-use guidance describes an isolated workspace rather than foregrou
   assert.match(text, /computer-use\.navigate/);
   assert.match(text, /never controls the user's live desktop/i);
   assert.match(text, /computer-use\.act call instead of one call per action/);
+  assert.match(text, /computer-use\.wait_for/);
+  assert.match(text, /computer-use\.timeline/);
+  assert.match(text, /red crosshair/);
   assert.doesNotMatch(text, /foreground macOS app/);
   assert.doesNotMatch(text, /takes priority/);
 });

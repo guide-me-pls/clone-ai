@@ -2,8 +2,13 @@
 
 > 这是一份代码演化学习记录，不是 Agent 工作日志。
 > 记录重点是：为什么把执行 Agent 设计成无状态黑盒，以及 Kernel 如何在黑盒之外保留权威。
+>
+> **历史设计说明（2026-11）。** 黑盒 CLI Worker 已移除，进程内原生 Worker 是唯一执行
+> Provider。本文保留当时的设计推理；当前架构见
+> [Runtime 架构与路线](../runtime-architecture-and-route.zh-CN.md) 与
+> [执行 Provider](../coding-cli-adapters.zh-CN.md)。
 
-## 1. 当前架构结论
+## 1. 当时的架构结论
 
 ```text
 用户 / Main Agent
@@ -155,8 +160,8 @@ Provider 不再由 Runtime 分支识别。内建默认配方位于 `src/workers/
 
 - Pi 源码笔记已删除：它记录的 loop/session/extension 机制不是 Worker 黑盒边界的依赖，
   需要时直接读 `node_modules/@earendil-works/pi-coding-agent/dist` 比看过期笔记更可靠。
-- 旧的 Pi RPC / stdout 事件解析路线不再是当前架构；Pi 只是一个可替换 Provider。
-- `BlackBoxCliWorker` 是统一监督边界；Provider 配置只负责启动命令、参数和环境白名单。
+- 旧的 Pi RPC / stdout 事件解析路线不再是当前架构；黑盒 CLI Worker 现已移除。
+- 当时以 `BlackBoxCliWorker` 作为统一监督边界；Provider 配置只负责启动命令、参数和环境白名单。
 - Journal 是事实来源，Workspace checkpoint 是可重建的派生缓存；用户可查看 JSON，但不能靠
   修改 Worker 输出绕过 Kernel 的授权和验证。
 

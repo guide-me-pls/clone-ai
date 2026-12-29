@@ -83,3 +83,16 @@ test("registering the same conversation twice is refused rather than silently re
   );
   active.unregister();
 });
+
+test("unregister is idempotent and an old handle cannot release a newer turn for the same conversation", async (t) => {
+  const directory = await tempDir(t);
+  const first = registerActiveTurnInput(directory, "conversation-a", "turn-1");
+  first.unregister();
+  first.unregister();
+  assert.equal(activeTurnInput(directory, "conversation-a"), undefined);
+  const second = registerActiveTurnInput(directory, "conversation-a", "turn-2");
+  first.unregister();
+  assert.equal(activeTurnInput(directory, "conversation-a")?.turnId, "turn-2");
+  assert.equal(enqueueActiveTurnInput(directory, "conversation-a", "for the new turn").ok, true);
+  second.unregister();
+});

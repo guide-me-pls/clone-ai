@@ -2,13 +2,13 @@
 
 [English](README.md) · **简体中文**
 
-这个基准测量的是 **harness 本身**，而不是模型：黑盒执行路径（编排、依赖波次、
-证据、验证、恢复）在**真实 Provider CLI** 上能否稳定完成固定任务。它刻意保持
+这个基准测量的是 **harness 本身**，而不是模型：原生执行路径（编排、依赖波次、
+证据、验证、恢复）在**已配置的模型账号**上能否稳定完成固定任务。它刻意保持
 小而便宜，可以在每次升级前运行。
 
 ## 运行
 
-基准通过进程内的原生 Worker 运行；没有需要沙箱或额外同意的 CLI。
+基准通过进程内的原生 Worker 运行；没有需要启动的外部 CLI。
 
 ```bash
 CLONE_AI_NATIVE_MODEL=<model-id> CLONE_AI_NATIVE_BASE_URL=<openai-compatible-url> \
@@ -123,8 +123,8 @@ npm run gate -- --write-baseline
 每条路由用例带着 `agent` 或 `incident` 的 `provenance`。它们都不是所有者标注：所有者
 还没有标注过任何运行。
 
-门禁衡量的是模型周围的规则，而不是模型质量。真实轨迹评估需要录制的 cassette 或沙箱化
-的 Provider；离线的那部分见[事故 cassette](../docs/engineering/incident-cassettes.zh-CN.md)。
+门禁衡量的是模型周围的规则，而不是模型质量。真实轨迹评估需要录制的 cassette 或隔离的
+Provider 评测环境；离线的那部分见[事故 cassette](../docs/engineering/incident-cassettes.zh-CN.md)。
 
 ## 变异分数（`npm run mutation`）
 

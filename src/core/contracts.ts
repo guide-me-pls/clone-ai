@@ -6,6 +6,7 @@
  * 绝不会自行授予执行权限。
  */
 import type { Domain, Scope } from "../authority/scope.ts";
+import type { ConnectorActionPort } from "../connectors/action-connector.ts";
 import type { FailureReport, OutcomeCatalog } from "./failure-analysis.ts";
 
 /**
@@ -245,6 +246,14 @@ export interface Evidence {
    */
   workOrderId?: string;
   producedBy?: string;
+  /**
+   * "kernel" marks evidence minted by the Runtime itself, such as a connector
+   * receipt. Adapter-supplied evidence is marked "adapter" so it cannot claim
+   * the Kernel's authority by choosing a matching producer name.
+   * "kernel" 标记由 Runtime 自己生成的 Evidence，例如连接器 Receipt。Adapter 提供的
+   * Evidence 标记为 "adapter"，不能通过选择同名 producer 冒充 Kernel 的权威。
+   */
+  origin?: "kernel" | "adapter";
   kind: "artifact" | "tool_result" | "receipt" | "test" | "observation";
   summary: string;
   locator?: string;
@@ -620,6 +629,16 @@ export interface ExecutionAssignment {
    * `.rsi` 检查；覆盖与批准它的授权都在 Journal 里。
    */
   policyOverride?: boolean;
+  /**
+   * Present only when the Kernel has an exact approval for this step and at
+   * least one configured action connector whose required scopes the step
+   * covers. The worker may offer one connector-action tool backed by this
+   * port; the Kernel re-checks approval and scopes and records the receipt.
+   * 仅当 Kernel 已取得该步骤的精确审批，且至少一个已配置动作连接器的所需 Scope
+   * 被步骤覆盖时出现。Worker 可提供一个由该端口支撑的连接器动作工具；Kernel 会
+   * 复核审批与 Scope，并自行记录回执。
+   */
+  connectorActionPort?: ConnectorActionPort;
   workspacePath?: string;
   /**
    * Present when this assignment is not allowed to touch the owner's live tree.

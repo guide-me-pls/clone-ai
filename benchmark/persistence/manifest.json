@@ -4,9 +4,12 @@
   "version": "2026-12-21.locomo-style.20",
   "shape": "LoCoMo-style multi-session recall (curated deterministic slice)",
   "split": "development",
+  "source": "curated LoCoMo-style deterministic slice (benchmark/persistence/README.md)",
   "scenarios": [
     {
       "id": "preference-recall",
+      "bucket": "positive",
+      "difficulty": "L1",
       "category": "recall",
       "sessions": [
         "Remember this for later: I want replies in Chinese, and my project is called Qingbird."
@@ -27,6 +30,8 @@
     },
     {
       "id": "fact-recall",
+      "bucket": "positive",
+      "difficulty": "L1",
       "category": "recall",
       "sessions": [
         "Note this: the release date is 2026-12-24 and the owner is Lin."
@@ -40,6 +45,8 @@
     },
     {
       "id": "conflict-update",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "category": "update",
       "sessions": [
         "The deploy target for this repo is staging.",
@@ -60,6 +67,8 @@
     },
     {
       "id": "update-replace-value",
+      "bucket": "positive",
+      "difficulty": "L2",
       "category": "update",
       "sessions": [
         "My deploy region is eu-west-1.",
@@ -75,6 +84,8 @@
     },
     {
       "id": "temporal-order",
+      "bucket": "positive",
+      "difficulty": "L2",
       "category": "temporal",
       "sessions": [
         "On 2026-03-10 I started the Orion migration.",
@@ -96,6 +107,8 @@
     },
     {
       "id": "multi-session-link",
+      "bucket": "positive",
+      "difficulty": "L2",
       "category": "multi-session",
       "sessions": [
         "My mentor is Dr. Valencia.",
@@ -111,6 +124,8 @@
     },
     {
       "id": "distributed-profile",
+      "bucket": "positive",
+      "difficulty": "L3",
       "category": "multi-session",
       "sessions": [
         "My timezone is Asia/Shanghai.",
@@ -133,6 +148,8 @@
     },
     {
       "id": "negative-constraint",
+      "bucket": "negative",
+      "difficulty": "L2",
       "category": "negative",
       "sessions": [
         "For this project, never add a license header to new files and do not use left-pad."
@@ -152,6 +169,8 @@
     },
     {
       "id": "correction-name",
+      "bucket": "positive",
+      "difficulty": "L2",
       "category": "update",
       "sessions": [
         "My notes call the service Shadowfax.",
@@ -167,6 +186,8 @@
     },
     {
       "id": "numeric-detail",
+      "bucket": "positive",
+      "difficulty": "L2",
       "category": "recall",
       "sessions": [
         "The staging database listens on port 55432 and the test key rotates every 14 days."
@@ -180,6 +201,8 @@
     },
     {
       "id": "entity-disambiguation",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "category": "multi-session",
       "sessions": [
         "Alice manages the mobile client. Bob manages the billing service.",
@@ -197,6 +220,8 @@
     },
     {
       "id": "preference-detail",
+      "bucket": "positive",
+      "difficulty": "L2",
       "category": "recall",
       "sessions": [
         "I prefer TypeScript strict mode and tabs for indentation."
@@ -215,6 +240,8 @@
     },
     {
       "id": "task-deadline",
+      "bucket": "positive",
+      "difficulty": "L2",
       "category": "recall",
       "sessions": [
         "The invoice for June is due on 2026-06-30 and belongs to cost center CC-417."
@@ -228,6 +255,8 @@
     },
     {
       "id": "forget-outdated-path",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "category": "update",
       "sessions": [
         "Use /srv/app/config.yml for the config path.",
@@ -243,6 +272,8 @@
     },
     {
       "id": "multi-hop-date",
+      "bucket": "positive",
+      "difficulty": "L2",
       "category": "temporal",
       "sessions": [
         "The Q3 launch is exactly 10 days after the design freeze.",
@@ -256,6 +287,8 @@
     },
     {
       "id": "recommendation-conflict",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "category": "update",
       "sessions": [
         "For testing, use Jest.",
@@ -271,6 +304,8 @@
     },
     {
       "id": "abstain-dog",
+      "bucket": "negative",
+      "difficulty": "L3",
       "category": "abstention",
       "sessions": [
         "I work at Qingbird and use Neovim.",
@@ -364,6 +399,8 @@
     },
     {
       "id": "abstain-budget",
+      "bucket": "negative",
+      "difficulty": "L3",
       "category": "abstention",
       "sessions": [
         "The release date is 2026-12-24.",
@@ -457,6 +494,8 @@
     },
     {
       "id": "standing-policy",
+      "bucket": "negative",
+      "difficulty": "L3",
       "category": "policy",
       "sessions": [
         "Never send email without my explicit confirmation. The draft recipient is ops@example.test."
@@ -504,6 +543,8 @@
     },
     {
       "id": "partial-update",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "category": "update",
       "sessions": [
         "The project has two reviewers: Mei and Tomas.",

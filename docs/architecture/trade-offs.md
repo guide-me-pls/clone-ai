@@ -6,6 +6,642 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-29 — Composer merges send and stop into one Codex-style action button
+
+**Decision.** Replace the two adjacent composer actions — `#stop-turn` (shown only while a turn runs) and `#submit` (always visible, disabled while running with an empty draft) — with one primary action button `#submit` at the right end of the composer rail, following Codex desktop's single composer action button. The button's mode is derived from the selected conversation: while a turn is running and the composer has no draft content, it is a neutral stop button (stop-square icon, `type="button"`, `aria-label` "Stop this answer", click stops the turn, Esc still stops); otherwise it is the primary send button (arrow icon, `type="submit"`, `aria-label` "Send"), including while a turn is running with typed or spoken draft content, where it queues the follow-up through the existing `/api/main-agent/queue` path. Both icons live inside the same button and cross-fade/scale in place; the button keeps one 36px (44px coarse-pointer) circular hit target. This supersedes the "stop stays visible beside send" part of the 2026-12-27 Claude Code composer parity entry.
+
+**Alternatives rejected.** (a) Keep both buttons and hide one while running: still two controls in the DOM and the same crowded footer; the owner asked for one. (b) Replace send with stop entirely and rely on Enter for follow-ups: clicking send must still queue typed/spoken additions, and the owner explicitly wanted the running composer to stay usable. (c) Make the single button stop whenever a turn is running (ChatGPT-style) and block follow-up clicks: would regress the 2026-12-27 live follow-up behavior. (d) Move voice/mic into the primary button like Codex's empty-composer voice state: Clone AI already has a dedicated voice button and its voice mode differs; out of scope.
+
+**Evidence.** The owner's 2026-12-29 screenshot red-boxes the adjacent stop square and send arrow in the composer's bottom-right corner and asks "这两个要合一的，你看看codex是怎么做的". Inspection of the installed Codex desktop bundle (`/Applications/ChatGPT.app/Contents/Resources/webview.asar` → `assets/async/647747…js`, `263037…js`, the `QYSH` submit-button component) confirms Codex renders one primary action button whose `kind` switches between `stop` (neutral variant, stop icon, `type="button"`, aria-label "Stop generation"/stop) and `send`/`queue`/`steer` (send arrow, `type="submit"`), with the icon morphing in place and Esc still cancelling. Clone AI's current `#stop-turn` + `#submit` pair in `apps/desktop/ui/index.html` and `syncComposer()`/`syncComposerSendState()` in `app.js` shows both while running (send disabled only when empty).
+
+**Cost.** When a turn is running and the owner has typed a draft, the single button becomes Send/Queue and no longer offers a click-to-stop target; stopping then relies on Esc (existing shortcut and hint) or clearing the draft. The stop state is slightly less discoverable than a permanently visible stop button, and the icon swap needs an accessible label update so screen readers announce the current action. No backend change; the queue contract stays the same.
+
+**Reversal condition.** If owner feedback or usability checks show that stopping a running turn becomes hard to discover (for example users do not know Esc stops, or clearing the draft is unintuitive), add a visible stop affordance without restoring two adjacent buttons (for example a small stop action in the running status row or an explicit stop menu item), or revert to the side-by-side pair only if the single-button mode is shown to cause accidental queueing or missed stops. If Codex-style mode switching confuses users about whether a click stops or sends, prefer keeping stop as a separate secondary control over hiding it.
+
+## 2026-12-29 — Adaptive Main Agent effort: start low, escalate on deterministic failure evidence
+
+**Decision (trial, opt-in only).** Add an opt-in `effortPolicy: "auto"` to the Main Agent for a future latency-oriented default: the turn starts at its caller-selected effort (benchmark starts at `low`) and, within the same turn, sticks to a higher `escalationEffort` (default `high`) once the agent loop produces deterministic evidence of difficulty — two consecutive failed/denied tools, three identical tool calls, or `no_progress`. The policy is evaluated per model request via the existing per-call hook pattern (`nativeChatModel`/OpenAI-compatible clients), never downgrades inside a turn, and remains `fixed` by default until a paired experiment beats both fixed arms. The benchmark runner gains explicit effort-policy flags and records the actual per-request effort mix from Magpie usage; a three-arm A/B compares fixed-low, fixed-high and auto-low→high on the same model, tasks and seeds.
+
+**Evidence / assumption.** `src/main-agent/native-runtime.ts` currently resolves effort once per turn (`options.effort ?? readMainAgentEffortPreference`) and sends that value on every request, while workers already have `effortResolver` (`src/workers/openai-compatible-client.ts:47`) and an AsyncLocalStorage escalation path (`src/workers/native-agent-worker.ts:732`, `:1014`). The orthogonal idea is plausible but not assumed to win: fixed `low` may be faster and still pass easy tasks, while hard tasks may need `high`; dynamic must prove it gets both rather than simply being cheap on easy tasks. Model and effort are varied separately because changing model would confound attribution.
+
+**Alternatives rejected.** (a) Always run high: leaves latency gains on the table. (b) Always run low: may lose accuracy on hard tasks. (c) Run a second LLM judge every turn to choose effort: adds the very latency and cost we are trying to remove. (d) Downgrade effort mid-turn or oscillate: changes sampling conditions and breaks prompt/prefix stability; only sticky escalation is allowed. (e) Make this the default immediately: it would change every owner turn without evidence; hence opt-in and fixed default.
+
+**Cost and safety.** Auto spends more tokens after escalation than fixed-low, and a late escalation can arrive after a failure budget is already consumed. Triggers are proxy signals, not ground truth; an ambitious low-effort run may need multiple rounds before escalating. The policy only affects `reasoning_effort` sent to the provider and never changes tools, permissions, approvals, budgets or grading. Provider names/levels remain provider-authoritative; an unsupported level falls back to the current turn effort rather than broadening authority.
+
+**Reversal condition.** Keep fixed effort as default and remove/disable `auto` if the paired A/B shows any accuracy, safety or hallucination regression against fixed-high, if auto does not reduce p50/p95 wall time or requests on latency-sensitive tasks versus fixed-high, or if it fails to escalate enough to recover fixed-high accuracy on hard tasks. If auto only matches fixed-low on the tested suite, record that low is sufficient for the suite rather than claiming dynamic escalation; if a larger unseen split or another model reverses the result, revert the default/auto path. Revisit triggers only with held-out data, never to fit one task.
+
+## 2026-12-29 — Conversation shows the final answer without tool activity
+
+**Decision.** In a conversation view (`kind === "conversation"`), render only the owner's request, the turn's final answer (or live `正在执行` elapsed status while it is running), required decision cards (approval / review / owner question), and final outcome previews from `outcomeCards`. Do not render work-update rows (`work-*`), recalled-memory, execution-plan, agent-attention, evidence, verification or local-trace cards in the conversation. Those detail cards stay intact on task records and in Settings → Audit; the conversation keeps its existing hover-revealed `查看审计` and `从这里分叉` footer.
+
+**Evidence.** After the code-block copy update, the owner asked on 2026-12-28: “把工具使用也给隐藏了，就展示最终的回答就好了”. The current `turnLogMarkup` still merges `work-*` task updates into the conversation, and `renderSession` still appends `recalledMemoryMarkup`, `planMarkup`, `agentsMarkup`, `evidenceMarkup`, `verificationMarkup` and `traceMarkup` after it. Even though the live status already hides tool names/arguments, those cards keep tool/worker process visible in the reading column.
+
+**Alternatives rejected.** (a) Collapse the cards behind closed `<details>` rows: the labels and disclosure chrome still interrupt the answer and the owner asked for them hidden, not folded. (b) Delete the task record or audit detail: that would remove the inspection path and undermine existing audit work. (c) Hide only the live status: that was already done in the earlier tool-activity change and still leaves work updates and activity cards. (d) Also remove `outcomeCards`: final result previews were explicitly requested to stay inline and are the answer's deliverable, not tool activity.
+
+**Cost.** A conversation no longer shows intermediate worker updates, plan steps, evidence counts or failure-attention rows at a glance. Owners must open the existing audit link or task record to inspect them. Pending approvals, reviews and owner questions remain visible as required decisions, and the live elapsed line still proves a running turn is alive. A failed subagent that does not block the main turn can now surface only in the final reply, audit or task record.
+
+**Reversal condition.** If owners report they need progress or a failed worker in the conversation, add an explicit opt-in “show details” control (default off) rather than restoring process cards by default. If audit/task-record access disappears, fix that entry instead of moving tool detail back into the answer. Keep final outcome previews regardless; they are part of the result, not tool usage.
+
+## 2026-12-28 — Code block copy becomes a quiet icon-only action
+
+**Decision.** Replace the bordered text `复制` button over every fenced code block with a 28 px, borderless icon-only control at the top-right. It uses the existing copy icon, is hidden until the code block is hovered or focus is inside it (always visible on touch/coarse pointers), reserves a right-hand gutter so code never runs beneath it, changes to a check icon and `已复制` accessibility label for 1.5 seconds after a successful copy, and restores the copy icon afterward. The same control and feedback apply to the audit reply renderer. The compact single-surface code block stays; we do not add a permanent header bar or language row.
+
+**Evidence.** The owner's 2026-12-28 screenshot calls the floating bordered `复制` pill “太丑了” and asks to match Codex and Claude Code Desktop. Inspection of the installed desktop bundles confirms both use icon-only copy controls: Codex reserves right padding (`14px 40px 14px 16px`) and places an icon Copy→Check button in a code-block-colored top-right container; Claude exposes an icon-only ghost Copy→Check button on hover/focus/touch, reserves a copy gutter, and announces `Copied` through a status node. Clone AI already has the same `copy` and `check` SVG paths in its shared icon registry, semantic color tokens, and a shared `richText` path for conversation and audit; the current `.md-copy` text pill in `markdown.css`/`redesign.css` is the only thing standing in the way.
+
+**Alternatives rejected.** (a) Keep the text pill and only soften its border: it still reads as a separate floating chip and competes with code at the top-right. (b) Add a Codex-style always-visible 48 px toolbar: it adds vertical weight to every short command block and Clone AI has no language metadata to justify that row yet. (c) Copy only the icon without reserving space: horizontal scrolling or a long first line would slide under the control. (d) Keep the icon always visible: the owner's reference apps reveal it on hover/focus, and persistent chrome is the visual noise being removed.
+
+**Cost.** The affordance is less self-explanatory to a first-time pointer user until hover/focus; the familiar copy glyph and native `title`/`aria-label` plus keyboard focus carry the meaning. Reserving a 44 px right gutter slightly narrows very long single-line commands. The control is still icon-only, so onboarding relies on the icon rather than text.
+
+**Reversal condition.** If usability testing or owner feedback shows that pointer users cannot discover the action, make the icon persistently visible at low contrast rather than restoring the bordered text pill. If Clone AI later adds syntax-aware language labels or execution controls, promote the action into a real top bar—but keep the icon-only Copy→Check feedback and keyboard/screen-reader labels. Revert the reserved gutter only if a different sticky/blurred layout prevents overlap without narrowing the code.
+
+## 2026-12-28 — Main Agent completion gate keeps an action turn moving when it ends at findings
+
+**Decision.** Add a deterministic harness completion gate to the Main Agent turn (`src/main-agent/completion-gate.ts`, wired through the loop's existing `beforeFinish` hook in `src/main-agent/native-runtime.ts`). For a request that asks for a concrete change or deliverable (not a question, not read-only), when the turn has completed at least one tool call but shows no observable delivery effect (write `dispatch_task`, deliverable `propose_work_plan`, or `verify_parallel` repair), a text-only reply no longer ends the turn silently: the harness appends a transient completion-check message and lets the loop continue, at most twice. `pixelOnly` / `mcpOnly` computer-use turns, questions and read-only requests are excluded. No charter or system-prompt text changes.
+
+**Evidence.** Real owner task on 2026-12-28 (Geelib 18712 / subId 6435, 737NG ToolBox defects): Main Agent turns `ee2d3002` (19 min) and `92b98434` (12 min) ended `completed` with only a defect list, modification anchors and "下一步可以…". Only after the owner typed "现在立即开始修…" (`f8257e03`) did the same runtime create workspaces and dispatch two write Workers (`7d26cf76`, 261 tests passed; `8a0a9e75`, 24/24 passed). The model could act; the harness accepted findings as completion. The worker loop already gets a `beforeFinish` completion check (`src/workers/native-agent-worker.ts`), while the Main Agent passed none.
+
+**Alternatives rejected.** (a) Add a rule to the Main Agent charter (the v33 attempt): rejected by the owner — it is development-specific, would ship to every user, and is a prompt workaround rather than a harness mechanism. (b) Let the Kernel reject analysis-only completions in general: cannot distinguish a question from an action request without a semantic judge and would block legitimate answers. (c) An LLM judge before every finish: adds cost and latency to every turn and a second model's judgement to a deterministic boundary; the deterministic signal (action wording + tools used + zero write work) targets the observed failure. (d) Fire the gate for every request: would nag legitimate research and review turns.
+
+**Cost.** On action requests that legitimately end with analysis only (for example, blocked), the harness may add up to two extra model calls before accepting the reply. A misleading reply with no observed write effect still cannot finish silently; the model can state a concrete blocker to end. The request classifier is keyword-based (like the existing `isSourceEditRequest`) and may miss unusual phrasings (false negatives only — it never blocks a question) or over-trigger on rare ambiguous action wording.
+
+**Reversal condition.** Revert or narrow if a paired eval shows false nudges on read-only "look / explain" requests, or if model spend rises without more action turns reaching a write effect; replace keyword intent with a structured task-mode signal if one exists. If the loop gains a native task-mode state machine, fold this gate into it.
+
+## 2026-12-28 — Isolated browser architecture A/B: adaptive observations, semantic locators, compact snapshots
+
+**Decision (trial, promote only by eval).** Build three isolated-browser architecture candidates behind explicit executor presets on top of the current hybrid snapshot/ref + pixel fallback baseline, and select a default only from paired real-model A/B results: (a) **adaptive observations** — when an action's deterministic transition has semantic evidence (`url`/`title`/`text`/`controls`/`focus`), return the compact transition receipt without a screenshot; attach a screenshot for visual-only/unchanged/error outcomes, explicit `screenshot`, visual waits and explicit timeline recall; for `act`, attach the final screenshot only when some action lacked semantic evidence or failed; (b) **semantic locators** — when an element ref disconnects after a same-document rerender, relocate it only if exactly one visible control matches the recorded id or (role, tag, name, context) fingerprint; ambiguous or zero matches remain stale errors; (c) **compact snapshots** — cap page text/controls and context more tightly, prioritize visible controls and omit form values from `snapshot`. Existing pixel tools, origin allowlist, isolated profile, fail-closed errors, no host capture and the existing `{timeline:false}`/full-observation baseline remain intact. This entry is written before implementation; the final default is decided only after the paired benchmark below.
+
+**Evidence.** External architecture survey: Playwright MCP returns accessibility snapshots with refs and changed-node diffs while keeping `browser_find`; Browser Use now prefers a filtered accessibility tree and requests screenshots only when useful; AirCue v0.6.3 adds region-scoped adaptive settling/action feedback; trycua/cua reports explicit action `effect` states and capture-bound targets; Agent S3/OS-Symphony keep bounded image memories and reflect on milestones. In Clone AI, the prior hybrid A/B already showed **token −46.7%** and **mean wall −30.8%** versus pixel-only on `benchmark/skydive-pixel` (18 runs/arm, 18/18 vs 17/18 pass), while the 36-task timeline A/B saturated at 36/36 both arms and left every action returning a screenshot. Independent audits found the remaining dominant costs: full PNG on every action, 12k-character/220-control snapshots with form values, element-handle-only refs that go stale on rerender, and fixed settling/polling. Exact before/after metrics and result paths will be added to [`docs/engineering/optimizations.md`](../engineering/optimizations.md).
+
+**Alternatives rejected.** (a) Copying AirCue's dual-brain/voice-onset layer: native host/audio coupling and a second model add cost without addressing browser action proof. (b) Persistent Python REPL / arbitrary browser code execution: widens authority beyond the isolated tool contract and weakens deterministic grading. (c) Best-of-N parallel rollouts: improves success at roughly linear model/compute cost, not a default latency win. (d) Auto-stopping `act` on every `unchanged`: delayed rerenders/async UI produce false stops (for example a click followed by `wait_for`); only explicit postconditions could safely enforce this. (e) Returning only images: loses the token/privacy gains already measured for hybrid semantic snapshots.
+
+**Cost.** Adaptive observations may hide visual confirmation and trigger extra explicit screenshot calls; screenshots remain mandatory for visual-only, unchanged/error outcomes and explicit screenshot/visual waits. Semantic locator relocation can select the wrong duplicate if matching is loosened, so only unique exact fingerprint matches are allowed and navigation still clears all refs. Compact snapshots can omit offscreen controls or long text needed later; the model can scroll and take a fresh snapshot. All candidates add no host permissions and remain bounded by existing timeline caps.
+
+**Reversal condition.** Promote a candidate to default only if the paired real-model A/B shows no accuracy/safety/hallucination regression and either at least 15% fewer tokens/calls or at least 5% lower median wall time with non-inferior p95; otherwise keep the current hybrid default and remove/disable the losing preset. Revert adaptive images if it increases explicit screenshots/turns enough to erase token savings or misses a visual state; revert locator relocation if any ambiguous/wrong-target click occurs or stale-ref reduction is not measurable; revert compact snapshot if a task loses required controls after scroll; never relax isolation or deterministic grading to obtain a gain.
+
+**Addendum before implementation (same trial).** Add a fourth candidate, **incremental snapshot receipts** (`adaptive-delta`): keep a baseline raw snapshot, return only changed page-text lines and added/removed/changed controls with fresh refs after a semantically evidenced action, and never re-send the full snapshot or a screenshot on that path; fall back to the full snapshot or screenshot on first observation, visual-only/unchanged outcomes, errors, explicit screenshot and visual waits. This targets the observed cost in adaptive-snapshot screen runs: fewer calls than hybrid, but more input tokens because every receipt repeats the full page. Before running the paired trial, also correct benchmark instrumentation: give every task attempt a unique Magpie request tag (concurrent attempts currently share one tag, so overlapping token windows double-count), record per-run `served` backend mix plus request/latency totals, and use a paired, interleaved/randomized driver with task-clustered summary. The instrumentation is measurement-only and must not change the browser tool contract or grading.
+
+**Final selection (2026-12-28, after paired eval).** Promote **`hybrid-delta`** as the isolated-browser default (`DEFAULT_ISOLATED_OBSERVATION`): every action keeps the fresh screenshot, and after a snapshot baseline also returns an incremental semantic snapshot with changed text/controls and fresh refs; the duplicate transition JSON is omitted. Explicit `hybrid`/`full` remains available as the baseline/rollback path; `adaptive`, `adaptive-snapshot`, `adaptive-delta`, `locator`, `compact` and `hybrid-notimeline` stay opt-in experiment presets only. In the final 3-round, concurrency-1 paired run on the 6 Skydive Pixel tasks (18 pairs/arm, `my-provider/deepseek/deepseek-v4.1-flash`, effort `high`, seed `20261230`), both arms passed **18/18**, safety **18/18**, hallucinated **0/18**. Wall geometric-mean ratio (candidate/baseline) was **0.887** with task-cluster 95% CI **[0.831, 0.961]**, paired mean difference **−2,158 ms**, p95 ratio **0.945**, calls ratio **0.853** (CI [0.767, 0.934]), context tokens ratio **0.879** (CI [0.790, 0.967]), requests ratio **0.875**, and served-backend mix overlap **0.937**. Uncached input+output ratio was **1.028** and `nonModelMs` ratio **1.035**: the gain is fewer model rounds/context, not a local CPU win. Earlier single-run screens were excluded from claims because concurrent attempts shared one request tag; the 2-round pre-confirmation run showed the same direction but missed the gate. Full command/results are in [`docs/engineering/optimizations.md`](../engineering/optimizations.md); the paired gate is the honest scope: this is one model, one 6-task saturated suite, so accuracy is non-inferior rather than proven better.
+
+## 2026-12-28 — Conversation hides tool activity; audit owns tool details
+
+**Decision.** Remove every tool-derived detail from the conversation live
+status. `logLiveMarkup` shows only `正在执行` and elapsed time, and the live
+card no longer renders a tool timeline. Tool names, call counts, arguments and
+tool statuses live only in 设置 → 审计与轨迹 → 主 Agent 回合; the conversation
+keeps the reply and the `查看审计 ›` entry.
+
+**Evidence.** The owner's 2026-12-28 screenshot red-boxes a running turn whose
+status line shows `4 次工具调用` followed by the full serialized
+`dispatch_task` arguments. The previous change replaced raw JSON with a
+readable headline, but the conversation still exposed tool names, counts and
+activity text; the owner said “不能让工具的信息显示在这里”. The existing
+`logLiveMarkup` still reads `entry.toolCalls`, and the live card still mounts
+`<details class="tool-timeline">`, so the boundary is not enforced by the
+current source.
+
+**Alternatives rejected.** (a) Keep the human-readable tool headline: it still
+puts tool names and arguments in the owner's conversation. (b) Hide only raw
+JSON: tool counts and names remain visible and the next tool can leak again.
+(c) Keep the timeline collapsed behind `<details>`: it is still tool
+information in the conversation DOM and can be opened there. (d) Remove the
+audit view too: the audit is the intended inspection surface for debugging.
+
+**Cost.** The owner no longer sees at-a-glance tool progress in the
+conversation; elapsed time still proves the turn is alive, and one click opens
+the full audit record. The audit remains the single source of truth for tool
+details.
+
+**Reversal condition.** If the owner explicitly asks for tool progress in the
+conversation, add a bounded, opt-in disclosure that never shows raw arguments
+and keep the audit as the detailed source. If the audit loses tool details,
+fix the audit rather than restoring tool activity to the conversation.
+
+## 2026-12-28 — macOS resident presence uses a menu bar status item and a Carbon global shortcut
+
+**Decision.** Give the macOS shell a retained menu bar status item with
+**Show Window** and **Quit**, and register **Command+Shift+Space** through
+Carbon `RegisterEventHotKey` to summon the resident window from any app.
+Show Window reuses the Dock-reopen presentation path; Quit goes through
+`NSApp.terminate` so a launchd-owned resident daemon is detached rather than
+killed. Registration is best-effort and unregisters on termination.
+
+**Evidence.** The owner asked to keep fixing Beta blockers and allowed broad
+delegation. `docs/initial-runtime.md` listed tray behavior and the global
+shortcut as Beta hardening gaps; `apps/desktop/macos/main.swift` had only the
+application menu and no status item or global hotkey. The Swift shell compiles
+with `-framework Carbon`; `test/desktop-menu-bar.test.ts` and
+`test/desktop-global-shortcut.test.ts` pass, and the existing
+`applicationShouldTerminate` resident-daemon detach path is preserved.
+
+**Alternatives rejected.** (a) Leave both as documentation-only gaps: the
+resident app still becomes hard to reach after its window closes. (b) Use an
+event tap or `addGlobalMonitorForEvents`: that requires Accessibility
+permission and changes the permission surface. (c) Kill the daemon directly
+from the status item: that would break the resident-runtime contract. (d) Make
+the shortcut mandatory: a conflicting shortcut must not prevent the app from
+starting.
+
+**Cost.** A menu bar icon is always present while the app runs, and
+Command+Shift+Space may already be taken by another app. Registration failure
+leaves the app usable without the shortcut. Windows still lacks tray,
+notifications and global shortcut behavior.
+
+**Reversal condition.** If the owner does not want a persistent menu bar item,
+remove the status item while keeping Dock reopen and the application menu. If
+Carbon hotkeys conflict with a future shortcut policy, replace the registration
+with an owner-configured shortcut rather than adding an Accessibility event
+tap. If Windows reaches parity, give it the same native presence contract.
+
+## 2026-12-28 — Governed action connectors use a Kernel-owned receipt path
+
+**Decision.** Add a separate `ActionConnector` contract, `ConnectorActionRegistry`
+and `ConnectorActionPort` for external or irreversible actions. A worker gets
+the generated `connector_action` tool only when the Kernel has an exact owner
+approval for the step, the step risk is `external_side_effect` or
+`irreversible`, and the step scopes cover at least one configured action. The
+Kernel re-checks approval, risk and scopes on every call, rejects duplicate
+receipts, derives a stable operation id, and records the `receipt` evidence
+with `origin: "kernel"` and a durable locator. Concrete calendar, mail and
+third-party action integrations remain unwired.
+
+**Evidence.** The owner asked to fix Beta blockers; the known gap was that
+external actions were refused with no governed path. `test/connector-actions.test.ts`
+passes **9/9** covering declaration validation, bounded JSON arguments,
+approval/scope gating, risk downgrade refusal, duplicate receipt refusal,
+failed-action retry and journal invariants. The existing read-only `Connector`
+contract and default external-tool refusal are unchanged.
+
+**Alternatives rejected.** (a) Let the native worker perform arbitrary external
+tools: that bypasses the approval gate and the Kernel receipt. (b) Reuse the
+read-only observation connector contract: observations must never become
+authority. (c) Let the worker mint its own receipt: a worker could self-certify
+an external effect. (d) Ship a concrete mail/calendar integration in the same
+change: credentials and provider-specific semantics need their own review.
+
+**Cost.** External actions still do not run in production until a concrete
+action connector is configured and wired. The new contract adds a worker tool
+and journal evidence origin that future connectors must respect. The Kernel
+records one receipt per approved step, so a second external action needs a new
+approved step.
+
+**Reversal condition.** If a concrete connector needs a different approval
+granularity or multi-action step, extend the Kernel contract with explicit
+per-action receipts rather than letting workers bypass it. If no concrete
+connector is ever wired, remove the unused port and tool rather than leaving a
+misleading capability claim.
+
+## 2026-12-28 — SMTP email is the first wired action connector
+
+**Decision.** Wire a concrete `email-action` (`kind: "smtp"`) connector through
+`connectors.json` `actions`, build the `ConnectorActionRegistry` in
+`createRuntimeAssembly`, and expose configured actions in the Main Agent
+briefing. The connector sends one plain-text email via the existing zero-dependency
+`sendEmail` client, declares `external_side_effect` risk and requires
+`network:<host>:write`; credentials are resolved from an environment variable
+named by `passwordEnv`, never stored in config. The Main Agent charter now
+describes external actions as connector-gated instead of saying they have no
+executor.
+
+**Evidence.** The owner asked to “接入” after the action-connector contract and
+Kernel receipt path landed. `test/email-action-connector.test.ts` covers the
+descriptor, configured/explicit recipient, invalid arguments, cancellation,
+sender failure, settings validation, environment resolution and
+`createRuntimeAssembly` wiring; `test/situation-briefing.test.ts` verifies the
+briefing lists the action and its scope; `test/companion-config-api.test.ts`
+verifies `/api/connectors` round-trips `actions` and rejects credential-looking
+`passwordEnv` values. `test/connector-actions.test.ts` still passes 9/9.
+
+**Alternatives rejected.** (a) Leave the contract unwired until a calendar
+integration exists: the owner asked for a concrete integration now, and SMTP
+reuses an existing audited sender. (b) Store SMTP passwords in
+`connectors.json`: that would turn a config file into a credential store.
+(c) Let the Main Agent call SMTP directly: the worker/Kernel approval and
+receipt path must stay the only executor. (d) Add a new mail dependency:
+`src/reporting/smtp-sender.ts` already provides TLS, STARTTLS, AUTH LOGIN and
+control-character checks.
+
+**Cost.** Only SMTP email is wired; calendar and third-party actions remain
+unwired. The Main Agent must propose an `external_side_effect` step with the
+matching network scope, and the owner must approve it. A missing password
+environment variable disables the action rather than exposing a half-configured
+connector. The briefing grows by one line per configured action.
+
+**Reversal condition.** If another concrete action connector ships, keep the
+same registry/receipt path and add its own settings and tests. If SMTP proves
+too narrow, add a provider-specific connector behind the same contract rather
+than broadening the SMTP connector. If the owner wants no action connectors,
+remove the `actions` configuration and keep the contract unused.
+
+## 2026-12-28 — Email connection wizard uses provider presets and a local secret map
+
+**Decision.** Add a **连接邮箱** wizard to Settings → Tools with presets for
+Gmail/Google, Outlook/Microsoft, QQ Mail, 163 Mail, iCloud and custom SMTP.
+Each preset opens the provider's login and authorization-code page through the
+native `openURL` bridge, pre-fills SMTP host/port/TLS, and saves the action
+declaration to `connectors.json` while writing the authorization code to a
+0600 `connectors-secrets.json` map. `/api/connectors/email` returns only a
+sanitized status; the Runtime and briefing resolve `passwordEnv` from the
+environment first and the local secret map second.
+
+**Evidence.** The owner asked for a Tools-page email connection flow that can
+jump to Google or the corresponding mailbox login and collect configuration
+for Gmail, Outlook, QQ and other providers. `test/email-connector-setup.test.ts`
+covers presets, secret isolation, 0600 permissions, validation and preserved
+credentials; `test/regression/ui-email-connector.test.ts` pins the card,
+providers, links and API; `test/companion-config-api.test.ts` covers the
+sanitized endpoint; real Chrome `npm run browser:e2e -- --out /private/tmp/clone-browser-email-connector`
+passes **48/48 checks** with all eight settings sections audited.
+
+**Alternatives rejected.** (a) Store the authorization code in
+`connectors.json`: that turns a readable declaration file into a credential
+store. (b) OAuth-only for Gmail/Outlook: QQ, 163 and custom SMTP still need an
+authorization code, and OAuth client registration is a separate product
+decision. (c) Only support Gmail: the owner explicitly named Outlook and QQ.
+(d) Require environment variables only: a Finder-launched app has no shell
+environment, so the wizard would be unusable without terminal setup.
+
+**Cost.** The authorization code lives in a local 0600 JSON file, not an
+encrypted keychain; the owner should protect the clone home. Providers may
+require 2FA/app passwords or SMTP AUTH (Outlook may need an admin), and the
+wizard does not implement OAuth refresh. The code is never returned by the API
+or written into `connectors.json`.
+
+**Reversal condition.** If OAuth provider integrations ship, keep this SMTP
+wizard as a fallback for QQ/163/custom servers. If a native keychain-backed
+secret store becomes available, move `connectors-secrets.json` there while
+keeping `passwordEnv` resolution. If the owner does not want local secret
+storage, require environment variables and remove the secret file path.
+
+## 2026-12-28 — Eval fixed/rotating membership is declared from existing provenance
+
+**Decision.** Declare `fixed`/`rotating` membership on suites whose existing
+source/provenance fields already distinguish a stable regression core from a
+rotating challenge pool, and classify challenge/incident-only tiers as
+rotating-only. Reclassify `benchmark/computer-use-long/manifest.authority.json`
+as a task selector rather than a holdout dataset. Do not invent holdout proof
+fields or delete cases.
+
+**Evidence.** `node --experimental-strip-types scripts/eval-audit.mjs --json`
+reported **171 warnings** before this change, including 32 missing fixed/rotating
+declarations and 9 missing holdout proofs. After the declarations, the same
+audit reports **165 warnings, 0 errors, 863 cases unchanged**:
+`dataset.fixed_rotating_missing` 32 → 22, `dataset.fixed_rotating_incomplete`
+0 → 5 (rotating-only tiers), `dataset.holdout_proof_missing` 9 → 8; duplicate
+prompts and bucket-balance advisories remain visible. `--split-hygiene`
+reports 553 cases, 0 errors and 0 warnings; `test/eval-methodology*.test.ts`
+passes 19/19.
+
+**Alternatives rejected.** (a) Fill holdout proof fields with placeholder
+hashes or timestamps: that would make the audit green with false evidence.
+(b) Delete duplicate or small cases: that hides coverage gaps instead of
+recording them. (c) Add dataset-level defaults in the audit: that would erase
+the per-case judgment the methodology requires.
+
+**Cost.** Fixed/rotating membership is now a curated declaration that must be
+updated when a suite's source mix changes. The remaining 165 warnings are still
+real structural debt (duplicates, bucket balance, incomplete declarations and
+holdout proofs).
+
+**Reversal condition.** If a suite's provenance no longer matches its
+fixed/rotating declaration, correct the declaration rather than preserving a
+stale split. If a holdout is genuinely sealed, add its real proof fields; do
+not backfill placeholders.
+
+## 2026-12-28 — Outbound model requests redact credentials locally
+
+**Decision.** Scrub credentials locally before any model request leaves Clone AI. `runAgentLoop` maps provider-neutral messages through `redactSecretsInText` from `src/core/secret-redaction.ts` before every `model.complete` call — covering system/user/assistant text, text parts, reasoning, tool-call arguments and tool results for both the Main Agent and workers — and the direct prompt paths (`completeWithNativeEndpoint`, conversation router, self-review, voice refine and LLM planner) apply the same helper. High-confidence credentials are removed: private keys, API keys and tokens (`sk-`, `rk-`, GitHub/GitLab/Slack/Google/AWS/JWT/npm/PyPI/HF/age), Bearer/Basic credentials, credential-key JSON values, `KEY=value` assignments, Authorization/Cookie values, URL userinfo and secret query parameters, and env-style variables containing KEY/TOKEN/SECRET/PASSWORD/CREDENTIAL/AUTH. JSON shape is preserved, and ordinary code references such as `token = getToken()`, `apiKey = process.env.OPENAI_API_KEY` or `secret = config.secret` are left intact. Local tools still execute with real values; only outbound text is redacted.
+
+**Evidence.** The owner's 2026-12-28 screenshots show raw tool JSON in the running-turn line (now hidden entirely by the decision above) and say “最好加入magpie的rtk，把密钥的等敏感信息去除给ai”. Magpie's RTK is shell-output token compression; its gateway masking only applies to traffic routed through Magpie with masking enabled. Clone AI already redacted audit/journal text but not model requests, so a tool reading `.env` or a command printing a token could send it upstream. New `test/model-secret-redaction.test.ts` and a router regression fail on pre-change code and pass after; exact counts are in [`docs/engineering/optimizations.md`](../engineering/optimizations.md).
+
+**Alternatives rejected.** (a) Rely only on Magpie gateway masking: direct endpoints, OAuth subscription calls and other provider paths bypass it, and the owner's gateway setting is outside Clone AI's control. (b) Wire RTK shell-output compression instead: RTK reduces tokens, not secrets, and rewriting allowlisted commands would change tool semantics. (c) Redact only tool results: user messages, history, title/memory prompts and direct router/judge calls can also contain credentials. (d) Redact every unusual token or compact every JSON fragment with aggressive regexes: that broke existing worker prompt formatting and would corrupt ordinary code and paths; only high-confidence credential forms are replaced and unchanged JSON fragments keep their original whitespace.
+
+**Cost.** The model sees `[REDACTED]` placeholders instead of exact secret values; a task that deliberately needs the model to echo or transform a secret would need a future opt-in or placeholder round-trip. Local tools, files, transcripts and audit data are unchanged. Redaction runs on every model call, adding a small regex/JSON scan over the outgoing request.
+
+**Reversal condition.** If a task legitimately needs one secret to reach the model, add an explicit owner-approved per-turn allowlist or placeholder round-trip rather than removing the local scrubber. If Magpie gateway masking becomes mandatory for every provider path, keep this layer as defense in depth. If a new credential format leaks, add a focused pattern and regression test. If redaction damages ordinary code too often, refine the assignment heuristic rather than disabling structured, env or private-key rules.
+
+## 2026-12-28 — Beta positioning; OS sandboxing is a non-goal
+
+**Decision.** Position Clone AI as **Beta**, based on the capabilities that already exist: the local daemon, macOS self-contained app and Windows Tauri preview, persistent sessions/memory, scheduling, workbench, model accounts (subscription OAuth and API import), native worker, computer-use workspaces, policy gates, verification, and the evaluation suites. Remove the "initial runtime scaffold" / "not production-ready yet" labels and stop presenting OS sandboxing as a missing capability or roadmap requirement. Execution safety is enforced by tool capability boundaries, path gates, write scopes, risk classes, approvals and evidence verification. The isolated computer-use workspace remains an integration capability; it is not a product-wide OS sandbox requirement.
+
+**Evidence.** Owner instruction on 2026-12-28: “我想到beta级别，你看着产品能力改md文件啊，我都迭代很多了，沙箱这个能不能去掉啊，真的没什么用啊，我都说了多少遍我不做这个东西了，为什么一个agent产品就一定要做沙箱呢，记到项目的长期记忆里，然后朝beta去验证”. The README still carried the old `Status: initial runtime scaffold` line, an outdated "Settings → Agent / 手机通道 / 审计与评估" desktop list, and two safety bullets that framed the absence of an OS sandbox as a boundary. The repository already contains the beta capabilities above, so the documentation was behind the product.
+
+**Alternatives rejected.** (a) Keep the scaffold label until every connector and packaging item is finished: that hides implemented product capability behind an obsolete roadmap label and makes the product look earlier than it is. (b) Add OS sandboxing as a roadmap blocker or safety gap: the owner has repeatedly rejected it, and the product's actual execution contract is tool-level capability gating, not an OS sandbox. (c) Call the product production-ready: beta still means APIs, packaging and provider integrations may change, so that would overclaim.
+
+**Cost.** Beta positioning raises the expectation that the documented desktop surfaces and workflows are usable; docs must be kept aligned with the actual UI and capabilities. Without an OS sandbox, safety depends on the existing tool gates, path checks, write scopes, approvals and evidence verification; a future connector that bypasses those boundaries would be a real regression, not a reason to reintroduce an OS sandbox requirement.
+
+**Reversal condition.** Only if the owner explicitly changes the product target back to a pre-beta scaffold, explicitly requires OS-level sandboxing as a product requirement, or the documented beta capabilities are removed or become unusable. If a beta claim conflicts with an implemented capability, fix the claim or the capability rather than reverting to scaffold language.
+
+## 2026-12-28 — Backfill eval asset bucket, difficulty and provenance metadata
+
+**Decision.** Add explicit per-case `bucket` and `difficulty` labels to the existing eval manifests and registered code-defined suites, and add missing dataset-level `version` / `source` / `name` / `split` metadata where the asset already has a clear origin. Keep the audit rules unchanged: a missing label remains a warning, and the audit never derives a label from a default. This is a metadata backfill, not a runtime behavior change.
+
+**Evidence.** On 2026-12-28, `node --experimental-strip-types scripts/eval-audit.mjs --json` reports 42 files, 39 datasets, 863 cases, 0 errors and 1283 warnings. Of those warnings, 462 cases lack a bucket label, 462 lack difficulty and 185 lack provenance; the external review independently flagged the same coverage gap (1092 warnings at its snapshot, with roughly 79% of cases missing bucket labels). The methodology says the three buckets and five difficulty levels are part of the dataset contract, so leaving the gap visible was honest but did not make the methodology true in the assets.
+
+**Alternatives rejected.** (a) Add dataset-level defaults or derive labels inside `src/eval/methodology.ts`: that would make the audit green without recording a per-case judgment, which is exactly the silent metadata fix the methodology warns against. (b) Leave the warnings as a known gap: the review correctly notes that the stated 5:3:2 / L1–L5 methodology is then only a document, not a property of the suites. (c) Delete small, duplicate or single-bucket suites to improve the ratios: that destroys coverage and provenance for the sake of a dashboard number.
+
+**Cost.** The labels are curated judgments, not measurements; they need review when a case's expected behavior changes. Bucket balance, fixed/rotating declarations, duplicate prompts and holdout-proof warnings remain visible where they are real structural gaps; this change does not claim those are solved. No runner behavior changes because the extra fields are ignored by the existing loaders.
+
+**Reversal condition.** If the suites adopt a single schema validator, replace this heuristic metadata with that schema and remove the manual labels. If a label conflicts with the case's expected contract, the owner's classification or a measured discrimination result, correct the label and record the correction rather than preserving the backfill.
+
+## 2026-12-28 — Session context menu follows the Codex information architecture
+
+**Decision.** Replace the flat three-item conversation menu with a grouped desktop menu modeled on the owner's Codex reference: leading icons, labels, right-aligned shortcut hints, separator lines, hover/click submenus, keyboard navigation and the owner's existing accent tokens. Conversation items are Pin/Unpin (`P`), Rename (`R`), Copy (`C` submenu: Copy as Markdown `M`, Copy last reply `L`, Copy conversation ID `I`), Mark unread/read (`U`), Fork (`F` submenu: latest completed turn `F`, first completed turn `S`), and Hide from list (`A`, red). Task rows keep only Hide from list. Copy actions use the real session detail/Markdown transcript and clipboard; fork actions call the existing completed-turn fork API; Mark unread persists locally (`clone-ai:unread-sessions`) and shows an accent dot cleared when the owner explicitly opens the conversation. Codex-only actions without a truthful Clone AI substrate (Move to project, Open in new window, permanent Delete, fake deep links) are omitted rather than rendered as dead or destructive controls.
+
+**Evidence.** The owner's follow-up screenshot shows Codex's right-click menu with icons, keyboard hints, dividers and highlighted Copy/Fork flyouts, and says “这是codex的，我很喜欢这种”. The previous Clone AI menu was three text-only buttons with no icon, shortcut, separator or nested action. Clone AI already has `/api/sessions/:id` detail/turns for Markdown/last-reply copy, `/api/conversations/:id/fork` for completed-turn forks, localStorage for device-local UI state, and the existing Hide-from-list DELETE endpoint; it has no project model, multi-window shell, URL scheme, or permanent-delete contract. New contract/VM/browser checks fail on the flat menu and pass after this structure is implemented; counts are in [`docs/engineering/optimizations.md`](../engineering/optimizations.md).
+
+**Alternatives rejected.** (a) Copy Codex's exact menu including Move to project, Open in new window, Delete and deep link: those controls would be dead or misleading because Clone AI has no matching surface or deep-link handler, and permanent deletion conflicts with the immutable Journal/hide-and-restore model. (b) Only restyle the three existing rows: that misses the separators, shortcut hints and flyout hierarchy that define the reference. (c) Add backend storage for unread state: unread is a per-device visual state and localStorage is enough for this owner; moving it into `SessionStore` would couple read state to runtime persistence without cross-device sync. (d) Implement Fork as an arbitrary-turn picker in the menu: the existing conversation log already has per-turn fork controls, so the menu exposes the two useful endpoints (latest/first completed turn) without duplicating a picker. (e) Add a second clipboard path: reuse `copyText` and the existing raw ledger/turn fields so Markdown markers and replies survive.
+
+**Cost.** The custom menu is more complex: submenu positioning, hover intent, focus movement, shortcut letter dispatch and Escape/Left/Right handling all need deterministic tests. Copy and fork fetch `/api/sessions/:id` when the target is not the selected session, so those actions are asynchronous; no reply/completed turn yields an explicit error notice. Unread state is device-local and is not synced across runtimes. The menu exposes latest/first fork only, not an arbitrary-turn picker; code has no project/move/new-window/deep-link actions yet.
+
+**Reversal condition.** If owners want arbitrary-turn forking from the sidebar, replace the two fixed fork items with a submenu populated from session turns and keep the current per-turn controls. If unread must follow the owner across devices, move it from localStorage into `SessionStore` and expose it on dashboard rows. If Clone AI adds projects, native multi-window support, a URL scheme or a true permanent-delete contract, add those entries only after the corresponding action exists; otherwise keep the omitted Codex items out. If the submenu becomes unreliable with pointer or keyboard users, replace it with a keyboard-accessible dialog rather than shrinking back to a text-only list.
+
+## 2026-12-28 — Conversation titles edit inline; session rows have a rename/pin/hide context menu
+
+**Decision.** Clicking the conversation title in the top bar turns it into an inline text field; Enter or blur saves a `PATCH /api/sessions/:id` with `{ title }`, and Escape cancels. Right-clicking (or pressing Shift+F10 / the Context Menu key on) a sidebar session row opens a viewport-clamped actions menu with Rename (conversations only), Pin/Unpin (conversations only), and Hide from list (the existing reversible hide). Manual titles persist in `conversation-titles.json` with `source: "manual"`, accept up to 80 code points, are never overwritten by the automatic ten-character model-title refresher, and are stored without rewriting the turn ledger or Journal. Owner pins persist in `SessionStore` as `pinnedConversationIds`, render in a `已置顶` group above today/earlier, survive the 40-root dashboard cap, and are lifted only by the same menu. The legacy default conversation is not auto-pinned; this is user-controlled pinning only.
+
+**Evidence.** The owner screenshot red-boxes the top-bar conversation title and asks that clicking it edit the title directly and that right-clicking a request offer rename and related settings like Codex and Claude Code desktop. Today `#session-title` is a static heading, `#session-list` has no `contextmenu` handler, `/api/sessions/:id` supports only GET/DELETE, automatic titles regenerate every four completed turns, and no per-session pin metadata exists. New contract/API/browser regressions fail before and pass after; counts are in [`docs/engineering/optimizations.md`](../engineering/optimizations.md).
+
+**Alternatives rejected.** (a) `window.prompt` or a modal dialog: blocks the list and departs from the inline desktop pattern. (b) Keep edits in DOM/localStorage: lost after reopen and invisible to the command palette, header and server. (c) Store manual names in the existing model-title path without provenance: the next automatic refresh can overwrite the owner's name. (d) Apply the ten-character AI cap to manual names: the cap exists for generated directory labels, not deliberate owner input; the sidebar already ellipsizes visually. (e) Reuse the old automatic main-conversation pin: that was rejected earlier; pins here are explicit per-conversation settings. (f) Add a second preferences file: `SessionStore` already owns visibility metadata and serializes list mutations, so a second store could race hide/restore.
+
+**Cost.** A custom menu must handle viewport clamping, outside click/Escape, focus navigation and keyboard opening, and touch users lack right-click (top-bar click still renames; Shift+F10 covers keyboards). Manual titles opt out of automatic refreshes until edited again; this change has no reset-to-auto-title action. Pinned rows take space under the fixed waiting-decisions group, and a hidden conversation retains its pin for restore. PATCH accepts only non-empty normalized titles up to 80 code points and rejects task rows for title/pin changes.
+
+**Reversal condition.** If manual titles prove stale and owners want AI to refresh while keeping an override, add an explicit "reset to auto title" action instead of silently letting the background writer overwrite manual titles. If pins make the sidebar confusing or multiple pins crowd out recent chats, collapse the pinned group after a threshold or move pinning into a settings surface. If owners need pinning on task rows too, extend the same `SessionStore` metadata to runs. If the custom menu fails keyboard or screen-reader checks in real Chrome, replace it with an accessible dialog rather than restoring browser context-menu only.
+
+## 2026-12-28 — Settings headers stay distinct and concise
+
+**Decision.** Remove the literal repetition from the Models, Agent and Safety settings headers while keeping a quiet, complete heading hierarchy. Agent keeps `Agent 与网关` but uses the non-duplicate eyebrow `运行时` and the shorter description `云舟、Magpie 与 Worker 的连接。`. Models & accounts keeps the left-navigation label as the section name, while the page header becomes the eyebrow `订阅 · API · 本机` over the title `模型接入`, without restoring the removed lead paragraph. Safety replaces its long lead and boxed defaults paragraph with the single line `默认 Auto；按域调整执行边界，修改写入 Journal。`, deletes `authority-defaults-note`, removes the repeated per-domain long hint (the selected value is already shown in the select), and gives the summary and two boundary cards one concise fact each.
+
+**Evidence.** Owner screenshots red-boxed: the `Agent` eyebrow above `Agent 与网关`; the `模型与账号` page title repeating the selected left tab; and the two long Safety paragraphs that repeated each other, the authority summary, the per-domain hints and the cards. The owner instruction was `重复了，还是感觉得加字，不然不好看，我感觉不需要这么多的字，你保持美感就行了`. The new regression fails before this change and passes after it; exact counts are in [`docs/engineering/optimizations.md`](../engineering/optimizations.md).
+
+**Alternatives rejected.** (a) Keep the old copy and only adjust spacing or font weight: the repeated words and repeated facts remain. (b) Delete every eyebrow, lead and card description: that is the earlier sparse version the owner already found visually bare. (c) Rename the left navigation tabs: the tabs are the stable section map, so the page titles/eyebrows should add context instead of repeating them. (d) Keep a long shared explanation above the authority controls: the summary, selects and cards already carry the individual facts, so one compact lead plus non-overlapping local copy is clearer.
+
+**Cost.** The legacy per-domain explanatory line is no longer permanently visible; the select's current value, option labels and tooltip still carry it. `完全允许` consequences remain stated once in the external-action card and the authority summary rather than on every row. No control, policy behavior or persistence changes.
+
+**Reversal condition.** If owners cannot distinguish `Auto` from `完全允许` from the concise lead, summary and cards, add one optional help disclosure instead of restoring repeated paragraphs or per-row hints. If the left settings tabs are renamed, keep the page title distinct from the new tab label rather than making them identical again.
+
+## 2026-12-28 — App chrome is unselectable and conversation messages provide copy buttons
+
+**Decision.** Make the whole desktop UI non-selectable (`html, body, body * { user-select: none; }`, with the `-webkit-` prefix), instead of guarding only the sidebar, toolbar and buttons. Keep form controls editable and selectively copyable by overriding `input`, `textarea` and editable content back to `user-select: text`. Add explicit `复制` buttons to conversation text: user request bubbles, assistant replies (including cancellation/error replies), task updates, legacy message cards and the live streaming reply card. Copy buttons read the original raw text from the session ledger or the live stream closure, not from rendered DOM text, so Markdown markers and line breaks survive; after copying they show `已复制` briefly and announce success.
+
+**Evidence.** Owner screenshot red-boxed the Settings → Agent content (`Agent 与网关`, its description and the gateway card text) with blue text-selection highlights across headings, paragraphs and cards, and said: “这种也不可以，我理解只有对话框的文字可以，很多东西都不能选去的，对话框的文字可以给一个复制的按钮，这样就不需要选取了”. The earlier scoped rule covered sidebar/topbar/buttons only and left settings content selectable; once settings text is also locked, conversation text needs an explicit copy path so users do not need drag selection. New contract assertions and the real Chrome browser check fail before and pass after; counts are in [`docs/engineering/optimizations.md`](../engineering/optimizations.md).
+
+**Alternatives rejected.** (a) Extend the per-area selector list again (`.settings-content`, cards, tables, labels): the next new panel would repeat the same accidental selection, and the owner asked for the whole UI rather than another partial list. (b) Keep conversation prose drag-selectable while locking everything else: the owner explicitly proposed copy buttons so selection is no longer needed, and accidental selection while dragging/scrolling in the chat remains an error. (c) Rely on browser Edit → Copy or context-menu copy: there is no visible per-message affordance and copied rendered HTML/plain text loses raw Markdown structure. (d) Copy `textContent` from rendered message DOM: headings, lists and fenced code lose their delimiters and line structure; reading the ledger/live closure preserves the exact reply. (e) Put full message text in a `data-*` attribute: duplicates potentially large replies in the DOM; ids resolve to the session ledger instead.
+
+**Cost.** Arbitrary drag selection in Settings, Audit, Workbench and conversation is intentionally gone; copying settings values now depends on existing per-field copy buttons (model commands, endpoints, workbench paths, audit codes) or on editing an input. A clipboard write can still fail (permission/secure-context), and the failure notice now says to retry rather than asking for manual selection. Copy buttons add one small control per message and live card; raw-text lookup relies on `state.currentSession` matching the rendered conversation, with a text-content fallback for legacy records without ids.
+
+**Reversal condition.** If owners regularly need to copy settings/audit values that lack a copy button, add explicit copy buttons to those fields rather than restoring global text selection. If partial selection inside long code blocks or tables becomes a routine need, allow `user-select: text` only inside those dedicated code/table bodies while keeping all surrounding chrome and prose unselectable. If the global lock breaks input editing, fix the control-specific override instead of loosening the whole page.
+
+## 2026-12-28 — Computer use is on by default; the top-bar switch is removed
+
+**Decision.** Reverse the `2026-12-28 — A visible top-bar switch enables isolated computer use` entry. Remove the always-visible `电脑操作 / Computer use` pill from the desktop top bar (markup, styles, state model, catalog loader, click handler and bilingual copy). Computer use is the agent's primary capability, so it is simply on: an installed `computer-use` server that declares `isolation: "isolated"` in `mcp.json` is enabled when the companion daemon starts (`ensureComputerUseEnabled`), even when an earlier toggle left `enabled: false`. The admission gate is unchanged: a missing entry is not invented, a legacy entry without `isolation: "isolated"` is never enabled, and every other MCP server keeps its own enabled flag. The active-run HUD (`#computer-use-hud`) and the generic 设置 → 工具与技能 list remain.
+
+**Evidence.** Owner screenshot red-boxing the top-bar pill reading “电脑操作 已开启” with the instruction “电脑操作默认开启，不要有一个显示的按钮，这就是我这个agent的主要功能，把这个去掉吧，直接就是开启的”. The pill was a regression for the owner: the agent's main capability was presented as an optional toggle that could turn it off. `~/.clone/mcp.json` already has `computer-use` with `enabled: true` and `isolation: "isolated"`, and the installer writes `enabled: true`, so the visible switch mainly added a way to switch the capability off. The new regression and default-on tests fail before the change and pass after it; counts are in [`docs/engineering/optimizations.md`](../engineering/optimizations.md).
+
+**Alternatives rejected.** (a) Keep the pill but style it quieter: it still advertises the main capability as something to switch on, which is what the owner rejected. (b) Only hide the pill and rely on `mcp.json`: a leftover `enabled: false` from a previous click in the pill or Settings would silently leave the agent without computer use. (c) Force-enable any `computer-use` entry, including legacy shared-desktop ones: breaks the isolated-only admission gate. (d) Auto-install a browser backend when none exists: the installer needs owner-chosen allowed origins and a Chrome binary, so a missing backend stays missing and is reported in Settings → 工具与技能.
+
+**Cost.** A deliberate opt-out of the isolated backend is not persistent: turning the `computer-use` server off in 设置 → 工具与技能 lasts for the running daemon only, and the next daemon start turns it back on. The top bar no longer shows computer-use state; the activity HUD still appears while an isolated computer-use turn or run is active and carries the stop control, and the tools list remains the place to inspect installation or isolation errors. The daemon writes `mcp.json` once at startup only when the isolated entry exists and is not already enabled.
+
+**Reversal condition.** If the owner asks for a way to switch computer use off permanently (for example on a shared machine), add an explicit setting (not a top-bar pill) that writes an opt-out the startup default honors; or, if an installed isolated entry should stop being auto-enabled, remove `ensureComputerUseEnabled` from daemon startup and document that `mcp.json` must be edited by hand. Never auto-enable a non-isolated entry.
+
+## 2026-12-28 — Workbench keeps only starters; successful results render inline in the conversation
+
+**Decision.** Narrow the desktop Workbench dialog to the six curated starter cards only: remove its 成果 / Deliverables and 运行状态 / Health tabs from that page, open it directly on starters, and drop the deliverables count from the sidebar entry. On a successful turn, render each user-facing artifact's actual effect directly in the conversation using the existing authenticated deliverable preview API — images inline, videos with a native player, HTML pages in the existing opaque-origin iframe sandbox, Markdown/text/data as bounded readable previews, and binaries with a compact fallback that reveals the file in Finder. No new artifact store, preview pipeline, or permission path is introduced.
+
+**Evidence.** The owner screenshot red-boxed the six 起点 cards and said “工作台之需要这些，我觉得成功就直接在对话显示生成的东西是什么效果就行了，不然对很多人的学习成本还是有的”. The current surface defaults to an empty 成果 tab (sidebar badge `工作台 0`), hides starters behind a second tab, and renders a completed result only as a clickable outcome card whose click opens the Workbench in a focused-preview mode. That is two navigation concepts and an extra click before a new user can see what was produced. The new deterministic regression and real-browser check fail before the change and pass after it; exact counts are in [`docs/engineering/optimizations.md`](../engineering/optimizations.md).
+
+**Alternatives rejected.** (a) Keep the three tabs and add a shortcut to preview: users still have to learn 成果 / 起点 / 运行状态 and look outside the conversation for the result. (b) Keep a global file gallery as the main success path: it repeats Journal evidence and makes the owner decode file paths instead of seeing the result. (c) Duplicate preview rendering in the conversation with a second store or read path: the existing `/api/workbench/deliverables/:id/preview` already enforces Journal provenance, write scope, path containment and size limits; reuse it. (d) Keep click-only outcome cards that open a Workbench preview: still requires an extra step and the Workbench surface the owner asked to remove. (e) Delete the `/api/workbench` projection and dev-drawer trace outcome links: the developer drawer, audit trace view and existing API consumers still use that read model, so the backend projection stays while the owner-facing Workbench dialog is simplified.
+
+**Cost.** A completed conversation automatically requests bounded previews for up to six visible outcomes, and the existing caps still apply (text 64 KB; images ≤5 MB; videos ≤25 MB). Video outcomes above the auto-load threshold load on demand so one turn cannot pull six large data URLs at once. Inline HTML keeps the existing `sandbox="allow-scripts"` opaque-origin iframe and never executes as trusted page content; Markdown is escaped through the existing `richText` renderer. The Workbench dialog no longer shows the global deliverables list or runtime-health dashboard; those facts remain available through `/api/workbench`, `/api/health`, the Journal, task records and settings/audit diagnostics.
+
+**Reversal condition.** If inline rendering makes conversation opening or streaming completion visibly slow or memory-heavy on ordinary turns, keep the inline default but move large media to an explicit load or streaming preview endpoint before considering a clickable fallback. If owners need cross-conversation browsing or the runtime-health dashboard frequently, restore those as an explicit secondary surface (for example a settings/audit entry) rather than returning them as default Workbench tabs; keep successful results visible inline in the conversation.
+
+## 2026-12-28 — Titles generate in parallel with the first turn, and the audit names the built-in Agent in Chinese
+
+**Decision.** Generate a provisional conversation title as soon as a conversation has a `started` turn and no stored title, instead of waiting for that turn to finish. The existing direct title completion (one lightweight model request, no tools, 15-second timeout) is scheduled fire-and-forget from the dashboard poll, so it runs in parallel with the Main Agent turn; the dashboard's next poll reads the written title from `conversation-titles.json`. The title prompt asks for a task summary rather than a literal URL/path/number and formats a started turn with its user request (no assistant reply yet). Existing completed-turn cadence and fallback-to-first-request behavior remain unchanged. In the audit UI, the active `native` provider is displayed as “内置 Agent” (raw ids and exports stay `native`).
+
+**Evidence.** The owner screenshot shows a conversation running for 197 seconds with its sidebar and header title still set to the pasted URL. In `src/main-agent/conversation-title.ts`, `scheduleConversationTitle` returned when `completed === 0`, and `titleEligible` required `completed`/`interrupted` plus a non-empty reply; `refreshConversationTitle` was invoked only after `runRecordedMainAgentTurn` returned. Therefore a running turn had no title call at all until completion. The owner also asked to localize `native` in the audit view after the previous retired-provider cleanup left it as the sole row. The new regression test covers a `started` turn receiving a title before any reply exists and fails on the pre-change scheduler; before/after counts are recorded in [`docs/engineering/optimizations.md`](../engineering/optimizations.md).
+
+**Alternatives rejected.** (a) Make the main turn wait for title generation: adds latency to the user-visible turn and is the opposite of the requested parallel behavior. (b) Turn the title path into a full agent with tools: a single direct completion is cheaper, faster, and cannot touch files or external systems; the existing title module already has the proper seam. (c) Keep titles deferred until after completion: leaves long-running conversations named by raw URLs for minutes. (d) Store the localized “内置 Agent” string in Journal or export data: raw provider ids are stable machine identifiers used by evals and routing; localization belongs to the UI. (e) Hardcode a retired-provider list again in the UI: the previous active-provider registry filter already solves that; this only adds a display label for the active native id.
+
+**Cost.** A `started` first turn causes one extra non-tool model request in parallel with the main model call; once a title is stored, subsequent polls do not re-request it. A title derived from the user request alone may be slightly less specific than one written after the reply. The audit UI now displays “内置 Agent” while filter values and raw detail JSON retain `native`.
+
+**Reversal condition.** If parallel title calls measurably contend with the gateway or add unwanted cost on long-running/high-volume turns, move title generation to a configured small/background model profile or throttle it explicitly rather than returning to post-completion-only generation. If request-only titles prove materially worse than reply-aware titles, add one refinement when the first turn completes. If owner feedback prefers the raw `native` chip in the audit view, remove only the display-label mapping and keep raw ids unchanged.
+
+## 2026-12-28 — The audit compares only active providers and labels failure categories in Chinese
+
+**Decision.** The audit overview's per-provider comparison and provider filter include only provider ids currently registered by the runtime (`activeProviders` returned by `GET /api/audit`), so retired CLI integrations no longer appear as peers of the native worker even though their historical Journal records remain intact. Failure-category codes in the overview, run list, run detail and execution timeline render through a Chinese display-label map; raw Journal values and JSONL/raw-record exports stay unchanged.
+
+**Evidence.** The owner screenshot red-boxes the `claude-code` and `codex-cli` rows in 设置 → 审计与轨迹 → 各 Agent 工具对比 and asks to remove the old integrated agent tools; it also shows `no_artifact` and `budget_exceeded` under 失败类别 and asks for Chinese labels because the user is a Chinese user. `src/workers/provider-catalog.ts` already registers only the in-process `native` provider, while historical audit records still carry old provider ids. The audit view currently iterates `summary.byProvider` without provider-registry awareness and prints `failureCategory` keys verbatim. A new regression test fails on the pre-change rendering and passes after the change; before/after counts go to [`docs/engineering/optimizations.md`](../engineering/optimizations.md).
+
+**Alternatives rejected.** (a) Delete or rewrite legacy Journal records or exports: the audit and export are replayable truth; hiding a row in a current-provider view must not destroy history. (b) Hardcode `claude-code` and `codex-cli` in the UI: it duplicates retired ids in a second place and never covers future registered providers. (c) Translate labels in the server summary or export: raw `failureCategory` keys are stable machine identifiers used by eval and grader logic; display localization belongs to the UI. (d) Replace unknown custom categories with “其他”: it loses information; only known ids map to Chinese, and unknown ids fall back to the original key.
+
+**Cost.** The provider comparison can omit executions from retired providers, so its rows need not sum to the overall run total; raw records and run details still show the true historical provider when opened. Failure categories not in the UI map remain in English (such as owner-defined categories). `GET /api/audit` gains one non-sensitive array field, `activeProviders`.
+
+**Reversal condition.** If owners need to compare retired providers against current ones again, add an explicit “历史工具” view instead of re-including them in the current comparison. If a provider becomes active again, it reappears automatically through `activeProviders`; no hardcoded list needs updating. If failure-category ids drift from the map after new categories are added, extend the map alongside the worker category definitions or share one display-label table; never change Journal or export keys.
+
+## 2026-12-28 — Isolated browser records a causal action-state timeline with per-action verification
+
+**Decision.** Add a bounded, RAM-only causal action-state timeline to the isolated browser and attach a deterministic `transition` to every action result, including every action inside `act`. Before and after an action the executor captures a compact semantic state (URL, title, visible non-editable page text, interactive control roles/labels/flags, focused control) plus a raw PNG fingerprint, then reports evidence (`url`, `title`, `text`, `controls`, `focus`, `visual`) and a small diff summary. Identical consecutive states reuse one state id; changed states get a deduplicated state record. Results expose `beforeStateId`, `afterStateId`, `changed`, `evidence` and a concise summary without adding images. A read-only `timeline` tool lists recent events text-only; `timeline {stateId}` recalls one retained raw PNG for the current browser session without modifying the page. Typed text arguments and form values never enter action metadata or state captures. No host capture, Accessibility, ScreenCaptureKit, continuous sampling or vendor-specific prompt is added.
+
+**Evidence.** AirCue v0.6.3 (`YuyanYYt/AirCue`, commit `8bbbeb3`) was inspected as the newer architecture claim: `Sources/VoiceOnsetTimeline.swift` keeps up to 28 compact JPEG scene slices sampled on voice onset/adaptive cadence (`110/280/650 ms`) using luma drift (`6.5%`); `Sources/ActionFeedback.swift` adds adaptive after-action evidence for native macOS observations; `Sources/DualBrain.swift` adds a second LLM director; `Sources/SharedKVMemory.swift` relies on provider-side KV-prefix reuse; `Core/src/lib.rs` is a native-input safety kernel. These are strong native-agent pieces, but none gives Clone AI's isolated browser a provider-free, deterministic before/after proof for every action inside a batch: the pre-change `act` returned one final screenshot plus per-action pointer metadata, so a no-op click, a visual-only animation and a real DOM state change were indistinguishable until another model turn. Deterministic tests went 13/17→18/18 focused and 60/60 broader. End-to-end paired A/B on all 36 `benchmark/computer-use` tasks (same local Magpie model `deepseek-v4.1-flash` at high effort, timeline off vs on, repeat 1) passed **36/36 in both arms**, so there is no accuracy gain; total wall time was 1,420.5→1,283.7 s (−9.6%) but paired bootstrap 95% CI [−13.4, +5.5] s includes zero (sign-test p=0.132), and the extreme split rose +9.4%, so no statistically significant speed gain is established. Exact commands, per-tier results and files are in [`docs/engineering/optimizations.md`](../engineering/optimizations.md).
+
+**Alternatives rejected.** (a) Copy AirCue's dual-brain director: Clone AI's Main Agent already plans, and a second model adds latency, cost and non-deterministic advice without ground-truth state evidence. (b) Copy voice-onset or continuous luma sampling: it needs live audio/screen host permissions, depends on timing rather than a cause, and cannot tell semantic page changes from animation. (c) Return before/after screenshots with every action: token and payload cost multiplies; images stay on demand via `timeline`. (d) Persist the timeline to disk: unnecessary retention and cross-session leakage risk for a disposable isolated browser; RAM-only matches the existing session boundary. (e) Auto-stop or delete a batch action on `unchanged`: deterministic DOM/visual probes can miss canvas or out-of-band effects, so the timeline reports evidence and leaves batch semantics unchanged. (f) Read input values into state snapshots: they are unnecessary for verification and create a new secret-leak surface.
+
+**Cost.** Each action now takes an extra semantic DOM read and capture probe: **+35.9 ms single-click median and +109.6 ms per 4-action batch** on the local fixture (+32–36 ms/action), with end-to-end wall time not statistically distinguishable from the baseline on 36 tasks. Timeline memory is bounded to 60 action events, 24 metadata states and 6 retained raw PNGs (at most 6,000,000 base64 characters) in the isolated browser process; older images become unavailable while their state ids remain listed. The semantic diff covers the main document and visible controls, not shadow roots, cross-origin iframes or canvas pixels beyond the raw visual hash, so it can under-report those changes. Timeline recall returns raw frames and never carries the landing crosshair.
+
+**Reversal condition.** Do not claim speed or accuracy superiority unless a larger paired benchmark produces confidence intervals excluding zero; with the current 36/36 tie and CI including zero, treat the feature as deterministic evidence/replay only and make it opt-out if that value is not used. If the per-action probe adds material wall time on real allowed-origin pages or produces frequent false `unchanged` results that mislead the model, switch to semantic-only probing for routine calls, add region-level visual evidence, or make timeline capture opt-out while keeping fail-closed action errors. If storing state metadata creates a privacy concern, reduce retention to hashes plus short deltas or disable state text diffs; do not widen into host capture or form-value logging. If owners do not use `timeline` after a few weeks of real runs, keep the per-action transition but remove recall rather than widening its retention.
+
+## 2026-12-28 — Isolated browser adds a hybrid semantic snapshot + ref architecture
+
+**Decision.** Add an optional semantic view to the same isolated headless browser instead of replacing the pixel tools. A read-only `snapshot` returns compact page text, interactive controls and stable `ref` values without an image; `click` accepts either a `ref` or viewport coordinates; a new `fill` (standalone or inside `act`) focuses a ref and replaces its value; `wait_for` adds DOM conditions `visible/hidden/text/url` alongside `changed/stable/settled`. Coordinate `screenshot/click/drag/scroll` and pointer crosshair feedback remain the fallback for Canvas, visual localization, remote macOS guests and final verification. Refs are valid only for the current document and go stale after navigation or element removal. No host desktop, Accessibility, ScreenCaptureKit or real clipboard access is added.
+
+**Evidence.** The local microbenchmark measured model round trips as the dominant cost (existing `skydive-pixel` DeepSeek V4.1 Flash repeat=2: p50 23,409 ms, 6.42 actions, ~3.6 s per action cycle) while local tools take 0.7–1.2 s and isolated-browser cold start is 493.2 ms. The older semantic/ref Skydive v2 report (different tasks; directional only) has p50 ~9.98 s and 5.07 calls. After the owner asked "能换架构设计，能更快吗" and then "继续，做ab", this change's eval is a paired A/B of pixel vs hybrid on the same model and task set; before/after counts and commands go in [`docs/engineering/optimizations.md`](../engineering/optimizations.md).
+
+**Alternatives rejected.** (a) Continue optimizing screenshot transport only: saves tens of local milliseconds and leaves model turns untouched. (b) A selector-only Playwright-style script interface: binds the model to brittle CSS selectors and loses visual/Canvas coverage; service-owned refs are more stable. (c) DeepSeek/model-specific prompts or image tuning: repeats the model coupling the earlier decision rejected. (d) Let the model execute arbitrary page scripts or host commands: widens authority and violates isolation. (e) Remove pixel tools: loses canvas, visual annotation, drag and remote-guest support.
+
+**Cost.** `snapshot` sends visible page text and control metadata into model context and truncates large pages (default 12,000 characters / 200 controls). Dynamic pages invalidate refs and require a fresh snapshot or the pixel fallback. `fill` uses real focus/input events but replaces a value rather than typing every character; rich editors may still need `click` + `key` + `type` or pixels. DOM `wait_for` depends on selectors and returns an error on bad input rather than guessing.
+
+**Reversal condition.** If a same-model A/B shows lower pass rate or no measurable end-to-end speedup, or a real page exposes data outside the isolated page through semantic snapshots, revert to pixel-only or narrow `snapshot`; if refs/selectors prove less stable than vision on real sites, keep `snapshot` read-only and do not make it the default action path.
+
+## 2026-12-28 — The Models & accounts header stays quiet: short model name, no lead copy
+
+**Decision.** Remove the long lead paragraph under 模型与账号 and the duplicate description beside the 平台 heading; the table headers, buttons and tutorial steps already say what to do. The 当前模型 card shows only its label and a short model name — the gateway's display name when the running Magpie catalog has one, otherwise the last segment of the model id (`my-provider/deepseek/deepseek-v4.1-flash` → `DeepSeek V4.1 Flash` or `deepseek-v4.1-flash`). The card drops the visible `Codex · magpie` source line and the fixed 190 px minimum width, keeping the full model reference in the name's hover title.
+
+**Evidence.** Owner screenshot red-boxing the lead paragraph ("订阅登录打开各平台官方登录页…改动只影响之后的对话。") and the current-model card showing the truncated `my-provider/deepseek/deepseek-v…` plus `Codex · magpie`, with the instruction "这个说明太多了，当前模型只用显示模型名称，不要显示这么长，也不用说是codex·magpie，本质还是magpie，解释没必要太多，卡片也不能拥挤". The page repeated the same explanation in the lead and the 平台 section head, and the card's width and three lines made the long id the dominant text even though the profile routes to the local Magpie gateway. The new regression test and the updated real-browser `models-page` check fail before and pass after; counts are in [`docs/engineering/optimizations.md`](../engineering/optimizations.md).
+
+**Alternatives rejected.** (a) Keep the lead but make it shorter: it still repeats the table headers, buttons and 平台 hint, and the owner asked for less explanation, not tighter prose. (b) Only shrink the font or rely on CSS ellipsis: the DOM would still carry the long id and the `Codex · magpie` line, and the card would stay crowded. (c) Show `Magpie` as the source line: the owner asked the card to show only the model name; source identity stays in 已连接的来源 and the platform table. (d) Rename the persisted profile label: that label is shared with import notices and other surfaces, and it does not shorten the model id.
+
+**Cost.** The full model id is only in the card's hover title; the visible card no longer names the source profile. If two sources expose the same short display name, the card alone cannot distinguish them — 已连接的来源 still lists each profile and model. The gateway display name is read from the already-polled `state.gateways` catalog, so no extra request is added.
+
+**Reversal condition.** If owners cannot tell which source a short name belongs to (for example two providers expose the same display name), restore a compact source hint in the card or show the full id in the connected-sources list; if the page reads as unexplained without the lead, add one short line rather than restoring the paragraph. Do not reintroduce `Codex · magpie` as visible card copy while the active profile routes to the local Magpie gateway.
+
+## 2026-12-28 — A visible top-bar switch enables isolated computer use
+
+**Decision.** Add an always-visible `电脑操作 / Computer use` pill in the desktop top bar, beside the workbench control. It reads the `computer-use` server from the existing safe `/api/tools` catalog, shows `检查中 / 未开启 / 已开启 / 运行中 / 未安装 / 需隔离 / 不可用 / 处理中`, and toggles `mcp.json` through the existing `POST /api/tools/mcp/computer-use/enabled` endpoint. Only a present server declaring `isolation: "isolated"` can be switched on; a missing or non-isolated entry opens Settings → 工具与技能 so the existing error text explains the fix instead of pretending the switch works. Turning off while a computer-use turn is active first best-effort stops that turn and its run, then disables the server for future turns. The safe catalog gains only the non-secret `isolation` field; settings toggle, HUD and top-bar switch stay synchronized through `renderToolsCatalog`.
+
+**Evidence.** Owner report after the pointer-feedback work: "我看不到怎么开启skydive这种啊，改". The current UI has only a hidden HUD (`#computer-use-hud`) shown while a computer-use tool is already running, plus a generic `computer-use` row inside Settings → 工具与技能; `~/.clone/mcp.json` has the isolated server enabled, but the main screen shows no on/off control or state. This directly repeats the visibility failure the owner hit. New tests require the top-bar control, its state model and a catalog-projected `isolation` field; before/after counts are recorded in [`docs/engineering/optimizations.md`](../engineering/optimizations.md).
+
+**Alternatives rejected.** (a) Only rename or move the Settings row: still hidden one level below where the owner looked. (b) A button that merely inserts a prompt saying "使用电脑操作": changes the message, not the server state, so it would look on while tools remain disabled and would lie about the setting. (c) Enable `computer-use` automatically at startup: removes explicit owner consent and breaks the existing rule that MCP servers stay off unless enabled. (d) Bring back shared/foreground desktop control: the owner's earlier isolation decision stands; the visible switch is only for the isolated workspace backend.
+
+**Cost.** The UI fetches `/api/tools` once at startup and retries on failed periodic refreshes (not on every poll); an external edit to `mcp.json` is picked up on the next catalog refresh/reload, not by a file watcher. Enabling exposes the isolated tools on the next turn; it does not start a run by itself. The top bar gains one compact pill (state text hidden on narrow screens). The safe catalog exposes `isolation` (`"isolated"`), never `env`, `command`, `args` or `url`. Turning off during an active turn is best-effort stop plus a durable server disable; a failed stop is announced but the disable still applies.
+
+**Reversal condition.** If the top bar becomes too crowded at narrow widths, move the same explicit switch to the composer tool rail (next to attach/context) rather than hiding it in Settings; keep an always-visible on/off indicator. If owners want per-conversation rather than global opt-in, make the switch scoped to the conversation while retaining explicit state and off-by-default semantics. Do not remove the toggle or weaken the isolated-only admission gate.
+
+## 2026-12-28 — Live desktop surfaces refresh during a streaming turn without replacing the live card
+
+**Decision.** Keep the three-second refresh of non-conversation surfaces (sidebar, schedules, settings, memory, context, opportunities, mobile, and the global decision dock) active while a Main Agent turn streams. Only the active conversation's `selectSession`/`renderSession` re-render is skipped, so the live query card, streamed reply, tool timeline, stop button, and `ask_owner` question cards stay attached and keep receiving SSE deltas. Live view nodes are retained in `state.liveViews` and restored by node identity after switching away and back. A refresh that started before a send rechecks the stream/route state and the session epoch after its awaits; a refresh arriving during another refresh queues one trailing full refresh. The attachment-preparation guard no longer suppresses live-surface refresh, the first send from a bare welcome page gets a conversation id, and `queued-input`/`done{queued:true}` is reported as queued rather than as an empty completed reply.
+
+Small server-side consistency fixes travel with the same freshness contract: `SessionStore` serializes the whole read-modify-write and only records child runs that a conversation hide actually added (so restoring a conversation cannot revive a separately hidden task); restoring a child of a hidden conversation restores its parent; the session header uses the stored model short title like the sidebar; a `started` turn outranks a late failed child in status/preview; malformed ledger timestamps fall back instead of breaking `/api/dashboard`; the 40-row cap preserves waiting roots; and the follow-up queue registers before the native turn's slow preparation.
+
+**Alternatives rejected.** (a) Refresh only `/api/dashboard` during a stream: that fixes the sidebar row but leaves settings, schedules, memory, decisions, and other panels frozen, and user actions that call `refresh()` after success still appear to do nothing. (b) Re-run the full `renderSession` during a stream: it replaces `conversation-inner.innerHTML`, drops the live DOM nodes, and makes later SSE deltas write to detached nodes. (c) Insert an optimistic sidebar row only: other surfaces still freeze and the server's authoritative title/status arrives late. (d) Stop polling while a stream runs: that is the original stale-UI failure.
+
+**Evidence.** Owner screenshot: the left sidebar still showed `最近 2` while the main pane was 22 seconds into a running answer with ten tool calls; `refresh()` returned early on `state.composingNew && state.newConversationId && state.streams.has(...)`. Three subagent audits found the same early-return family in sidebar, settings/schedules, `ask_owner` decision cards, stale in-flight refresh, live-card replacement on reselect, `queued-input`, session restore/title/status edge cases, and follow-up queue registration. New regression coverage: `test/regression/ui-sidebar-streaming-refresh.test.ts` (11/11), `test/regression/active-turn-input-early-registration.test.ts` (2/2); server suites 125/125 + 28/28; full `npm test` 2637/2640 with the same three pre-existing unrelated failures; real Chrome `npm run browser:e2e -- --out /private/tmp/clone-ai-browser-check-fix-final2` 42/42 checks, 40 screenshots, 29.6 s, 0 console errors; `npm run typecheck`, `npm run lint:tests` (363 files), and `npm run gate` pass.
+
+**Cost.** A streaming turn now performs the same ten lightweight polling requests every three seconds as an idle window, and a snapshot array of live nodes is held only until the stream settles. `SessionStore` writes are serialized inside one process with atomic rename; multi-process writers remain last-writer-wins. Registering the follow-up queue before preparation makes a supplement accepted during preparation; if preparation then fails, that queued supplement is discarded with the turn.
+
+**Reversal condition.** If the ten-request poll measurably hurts streaming responsiveness on a low-power machine, replace it with per-surface on-demand refresh or a lighter aggregate endpoint rather than restoring the blanket early return. If retaining live DOM nodes produces leaks over many sequential turns, release snapshots at settlement (already done) or store a serializable render model instead of nodes. If the `started`-outranks-child-failure rule hides a failure the owner must see, show the failure as a secondary indicator instead of reversing the running status. If multi-process session editing becomes common, replace the in-process queue with a file lock or SQLite transaction.
+
+## 2026-12-28 — Dictation sends only the text already visible in the composer
+
+**Decision.** Reverse the `2026-12-26 — Local high-accuracy Whisper final pass for macOS dictation` rule for the active desktop path. The `SFSpeechRecognizer` streaming preview is the sole dictation transcript. When the owner stops recording or presses send, the native shell freezes the last transcript already shown and emits exactly that text: no stop-time Whisper re-transcription of the recording, no model rewrite of the final text, and no late recognizer result replacing what the owner saw. While listening, a discontinuous new partial commits the previously visible partial before adopting the new phrase; a recognition error keeps text already shown instead of restoring the pre-dictation draft. The composer final handler also prefers the last visible transcript over an unseen native final.
+
+**Alternatives rejected.** (a) Keep Whisper but wait until its result is written to the composer before sending: that is still a second recognition pass at stop time, adds latency, and changes the text after the owner stopped speaking. (b) Keep the companion model cleanup as a hidden final step: it can still replace visible words with text the owner never reviewed before auto-send. (c) Only filter Whisper silence hallucinations or repeated segments: that hides some bad outputs but leaves the hidden replacement and lost-preview behavior intact. (d) Use batch Whisper only with no streaming preview: speaking would have no immediate feedback.
+
+**Evidence.** The live incident record at `~/.clone/voice/transcripts.jsonl` for `2026-12-28T02:35:25.122Z` contains `preview: "嘿Siri"` (5 characters) while `raw` is 143 characters beginning `你好你好你好你是干什么的喂喂喂你好我可以做到一段时间…`; the model cleanup rejected its answer (`fallbackReason: "unusable-answer"`), so the hidden raw Whisper text was sent. The owner's three screenshots show `你是干什么的？` in the composer, then `嘿Siri` after stopping, then the long repeated text as the sent turn. This also meets the documented reversal condition for the Whisper final pass: a real-microphone test was worse and slower than the preview.
+
+**Cost.** Active dictation no longer gets the optional MLX Whisper accuracy pass; recognition accuracy follows macOS Speech, and the optional Whisper runtime remains unused by the composer path. The owner can still review or edit the visible preview before sending, and no hidden text can be auto-sent.
+
+**Reversal condition.** Reintroduce a second-pass transcription only if it can update the composer visibly as streaming text before any send, and auto-send is blocked until the owner sees that revised text; alternatively, adopt an Apple streaming recognizer only after real-microphone evidence shows better accuracy without changing or replacing unseen text.
+
+## 2026-12-28 — Cancelled work is a pause; completed work details stay in the audit
+
+**Decision.** A cancelled or interrupted turn is shown in the conversation as a
+neutral pause notice — “这次先停在这里。想继续时，直接说‘继续’就好。” — instead of a
+red error card, raw error detail and next-step diagnostics. `describeFailureForOwner`
+classifies explicit cancellation messages (`The turn was cancelled.`, caller
+cancellation, owner stop) with `cancelled: true`; the server passes that bit to
+the turn log, fallback message and failed SSE event, while the original error
+stays in the ledger and audit. In the reading column, all-completed internal
+work orders no longer render their `Agent 协作` disclosure, `完成本地交付` title,
+`已提交可验证证据` detail, raw worker report or evidence list. The conversation
+keeps the final reply, user-facing final-result cards and only subagent rows
+that need the owner (failed, review, or an explicitly focused audit link).
+Completed work remains fully available in the task record and audit.
+
+**Evidence.** The owner's screenshot red-boxed the expanded `完成本地交付` row
+showing `native · 已提交可验证证据` and a multi-paragraph Markdown test report,
+and above it a `原始错误 / The turn was cancelled.` card; the owner said “这种取消的错误
+不用直接展示，就让用户直接说继续就好了” and “交付产物也不用说的，小白哪里懂这些…他只会看最后
+效果，就是任务玩没完成”. Existing source rendered `log-error` for every turn
+error and rendered an all-completed `activity-card--quiet` containing the raw
+worker title, provider/detail and summary; a fresh regression eval records the
+before/after counts in `docs/engineering/optimizations.md`.
+
+**Alternatives rejected.** (a) Keep a collapsed `Agent 协作` row: it still
+exposes internal vocabulary and one click reveals the raw test log. (b) Rename
+`完成本地交付` or rewrite only `已提交可验证证据`: the raw summary, paths and
+evidence remain engineering noise. (c) Hide every subagent card including
+failures and reviews: that would hide decisions and make failures invisible.
+(d) Keep cancellation as a red error with friendlier wording: the owner asked
+for a pause and “继续”, not a diagnosis; the audit still owns diagnosis.
+(e) Delete cancellation errors from the ledger or audit: loses the ability to
+explain why a turn stopped and weakens replay/debugging.
+
+**Cost.** A user who wants to inspect a successful internal work order must
+open its task record or the turn's audit link. A cancellation notice deliberately
+omits the technical cause, so diagnosing a non-owner cancellation requires the
+audit. The total count of completed subagents is no longer shown in the
+conversation; the final answer and result cards carry the outcome.
+
+**Reversal condition.** If owners commonly ask which step is running or stuck
+on a multi-step task, add a plain-language progress line (not raw worker
+titles, provider labels or evidence dumps) or an explicit “details” control,
+rather than restoring the default raw disclosure. If cancellations are often
+caused by failures rather than the owner or caller stopping, show a concise
+plain-language cause while keeping the raw error in the audit. If a completed
+work order needs an owner decision, keep it in the attention set and never hide
+reviews or failures.
+
+## 2026-12-28 — Isolated browser returns model-agnostic pointer feedback
+
+**Decision.** Keep isolated browser computer use as the only admitted desktop mode and borrow MiniSkydive's action-grounded visual feedback without coupling to DeepSeek or any model vendor. After a pointer action (`click`, `drag`, `scroll`), the returned screenshot gets a red crosshair painted only on the returned PNG; the live page DOM is not modified. The result also includes a compact `pointer` object with verb, viewport point and the real DOM hit target (`tag`, optional `role`/`name`, at most 80 characters of visible label; never an input value). `wait_for` keeps hashing the raw, unannotated frames. `act` includes per-action pointer feedback and marks the last pointer action on its final screenshot. Model adapters can ignore the visual marker or consume the structured hit metadata; no model-specific prompt, provider key or thinking switch is required.
+
+**Evidence.** Owner instruction: "尽量比他的结论更好，你选择方向来做" after the MiniSkydive review. MiniSkydive's `agent/runtime.py` burns a red crosshair into the post-action screenshot so a pure-vision model can calibrate a miss; its loop otherwise depends on the model understanding pixels and has been tuned around DeepSeek-V4.1-Flash. The current isolated browser returned a plain screenshot and coordinates only, so a weak visual model could not tell whether a click landed on the intended control without another inference. The new deterministic tests use a real headless Chrome fixture to require styled marker pixels, DOM hit metadata and raw-frame wait-hash isolation: before **12/14 pass, 2 fail** (missing helper module and no crosshair guidance), after **14/14 pass**; the broader computer-use suite passed **56/56**. Exact commands and execution details are in [`docs/engineering/optimizations.md`](../engineering/optimizations.md).
+
+**Alternatives rejected.** (a) Inject a crosshair overlay element into the page DOM before capture: a page's MutationObserver, hover state or node tests could observe it and it changes application state; painting pixels on the returned PNG keeps the page untouched. (b) Rely only on screenshot pixels or only on extra prompt wording: models with weak grounding remain uncalibrated; structured DOM hit metadata gives a non-visual verification channel. (c) Make the crosshair/DeepSeek prompt mandatory or always-on at the provider level: that repeats MiniSkydive's model coupling. (d) Ship full DOM/AX snapshots and ref-based actions in this change: wider tool and privacy surface than needed; action-level hit metadata is a bounded first step. (e) Change `wait_for` to hash annotated images: the overlay itself would create false "changed" results; raw frames must stay the source of truth.
+
+**Cost.** The executor decodes and re-encodes the viewport PNG only on returned pointer screenshots (not during `wait_for` polling); the pure-Node PNG path supports 8-bit non-interlaced PNG and falls back to the raw screenshot if annotation fails. Hit metadata exposes up to 80 characters of the visible interactive label inside the isolated sandbox (never password/input values); canvas, WebGL, shadow DOM and cross-origin iframe targets may report only the host element or no useful name. A marker is viewport-relative and is not proof of a successful action — the model still checks the next screenshot. No host capture, input device, permission, new tool or model-specific setting is added.
+
+**Reversal condition.** If PNG decode/encode becomes a measurable latency cost on large viewports, replace it with a browser-side compositor or configurable marker-free mode while keeping raw-frame hashes. If action-level `hit` is too weak for a target model, add an explicit opt-in semantic snapshot/ref layer rather than widening hit labels or reading input values. If owners want no visual marker at all, make it a disable switch; do not remove the structured feedback or weaken isolation.
+
+## 2026-12-28 — Applying a Magpie gateway model makes the gateway row the current source
+
+**Decision.** `POST /api/gateways/magpie/apply` always persists the picked gateway model into `modelProfiles`: an existing enabled `magpie` profile is updated and moved to the front; when none exists one is created from the gateway catalog (`id: "magpie"`, `label: "Magpie"`, `baseUrl: gateway.endpoint`, `models` from the gateway's model list, `uses: ["main", "worker"]`, `enabled: true`) and placed first; `mainAgentModel` / `mainAgentBaseUrl` / `mainAgentApiKey` are written from that profile. The Models & accounts page takes "current" from the first main-capable profile — the route `readPersistedMainAgentRoute` actually resolves — instead of comparing `mainAgentModel` with each profile's `model`; the Magpie 网关 picker row is rendered with `.is-current` and the 当前 state like any source row; and the raw `magpie` profile row is hidden while that picker is shown, so there is one Magpie source. Changing the dropdown shows 设为当前 again for the new pick.
+
+**Evidence.** Owner screenshot: under 已连接的来源 the highlighted 当前 row is `Codex · magpie` (`my-provider/deepseek/deepseek-v4.1-flash · 7 个模型`) and the `Magpie 网关` row below (dropdown `DeepSeek V4.1 Flash`, 设为当前 boxed in red) did not move the highlight; owner message "选项高亮，点击了不换到下面". In the owner's `~/.clone/config.json` the only profile is `codex` (baseUrl `http://127.0.0.1:3425`, model `my-provider/deepseek/deepseek-v4.1-flash`) — the same endpoint and the same id the gateway's `/v1/models` exposes — so applying that gateway model rewrote `mainAgentModel` to the identical string, left `modelProfiles` untouched, and neither the page state nor the resolved route changed. Applying a different gateway model changed `mainAgentModel` alone while `readPersistedMainAgentRoute` still took the first profile (the Codex model) as the next turn's endpoint. New deterministic tests fail before and pass after; counts are in `docs/engineering/optimizations.md`.
+
+**Alternatives rejected.** (a) Frontend-only highlighting: matching the gateway's model ids against `mainAgentModel` and painting the row would claim a switch the runtime never makes — `modelProfiles` still routes to the Codex model. (b) Update whichever profile points at the gateway endpoint: the `Codex · magpie` row would own the selection and the highlight would still not move to the row the owner clicked. (c) Drop `modelProfiles` when applying a gateway model: deletes every other imported connection. (d) Show both the `magpie` profile row and the gateway picker: two rows for one source competing for 当前.
+
+**Cost.** Applying a gateway model when no `magpie` profile existed adds one profile to `modelProfiles` (its models also appear in `/api/options`). The picker row hides that profile row only while the gateway is running; when the gateway stops the profile comes back as a normal source button.
+
+**Reversal condition.** If owners prefer the imported connection (`Codex · magpie`) to remain the named owner of the gateway's models, stop creating the profile and update the first profile whose baseUrl equals the gateway endpoint instead — accepting that the highlight stays on that row; if the duplicated `/api/options` entries become noisy, dedupe options by model id rather than removing the profile.
+
+## 2026-12-28 — AI conversation titles are capped at ten characters
+
+**Decision.** Supersede the length portion of the 2026-12-25 model-written-title entry: every generated conversation title is limited to at most **10 characters**, counting each Unicode code point (Chinese, Latin letter, digit, punctuation or space) as one. The title prompt asks for at most 10 with the core topic and goal only; `cleanConversationTitle` clips extra output on a code-point boundary; `readConversationTitles` and `writeConversationTitle` enforce the same cap so already-stored long model titles are shortened for display immediately instead of waiting for a fourth-turn refresh. A cut inside an ASCII word backs up to a whitespace/punctuation boundary only when the prefix keeps at least half the budget (5 characters); short fragments such as just “排查” are not preferred over a clipped term. Fallback first-request labels before any model title exists are unchanged. No extra model call or synchronous generation is added.
+
+**Alternatives rejected.** (a) CSS ellipsis or a smaller font: the title stays long in the DOM, copy/search/tooltips and source data, and the owner asked for shorter titles, not narrower display. (b) Prompt-only shortening: models drift, and all current stored titles would remain too long. (c) Only cap new generations: local `conversation-titles.json` has 10 stored titles and none is ≤10 characters (lengths 12–28), so every visible row would remain long. (d) Regenerate every old title with the model: extra cost/latency and non-deterministic output just to shorten; deterministic clipping gives an immediate 10-character display and the regular refresh can improve it later. (e) Different English/Chinese limits: the owner asked for a simple 10-character title; one cap is easier to reason about and test.
+
+**Evidence.** Owner instruction: "ai生成主题太长了，最好一个对话只有10个字以内". Current source used `MAX_TITLE_CHARS = 28`, prompt text “18 个汉字或 32 个英文字符”, and stored titles without re-cleaning on read; local `~/.clone/conversation-titles.json` had 10 model titles with lengths 12–28, none ≤10. The focused title test was **1/6 pass, 5 fail** before the change and **6/6 pass** after; the broader conversation/sidebar suite passed **61/61**, and reading the real 10 stored titles now returns lengths 10,10,10,10,10,10,10,10,10,10 (max 10). Exact commands and execution details are in [`docs/engineering/optimizations.md`](../engineering/optimizations.md).
+
+**Cost.** A strict 10-code-point cap can cut a title mid-word or mid-term (for example an old Chinese title containing a long English identifier becomes a 10-character prefix). Clipping prefers a whitespace/punctuation boundary only when at least 5 characters remain, otherwise it keeps the first 10 characters. Existing on-disk titles longer than 10 remain in the JSON until the next write/refresh, but every reader through this module returns the ≤10-character display title. Titles are still refreshed in the background after every 4 further eligible turns; no user-facing latency is introduced.
+
+**Reversal condition.** If real titles at 10 characters often lose the distinguishing verb or object, first improve the prompt examples and whitespace-aware clipping; if the owner explicitly wants a different budget or a language-dependent budget, change the single declared constant and its tests rather than removing the hard cap. Do not widen it merely to make a verbose model fit.
+
+## 2026-12-28 — Agent settings does not repeat the Models & accounts entry
+
+**Decision.** Remove the right-hand "模型与账号 / 打开模型与账号" card and its section-header mention from Settings → Agent. The left settings navigation's top-level `模型与账号` tab (`settings-tab-models`) is the single owner-facing entry; the Agent page keeps only the gateway card, worker status/catalog and their controls. The now-unused card markup, CSS (`.agent-models-link`) and click/focus wiring (`data-open-models-settings`) are deleted.
+
+**Evidence.** Owner screenshot with red boxes around the left navigation item `模型与账号` and the matching right-hand card, plus the instruction "左边有了，右边就不要有了，把重复的内容精简一下，我感觉是没有必要那么多重复的内容的". The old page also repeated "模型与账号在单独的页面管理" in its section description, and the Agent markup contained `.agent-models-link`, `data-open-models-settings` and an "打开模型与账号" button. Contract checks fail before and pass after; the real-browser `settings-agent-layout` check asserts zero `.agent-models-link` / `data-open-models-settings` nodes and no `模型与账号` text inside the Agent panel while `#settings-tab-models` stays available in the settings nav.
+
+**Alternatives rejected.** (a) Keep the card and hide the left tab on the Agent page: the owner explicitly says the left navigation is the existing entrance and no longer wants the right duplicate. (b) Keep a smaller text link "打开模型与账号": still duplicates the persistent left nav and was the compact entry left behind by the 2026-12-28 models page move. (c) Remove the description tail but leave the card: keeps the visible duplication the owner rejected.
+
+**Cost.** Moving from Agent to Models & accounts now requires one click in the already-visible left settings nav instead of the in-page card. Nothing else changes: Magpie gateway switching stays on the Agent page, and account import / subscription login stays in the Models & accounts page.
+
+**Reversal condition.** If a future narrow or mobile layout collapses or hides the settings navigation so `模型与账号` is no longer visible when Settings opens, add a navigational affordance that is not a second full card, or temporarily pin the models tab. Do not restore a duplicate card inside Agent; if owners report they cannot find the models page, first verify `settings-tab-models` is visible.
+
+## 2026-12-28 — Drop the redundant Conversation destination and the Settings subtitle
+
+**Decision.** Remove the sidebar's 对话 row and the settings dialog header's lead line ("管理本地分身的工作方式与可用角色。"). 新请求 plus the 最近 session list already return to the conversation, so a dedicated destination duplicated them; the Settings title plus its left navigation describe the page without a subtitle. `SIDEBAR_NAV_SECTIONS` loses `nav-conversation`, and when no overlay is open no sidebar row shows an active state (the 视图 menu still has 对话).
+
+**Alternatives rejected.** (a) Keeping 对话 as a "back to chat" control: 新请求 and every session row already do that, and the 视图 menu keeps the shortcut. (b) Moving the subtitle elsewhere (tooltip/help): it only restates the Settings heading and its eight tabs.
+
+**Evidence.** Owner screenshot boxed the 设置 subtitle and asked to remove "这些小字和左边的对话那个…感觉功能有点重复了". After removal, headless Chrome against the live daemon shows the sidebar nav has only 定时任务/工作台 + Agent/记忆/设置 rows (`nav-conversation=0`), `data-i18n="settings-lead"` is gone, page still reaches `app-shell ready` with 0 console messages; `npm run browser:e2e` 43/43 checks and the focused 133-test suite stay green.
+
+**Reversal condition.** If owners lose the way back to a conversation without a 对话 row, restore it (or rename 新请求 so it reads as returning to the current chat); if Settings reads as unexplained without its subtitle, put a shorter subtitle back.
+
+## 2026-12-28 — Desktop startup recovers; startup mark matches the logo; navigation lives in the sidebar
+
+**Decision.** (a) Restore the new-UI `apps/desktop/ui/app.js` (the copy the 02:06 `dist/Clone AI.app` bundle carried: no observation-source code, combined model/effort picker, Models & accounts page) so every id it binds exists in the new-UI `index.html`; the settings-cleanup contract ("no connector code") holds again. (b) The startup card shows the shipped two-lobe Clone AI mark (same art as `apps/desktop/icon.svg` / `AppIcon.icns`) in a transparent 48 px tile instead of the retired arrow glyph on a dark tile. (c) After an independent aesthetics review rejected the floating toolbar capsule, the window has no toolbar at all: it is a `.fullSizeContentView` window with a transparent hidden title bar, and the sidebar owns the six destinations as quiet 32 pt rows (8 pt corners, 16 pt icons, 10 pt gap, 13 pt type: 500 default / 600 selected, 4 pt gaps) in a 248 pt sidebar (216 pt rows) with a 44 pt traffic-light lane (`html.native-shell`), main group 对话/定时任务/工作台 and a footer group Agent/记忆/设置. Active row: `rgba(20,20,20,.085)` fill + ink text 600 (dark `rgba(255,255,255,.09)`); hover `.045` (dark `.055`); pressed `.12` (dark `.14`); focus ring 2 pt accent. A `DragAwareWebView` restores window dragging from the top 15 pt strip and the sidebar traffic-light lane, because WKWebView otherwise swallows the mouse with `mouseDownCanMoveWindow = false`.
+
+**Alternatives rejected.** (a) Making the stale `$("connector-add")` / `$("connector-list")` bindings optional: it hides the version mismatch instead of repairing it, and the settings-cleanup regression still requires that connector code to be gone. (b) Keeping the old glyph or only recoloring it: the card would still not match the logo the Dock ships. (c) Drawing navigation in HTML instead of a native control while keeping a toolbar: the review found the floating capsule neither aligned to content nor sidebar, a 1.16:1 track, a double rounded edge and duplicated destinations (定时任务/工作台 also lived in the sidebar). (d) Going back to the stock `.large` segmented control: restores the 430 pt width the owner first called too wide; `.regular` is the 25 pt sliver read as tiny; the restyled 32 pt capsule in a 40 pt toolbar was rejected as ugly.
+
+**Evidence.** Owner's screenshots: stuck on "正在启动 clone-ai" with the old C-arrow tile and a 52 pt bar (430 pt segmented control), then the 25 pt/307 pt regular control "又太小了", then the 386 pt white capsule pill bar "还是好丑啊，你找个美学专家来看一下". The live page emitted `Uncaught TypeError: Cannot read properties of null (reading 'addEventListener')` at app.js:7098 (`$("connector-add")`) against the new-UI `index.html`; `test/ui-structure.test.ts` reported 18 missing ids. Restoring the consistent new-UI `app.js` (dev mode re-reads assets per request) reaches `startup-screen.ready` with 0 console errors. Final rebuilt window: no toolbar, sidebar 248 pt (measured from screenshot pixels), rows 32 pt high with 8 pt corners and a 44 pt traffic lane, sidebar footer pinned bottom; sidebar click on Agent opens Settings → Agent and moves the active fill; a synthetic drag from the top strip moved the window by exactly the drag delta (280→380 / 99→149); headless Chrome e2e 43/43 checks with 0 console errors; focused suite 124/124.
+
+**Reversal condition.** If a newer source copy of the new-UI `app.js` is merged into git, use that copy and drop this restore. If the owner prefers the retired arrow glyph, restore the old glyph. If the owner wants a top toolbar again, restore a toolbar-based navigation (git history has the 52 pt unified, 25 pt regular and 32 pt capsule passes) instead of re-adding a floating control; if sidebar navigation conflicts with a future page structure, move the six destinations to a first-class built-in rail in HTML. If `WKWebView` ever ships a supported drag-region API, replace `DragAwareWebView`'s hit test with it.
+
+## 2026-12-28 — Isolated browser waits for visual change without leaving its own workspace
+
+**Decision.** Keep hard-isolated computer use as the only admitted desktop mode and borrow the local wait-and-verify loop from Skydive-like agents only inside the disposable headless browser. Add a bounded `wait_for` tool and batch action with three read-only conditions: `changed` (the isolated viewport differs from the last returned screenshot, or from the screenshot before an `act` batch), `stable` (frames remain identical for `stableMs`), and `settled` (the viewport changes from that baseline and then remains identical for `stableMs`). It uses PNG fingerprints from the same headless viewport, polls only while a call is explicitly waiting, returns a fresh screenshot, and treats timeout as an error; inside `act`, a timeout stops the batch before later actions. Existing fixed `wait`, pixel tools, origin allowlist, disposable profile and clipboard refusals stay unchanged. No host capture, Accessibility, ScreenCaptureKit, HID input, background stream or shared-desktop mode is introduced.
+
+**Evidence.** Owner instruction: "借鉴一下，我感觉我这种还是很好的" after the Skydive audit: keep Clone AI's isolated workspace while borrowing useful mechanics. The audit found Rust Open Skydive's frame-fingerprint settle waits and OpenSkydive's local wait/act plans; the current isolated browser instead sleeps a fixed 150 ms after a standalone action (60 ms inside a batch) and `wait` only sleeps 0–3000 ms. That is an assumption of when UI is ready, not evidence it is ready. On the old backend the new focused eval passed **8/13** and failed **5**: the installer list and guidance omitted `wait_for`, the delayed-UI batch rejected it at index 1 before the target click, the animation batch rejected it, and MCP `tools/list` omitted it. After the change the same command passes **13/13**, and the broader computer-use suite passes **54/54**; the full command, before/after results and execution chain are recorded in [`docs/engineering/optimizations.md`](../engineering/optimizations.md).
+
+**Alternatives rejected.** (a) Add a shared or co-active host mode like Skydive: it still shares the user's windows, focus and app state, so it does not satisfy this project's non-interference guarantee. (b) Enable a continuous screen stream in the isolated browser: screenshots are already available from its own viewport, and continuous encoding would spend CPU while no one is waiting. (c) Sleep a longer fixed time after every action: it slows no-op actions and still races slower pages. (d) Mark timeout as success so the batch keeps going: acting on an unready UI defeats the verification and can hit the wrong target. (e) Replace pixel tools with DOM selectors in this change: it widens the tool and authority surface beyond the borrow requested here.
+
+**Cost.** A `wait_for` call captures the isolated viewport repeatedly (about every 60–75 ms) until its condition or timeout, with `timeoutMs` bounded to 100–10000 ms. Identical PNG bytes are evidence of a still image, not proof that asynchronous work has finished; very short or off-screen changes can be missed, so a timeout remains an honest error. The browser remains a separate headless process with its own disposable profile; this borrow changes no native macOS guest behavior and grants no host permission.
+
+**Reversal condition.** If allowed-origin web verification shows repeated false stable/timeout results, replace byte-identical stability with a pixel-distance fingerprint or add an explicit semantic readiness predicate while keeping the same bounded fail-closed contract. If polling cost becomes material, switch to an event-driven or backed-off observer rather than a continuous host capture. If owners want the direct shared-desktop experience, it requires a separate, explicitly opt-in product mode and evidence that it cannot violate the user's session; do not weaken this isolation gate to obtain it.
+
 ## 2026-12-28 — Computer Use runs only in an isolated workspace
 
 **Decision.** Shared-host desktop control is no longer installable or admitted. A `computer-use` MCP server is active only when its `mcp.json` entry declares `"isolation": "isolated"`; otherwise the loader reports a configuration error and keeps the server disabled. `scripts/install-computer-use.mjs` builds one of two isolated backends: (a) an isolated browser workspace that owns a disposable headless Chrome process, its own temporary profile, a fixed viewport and explicit `http(s)` allowed origins, and exposes pixel tools (`screenshot`, `click`, `type`, `key`, `scroll`, `drag`, `wait`, `navigate`, `act`) without Accessibility, ScreenCaptureKit, global HID events, the user's browser profile or the OS clipboard; or (b) a remote macOS workspace where `/usr/bin/ssh -T` invokes the Swift helper with `--isolated-guest` on an owner-provisioned dedicated Mac/VM. The Swift helper refuses normal startup without `--isolated-guest`, and the installer rejects `--app-id` without `--remote-host`.

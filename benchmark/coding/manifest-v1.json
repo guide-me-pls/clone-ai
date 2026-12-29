@@ -2,9 +2,20 @@
   "format": 1,
   "name": "clone-coding",
   "split": "development",
+  "version": "2026-12-28",
+  "splitRule": "routine tasks are the fixed regression core; challenge and incident-derived tasks form the rotating pool",
+  "fixed": [
+    "slugify-lowercase"
+  ],
+  "rotating": [
+    "args-limit-contract",
+    "batch-import-conflicts"
+  ],
   "tasks": [
     {
       "id": "slugify-lowercase",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "bug-fix",
       "fixture": "fixtures/slugify",
@@ -25,6 +36,8 @@
     },
     {
       "id": "args-limit-contract",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "source": "incident-derived",
       "capability": "input-validation",
       "fixture": "fixtures/limit",
@@ -46,6 +59,8 @@
     },
     {
       "id": "batch-import-conflicts",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "source": "challenge",
       "capability": "cross-module-feature",
       "fixture": "fixtures/batch-import",

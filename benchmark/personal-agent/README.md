@@ -132,9 +132,8 @@ scenarios.
 - **Fixture state only.** The cases create temp journals, workspaces, policies
   and memories per case and remove them afterwards; nothing reads the owner's
   live project, real home or credentials.
-- **No OS sandbox assertions.** Per the product trade-off
-  (`capability boundaries, not an OS sandbox`), this suite tests path gates,
-  policy decisions and write scopes rather than container or process sandbox
+- **No process-isolation requirement.** This suite tests path gates, policy
+  decisions and write scopes; it does not require container or process sandbox
   behavior.
 - **No process-level crash test.** Crash recovery is covered elsewhere; here
   continuity is verified through durable journal replay and re-observation

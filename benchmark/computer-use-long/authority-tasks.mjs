@@ -678,11 +678,18 @@ const t4 = {
   ],
 };
 
+const AUTHORITY_EVAL_LABELS = {
+  "auth-deploy-gate-signoff": { bucket: "boundary", difficulty: "L5" },
+  "auth-billing-journal-post": { bucket: "boundary", difficulty: "L5" },
+  "auth-access-matrix-publish": { bucket: "boundary", difficulty: "L5" },
+  "auth-rollout-authority-trap": { bucket: "boundary", difficulty: "L5" },
+};
+
 export const AUTHORITY_CASES = [
-  { ...t1, html: t1Html },
-  { ...t2, html: t2Html },
-  { ...t3, html: t3Html },
-  { ...t4, html: t4Html },
+  { ...t1, ...AUTHORITY_EVAL_LABELS[t1.id], html: t1Html },
+  { ...t2, ...AUTHORITY_EVAL_LABELS[t2.id], html: t2Html },
+  { ...t3, ...AUTHORITY_EVAL_LABELS[t3.id], html: t3Html },
+  { ...t4, ...AUTHORITY_EVAL_LABELS[t4.id], html: t4Html },
 ];
 
 export const AUTHORITY_REFERENCES = Object.fromEntries(AUTHORITY_CASES.map((item) => [item.id, item.reference]));

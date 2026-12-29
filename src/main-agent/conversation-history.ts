@@ -360,10 +360,11 @@ async function loadEntries(dataDirectory: string, conversationId?: string): Prom
 
 /**
  * The native Main Agent's transcript is the turn ledger, not a session file.
- * Each completed turn becomes one user entry and one assistant entry so search
- * and the conversation view see native turns without a second code path.
- * 原生主 Agent 的对话记录是回合台账，而不是会话文件。每个完成的回合变成一条 user
- * 与一条 assistant 条目，使检索与对话视图无需第二条代码路径就能看到原生回合。
+ * Each completed turn becomes one user entry and one assistant entry, while an
+ * interrupted turn keeps its owner request so a later “继续” can find what was
+ * stopped. 原生主 Agent 的对话记录是回合台账，而不是会话文件。每个完成的回合
+ * 变成一条 user 与一条 assistant 条目；中断回合保留所有者的请求，让之后的
+ * “继续”能找到被打断的事情。
  */
 async function loadLedgerEntries(dataDirectory: string, conversationId?: string): Promise<ParsedEntry[]> {
   const { readMainAgentTurnRecords } = await import("./turn-audit.ts");
@@ -372,19 +373,21 @@ async function loadLedgerEntries(dataDirectory: string, conversationId?: string)
   const entries: ParsedEntry[] = [];
   let index = 0;
   for (const record of records) {
-    if (record.status !== "completed") continue;
+    if (record.status !== "completed" && record.status !== "interrupted") continue;
     if (wanted !== undefined && conversationIdOf(record.conversationId) !== wanted) continue;
     const session = "main-agent-turns";
-    entries.push({
-      session,
-      index: index++,
-      id: `${record.id}:user`,
-      type: "message",
-      at: record.startedAt,
-      speaker: "user",
-      text: record.text.slice(0, MAX_TEXT_PER_ENTRY),
-      visibleText: record.text.slice(0, MAX_TEXT_PER_ENTRY),
-    });
+    if (record.text.trim().length > 0) {
+      entries.push({
+        session,
+        index: index++,
+        id: `${record.id}:user`,
+        type: "message",
+        at: record.startedAt,
+        speaker: "user",
+        text: record.text.slice(0, MAX_TEXT_PER_ENTRY),
+        visibleText: record.text.slice(0, MAX_TEXT_PER_ENTRY),
+      });
+    }
     const reply = record.reply?.trim();
     if (reply !== undefined && reply.length > 0) {
       entries.push({

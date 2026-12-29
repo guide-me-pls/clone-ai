@@ -29,14 +29,18 @@ npm test
 `test/companion-control-plane.test.ts` also asserts that sidebar previews are
 plain text and that a run trace is ordered and readable.
 
-## Browser pass (preview tools)
+## Browser pass (headless Chrome checks)
+
+The internal WebView assets are exercised through the headless `npm run browser:e2e`
+check; there is no supported browser product UI. 内部 WebView 资源通过无头
+`npm run browser:e2e` 检查验证；不存在受支持的浏览器产品界面。
 
 With the daemon running against a seeded data directory, repeat at **1280×900,
 1024×768, 390×844**:
 
 1. Chat: send nothing; confirm the welcome and composer are one centred group.
 2. Session list: one line per row; long title and markdown preview ellipsize.
-3. Settings → Agent: every provider row keeps its effort select inside the row.
+3. Settings → 模型与账号: every provider row keeps its status and actions inside the row.
 4. Settings → 记忆与数据: groups open, a row expands, its usage list wraps.
 5. Settings → 审计与轨迹: a run's stage strip, timeline, and 完整轨迹 render;
    open 原始数据 on a trace item and confirm it wraps instead of stretching.
@@ -49,5 +53,7 @@ With the daemon running against a seeded data directory, repeat at **1280×900,
 ## What is still manual
 
 Screenshots need a human eye for taste, spacing and contrast; the checks above
-only catch breakage. Dark mode is not implemented yet, so it is not checked.
-截图仍需人眼判断观感、间距与对比度；上面的检查只负责发现"破"。目前没有暗色模式，故未检查。
+only catch breakage. Dark mode has automated token/contrast checks and is also
+inspected in the real-browser pass.
+截图仍需人眼判断观感、间距与对比度；上面的检查只负责发现"破"。暗色模式已有自动
+token/对比度检查，也会在真实浏览器检查中目视确认。

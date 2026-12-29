@@ -1685,7 +1685,7 @@ test("default budget notice is domain-neutral and keeps the do-not-start-new-wor
     maxRounds: 3,
   });
   assert.equal(result.terminalReason, "completed");
-  const notice = requests[0]?.messages.find((message) => message.role === "system" && String(message.content).includes("Budget notice"));
+  const notice = requests[1]?.messages.find((message) => message.role === "system" && String(message.content).includes("Budget notice"));
   assert.ok(notice, "budget notice is pushed on the penultimate round");
   assert.doesNotMatch(String(notice.content), /what was built/);
   assert.match(String(notice.content), /Do not start new work\./);

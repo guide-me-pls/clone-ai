@@ -99,17 +99,27 @@ Run `npm run bench:personal`, `npm run eval:audit`, and the focused tests
 `test/personal-agent-trust.test.ts`, `test/eval-methodology.test.ts`,
 `test/significance.test.ts`.
 
-## Current audit snapshot (2026-12-27)
+## Current audit snapshot (2026-12-28)
 
-`npm run eval:audit` finds 30 files, 27 datasets (3 metadata-only), 484 cases
-and 0 errors, with 1092 warnings and 30 info items. Warnings: 381 cases lack a
-bucket label, 381 lack difficulty, 182 lack provenance, 22 datasets lack a
-fixed/rotating split, 17 lack version metadata, 43 prompts duplicate after
-normalization, 64 near-duplicates share boilerplate, and 2 datasets miss the
-5:3:2 bucket balance. Those are visible gaps, not silently fixed metadata; the
-audit scans manifests and gate JSON, so code-defined suites (~172 additional
-cases) are not yet included. Strict mode (`--strict`) exits non-zero; the
-thresholds above remain advisory until each suite is deliberately migrated.
+`npm run eval:audit` finds 42 files, 39 datasets (3 metadata-only), 863 cases
+and 0 errors, with 165 warnings and 45 info items. All 863 cases now carry
+explicit `bucket`, `difficulty` and provenance/source metadata, and no dataset
+is missing `name` / `version` / `split` metadata. Fixed/rotating membership is
+now declared where the suite has a real provenance split: coding routine tasks
+are fixed and challenge/incident-derived tasks rotate (`manifest.json`,
+`breadth/manifest.json`, `manifest-v1.json`); voice historical probe cases are
+fixed and self-designed/daily cases rotate; routing incident-derived cases are
+fixed and agent-authored cases rotate. The challenge-only coding tiers and the
+incident-derived-only doctranslate tier declare rotating-only membership and
+keep the advisory incomplete-split warning. The remaining warnings are
+structural and stay visible: 64 near-duplicate prompt pairs share boilerplate,
+48 prompts duplicate after normalization (mostly intentional paired context
+variants in gate fixtures), 22 datasets do not declare a fixed/rotating split,
+5 declare a rotating-only split, 18 datasets miss the advisory 5:3:2 bucket
+balance, and 8 holdout-like suites lack a holdout proof (the
+`computer-use-long/manifest.authority.json` selector is no longer misclassified
+as a holdout dataset). Strict mode (`--strict`) still exits non-zero because
+those warnings remain; they are not silently suppressed or reclassified.
 
 Two new deterministic suites are now in the snapshot: `benchmark/incident-replay/`
 (6 cases, zero-provider incident replays; current capability result 6/6 after the aged-memory fix) and
@@ -118,10 +128,10 @@ result 4/4 after the repair-lane Escape fix; first run was 3/4 and exposed that 
 pure cross-split duplicate/identifier guard, and `src/eval/online-sampling.ts`
 adds read-only seeded sampling and rule metrics over `EvalTrajectoryV1`; neither
 is in the default audit, but `eval:audit --split-hygiene` now reports the
-opt-in hygiene view (484 cases, 126 unknown-split warnings, 0 leakage errors).
+opt-in hygiene view (same 863 cases, 0 leakage errors, 0 warnings).
 `benchmark/repair-holdout/` adds a 3-case scripted development calibration slice
-(not a sealed holdout). Full deterministic test suite: **2374/2374 pass**;
-`npm run gate` PASS.
+(not a sealed holdout). Focused methodology tests: **19/19 pass**; `npm run gate`
+PASS.
 
 ## Reversal conditions
 

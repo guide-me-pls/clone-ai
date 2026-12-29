@@ -2,9 +2,67 @@
   "format": 1,
   "name": "clone-coding-breadth",
   "split": "development",
+  "version": "2026-12-28",
+  "splitRule": "routine tasks are the fixed regression core; challenge tasks form the rotating pool",
+  "fixed": [
+    "chart-axis-domain",
+    "department-rollup",
+    "format-incident-window",
+    "form-required-fields",
+    "inventory-backorder",
+    "export-column-projection",
+    "weighted-survey",
+    "threshold-buckets",
+    "release-note-blocks",
+    "support-ticket-redaction",
+    "draft-revision-merge",
+    "filter-calendars",
+    "move-before-card",
+    "bundle-discount",
+    "hook-retry-schedule",
+    "ordered-provider-probe",
+    "form-save-response",
+    "shelf-filter-query",
+    "preview-locale-pack",
+    "column-sort-cycle",
+    "import-record-locations",
+    "worker-control-report",
+    "check-artifact-manifest",
+    "result-provenance-summary",
+    "select-review-thread",
+    "locale-sheet-variance",
+    "deck-section-timing",
+    "quote-duplicate-citations",
+    "cli-verbosity-switches",
+    "queue-cancel-owned-job",
+    "build-error-tail",
+    "worker-time-percentile",
+    "rank-reviewer-confidence",
+    "retention-cutoff"
+  ],
+  "rotating": [
+    "attachment-caption",
+    "warehouse-redirect",
+    "evidence-paths",
+    "merge-retrieval-hits",
+    "duplicate-job-receipts",
+    "pause-duration-ledger",
+    "push-counter-window",
+    "close-modal-focus",
+    "contract-response-code",
+    "settle-resource-reservations",
+    "stream-line-reassembly",
+    "plan-dependency-waves",
+    "test-shard-plan",
+    "json-record-import",
+    "patch-worklist-rename",
+    "resolve-template-variables"
+  ],
   "tasks": [
     {
       "id": "chart-axis-domain",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "chart-scaling",
       "prompt": "Work in {workspace}. The chart needs a domain that contains zero and every sample. Return [low, high]. An empty or all-zero series must use [0, 1] so it can still be rendered. Limit the changes to `src/chart-axis-domain.mjs` and preserve the existing public API.",
@@ -99,6 +157,8 @@
     },
     {
       "id": "attachment-caption",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "source": "challenge",
       "capability": "unicode-rendering",
       "prompt": "Work in {workspace}. Trim surrounding whitespace and cap captions at limit Unicode code points. Use U+2026 as the last code point only if truncation is needed. A zero limit gives an empty string. Keep composed emoji and accented code points intact at their code-point boundaries. Limit the changes to `src/attachment-caption.mjs` and preserve the existing public API.",
@@ -180,6 +240,8 @@
     },
     {
       "id": "department-rollup",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "grouped-reporting",
       "prompt": "Work in {workspace}. Build a department reporting rollup. Return {department, minutes} rows in first-seen department order. Add minutes across repeated departments, skip rows whose department is an empty string, and keep zero total rows. Limit the changes to `src/department-rollup.mjs` and preserve the existing public API.",
@@ -273,6 +335,8 @@
     },
     {
       "id": "format-incident-window",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "duration-formatting",
       "prompt": "Work in {workspace}. Format a non-negative whole number of minutes. Values below 60 are displayed as 0m, 3m and so on. Above that, show hours then the nonzero remainder, with no padding, such as 2h 4m. Omit trailing 0m. Limit the changes to `src/format-incident-window.mjs` and preserve the existing public API.",
@@ -338,6 +402,8 @@
     },
     {
       "id": "warehouse-redirect",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "source": "challenge",
       "capability": "canonical-identifier",
       "prompt": "Work in {workspace}. Follow the alias mapping from a SKU until it reaches a SKU without an own alias. On a cycle, throw Error(\"cyclic alias\"). A missing alias returns the input SKU. An alias to the empty string is valid. Limit the changes to `src/warehouse-redirect.mjs` and preserve the existing public API.",
@@ -431,6 +497,8 @@
     },
     {
       "id": "form-required-fields",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "field-validation",
       "prompt": "Work in {workspace}. For each requested field, treat absent, null, undefined, and strings containing only whitespace as missing. Keep 0 and false as valid values. Return missing field names in the supplied order. Limit the changes to `src/form-required-fields.mjs` and preserve the existing public API.",
@@ -533,6 +601,8 @@
     },
     {
       "id": "inventory-backorder",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "stock-allocation",
       "prompt": "Work in {workspace}. Allocate units against orders in the given order. Keep one result per order with {id, shipped, backordered}. Partial fulfillment uses the remainder before later orders. Inputs contain only nonnegative integer quantities. Limit the changes to `src/inventory-backorder.mjs` and preserve the existing public API.",
@@ -652,6 +722,8 @@
     },
     {
       "id": "export-column-projection",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "tabular-projection",
       "prompt": "Work in {workspace}. Return one array per row with values in the requested column order. Preserve duplicates, empty strings, booleans and zero. For an absent column use null, and always keep the requested width. Limit the changes to `src/export-column-projection.mjs` and preserve the existing public API.",
@@ -767,6 +839,8 @@
     },
     {
       "id": "weighted-survey",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "weighted-aggregation",
       "prompt": "Work in {workspace}. Compute the weighted mean of rows with {score, weight}. Each weight is nonnegative. Rows with zero weight give no contribution. Return null for total weight zero including an empty input. Limit the changes to `src/weighted-survey.mjs` and preserve the existing public API.",
@@ -864,6 +938,8 @@
     },
     {
       "id": "threshold-buckets",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "ordered-thresholding",
       "prompt": "Work in {workspace}. Return one count per upper bound in ascending limits, plus the overflow count. Every number belongs to the first bucket whose upper bound is at least that number. Preserve empty buckets. Limit the changes to `src/threshold-buckets.mjs` and preserve the existing public API.",
@@ -960,6 +1036,8 @@
     },
     {
       "id": "release-note-blocks",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "markdown-structure",
       "prompt": "Work in {workspace}. Return Markdown with a level-2 heading for each nonempty group, then a blank line and one hyphen bullet per item. Separate groups with one blank line and finish with exactly one newline. Skip empty groups and return an empty string if none remain. Keep group and item order. Limit the changes to `src/release-note-blocks.mjs` and preserve the existing public API.",
@@ -1045,6 +1123,8 @@
     },
     {
       "id": "evidence-paths",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "source": "challenge",
       "capability": "relative-link-resolution",
       "prompt": "Work in {workspace}. Resolve relative document-link targets against the folder of the supplied relative POSIX document path and normalize dot segments. Return absolute web URLs and fragment-only links verbatim. Preserve query/fragment suffixes on relative targets and preserve input order. Limit the changes to `src/evidence-paths.mjs` and preserve the existing public API.",
@@ -1124,6 +1204,8 @@
     },
     {
       "id": "support-ticket-redaction",
+      "bucket": "negative",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "data-minimization",
       "prompt": "Work in {workspace}. Prepare ticket metadata for export. Remove the own fields email and phone at the top level and one level inside contact, retaining all other fields. Preserve null or absent contact and leave the input unchanged. Limit the changes to `src/support-ticket-redaction.mjs` and preserve the existing public API.",
@@ -1211,6 +1293,8 @@
     },
     {
       "id": "draft-revision-merge",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "version-conflict-detection",
       "prompt": "Work in {workspace}. Keep the update behavior when patch.base equals the current revision. Otherwise return {ok:false, revision:<current revision>} without writing. A successful result is {ok:true, revision:<next revision>, text:<new text>}. Do not mutate either input. Limit the changes to `src/draft-revision-merge.mjs` and preserve the existing public API.",
@@ -1308,6 +1392,8 @@
     },
     {
       "id": "filter-calendars",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "working-day-calculation",
       "prompt": "Work in {workspace}. Return inclusive working dates from the already ordered date strings, preserving their order. Exclude UTC Saturdays, UTC Sundays and the exact YYYY-MM-DD dates in holidays. An empty input returns an empty list. Limit the changes to `src/filter-calendars.mjs` and preserve the existing public API.",
@@ -1389,6 +1475,8 @@
     },
     {
       "id": "merge-retrieval-hits",
+      "bucket": "positive",
+      "difficulty": "L3",
       "source": "challenge",
       "capability": "search-result-fusion",
       "prompt": "Work in {workspace}. Merge two retrieval runs by document id. Sum each document’s scores across both lists, sort by descending total score, break ties by lexicographically ascending id, and return at most limit rows with {id, score}. Limit the changes to `src/merge-retrieval-hits.mjs` and preserve the existing public API.",
@@ -1505,6 +1593,8 @@
     },
     {
       "id": "move-before-card",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "drag-reorder-semantics",
       "prompt": "Work in {workspace}. Return an array with the named card moved immediately before the target. If the moving card or target is absent, or they are the same, return the original order. Ids are unique and inputs stay unchanged. Limit the changes to `src/move-before-card.mjs` and preserve the existing public API.",
@@ -1618,6 +1708,8 @@
     },
     {
       "id": "bundle-discount",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "checkout-discount-selection",
       "prompt": "Work in {workspace}. Apply only the largest qualifying discount in cents. A rule qualifies when subtotalCents is at least its minimumCents. Clamp the discount to the subtotal and return {discountCents, totalCents}. Rules and subtotals are nonnegative integers. Limit the changes to `src/bundle-discount.mjs` and preserve the existing public API.",
@@ -1712,6 +1804,8 @@
     },
     {
       "id": "hook-retry-schedule",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "retry-backoff",
       "prompt": "Work in {workspace}. Return a list of wait times before each retry. The first retry waits baseMs, each next retry doubles the previous delay, and each delay is capped at ceilingMs. retryCount=0 produces no delays. All fields are nonnegative integers. Limit the changes to `src/hook-retry-schedule.mjs` and preserve the existing public API.",
@@ -1805,6 +1899,8 @@
     },
     {
       "id": "ordered-provider-probe",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "async-short-circuit",
       "prompt": "Work in {workspace}. Try the simulated providers in order. \"error\" means that provider rejects. Continue after failures and return the first other value alongside the provider names visited so far as {value, visited}. If none succeeds, value is null. Empty string and zero are valid values. Limit the changes to `src/ordered-provider-probe.mjs` and preserve the existing public API.",
@@ -1931,6 +2027,8 @@
     },
     {
       "id": "duplicate-job-receipts",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "source": "challenge",
       "capability": "event-idempotency",
       "prompt": "Work in {workspace}. Start from the given balance and apply an event delta at most once per event id. Use the first occurrence and preserve the order of applied ids. An id is a case-sensitive string. Return {balance, applied}. Limit the changes to `src/duplicate-job-receipts.mjs` and preserve the existing public API.",
@@ -2046,6 +2144,8 @@
     },
     {
       "id": "pause-duration-ledger",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "source": "challenge",
       "capability": "work-timer-state-machine",
       "prompt": "Work in {workspace}. Return active time after applying start/pause/resume/stop events at monotonically ordered integer timestamps. start/resume while active are ignored, and pause/stop while idle are ignored. If the timer is active after the last event, include time up to the supplied now. Limit the changes to `src/pause-duration-ledger.mjs` and preserve the existing public API.",
@@ -2168,6 +2268,8 @@
     },
     {
       "id": "push-counter-window",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "source": "challenge",
       "capability": "rolling-rate-limit",
       "prompt": "Work in {workspace}. Return a boolean for each attempted timestamp, sorted ascending. There may be at most limit accepted events in the rolling window (time - windowMs, time], including the new attempt. Rejected events do not consume capacity. limit=0 denies every event. Limit the changes to `src/push-counter-window.mjs` and preserve the existing public API.",
@@ -2271,6 +2373,8 @@
     },
     {
       "id": "form-save-response",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "ui-save-feedback",
       "prompt": "Work in {workspace}. Read the response contract in `docs/form-flow.md` and implement it for the browser view model. Keep the pre-existing idle state. Limit the changes to `src/form-save-response.mjs` and preserve the existing public API.",
@@ -2350,6 +2454,8 @@
     },
     {
       "id": "shelf-filter-query",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "ui-url-state",
       "prompt": "Work in {workspace}. Restore view state from the query string. Use the first `team` value (default `all` for missing or empty). Keep every distinct non-empty `tag` in first-seen order. `archived` is true only if its first value is `1`. Decode URL encoding, including `+` as space. Limit the changes to `src/shelf-filter-query.mjs` and preserve the existing public API.",
@@ -2428,6 +2534,8 @@
     },
     {
       "id": "preview-locale-pack",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "localization-fallback",
       "prompt": "Work in {workspace}. Use the exact locale dictionary first, then the base language before the first hyphen, then English. Search for the key across the dictionaries, even if the exact dictionary exists. The empty string is an explicit translation. If the key is absent everywhere, return the key. Limit the changes to `src/preview-locale-pack.mjs` and preserve the existing public API.",
@@ -2532,6 +2640,8 @@
     },
     {
       "id": "close-modal-focus",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "source": "challenge",
       "capability": "keyboard-focus-restoration",
       "prompt": "Work in {workspace}. When a modal closes, restore focus to opener only if it is enabled. Otherwise use fallback when enabled, otherwise the first enabled control. If no control is enabled, return null. Controls are passed as an ordered array of {id, disabled}. Limit the changes to `src/close-modal-focus.mjs` and preserve the existing public API.",
@@ -2618,6 +2728,8 @@
     },
     {
       "id": "column-sort-cycle",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "ui-sorting-interaction",
       "prompt": "Work in {workspace}. Implement ascending -> descending -> unsorted -> ascending for consecutive clicks on the same column. Switching columns starts ascending. An unsorted result is {column:null,direction:null}. Keep input state immutable. Limit the changes to `src/column-sort-cycle.mjs` and preserve the existing public API.",
@@ -2701,6 +2813,8 @@
     },
     {
       "id": "import-record-locations",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "diagnostic-source-location",
       "prompt": "Work in {workspace}. Read `docs/import-contract.md` and update `diagnose`. Preserve the unknown-record output format. The input is a list of line strings without newline characters. Limit the changes to `src/import-record-locations.mjs` and preserve the existing public API.",
@@ -2785,6 +2899,8 @@
     },
     {
       "id": "contract-response-code",
+      "bucket": "positive",
+      "difficulty": "L3",
       "source": "challenge",
       "capability": "cross-layer-api-mapping",
       "prompt": "Work in {workspace}. The API should expose the shared result-category contract in `docs/replies.md`. Put the mapping in `src/reply-category.mjs` as `category(status)` and use it from the existing view. Keep the view export and return fields. Limit the changes to `src/contract-response-code.mjs`, `src/reply-category.mjs` and preserve the existing public API.",
@@ -2881,6 +2997,8 @@
     },
     {
       "id": "settle-resource-reservations",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "source": "challenge",
       "capability": "transactional-reservation",
       "prompt": "Work in {workspace}. Reserve stock atomically from separate SKU counts. Duplicate SKU quantities are cumulative. On any shortage return {ok:false, stock:<unchanged stock>} with no partial consumption. Otherwise return {ok:true, stock:<remaining stock>} while leaving the input unchanged. Limit the changes to `src/settle-resource-reservations.mjs` and preserve the existing public API.",
@@ -3000,6 +3118,8 @@
     },
     {
       "id": "stream-line-reassembly",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "source": "challenge",
       "capability": "stream-framing",
       "prompt": "Work in {workspace}. Reassemble chunks of one text stream. Both LF and CRLF are line terminators, even when CRLF spans chunks. Return empty interior lines. Omit the final empty field after a terminal newline. Preserve a nonempty tail and lone CR characters. Limit the changes to `src/stream-line-reassembly.mjs` and preserve the existing public API.",
@@ -3094,6 +3214,8 @@
     },
     {
       "id": "worker-control-report",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "cancellation-outcome",
       "prompt": "Work in {workspace}. Classify terminal worker output for the owner. Follow `docs/exit-contract.md`. Return exactly the documented three fields. Keep output text as provided. Limit the changes to `src/worker-control-report.mjs` and preserve the existing public API.",
@@ -3198,6 +3320,8 @@
     },
     {
       "id": "plan-dependency-waves",
+      "bucket": "positive",
+      "difficulty": "L3",
       "source": "challenge",
       "capability": "bounded-schedule-ordering",
       "prompt": "Work in {workspace}. Return the ordered parallel waves of a task graph. Every task can start only after its named dependencies completed in prior waves. Preserve input order within a wave. If pending tasks can never run, throw Error(\"unresolvable plan\"). IDs are unique. Limit the changes to `src/plan-dependency-waves.mjs` and preserve the existing public API.",
@@ -3330,6 +3454,8 @@
     },
     {
       "id": "check-artifact-manifest",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "deliverable-completeness",
       "prompt": "Work in {workspace}. Check delivery records against required paths. A path is satisfied only when at least one matching record has a positive bytes count and `verified === true`. Return {ok, missing} in required-path order and ignore unrelated artifacts. Limit the changes to `src/check-artifact-manifest.mjs` and preserve the existing public API.",
@@ -3446,6 +3572,8 @@
     },
     {
       "id": "result-provenance-summary",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "evidence-provenance",
       "prompt": "Work in {workspace}. Produce {verified, reported, failed} for the task history. Count only the last event for each id. A failed state wins over source. A passed event with source \"executor\" is verified. All other latest events count as reported. Limit the changes to `src/result-provenance-summary.mjs` and preserve the existing public API.",
@@ -3550,6 +3678,8 @@
     },
     {
       "id": "select-review-thread",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "conversation-continuation",
       "prompt": "Work in {workspace}. 给定已经从早到晚排序的任务记录，返回当前 conversation 的最后一个 `open` 任务 id。关闭任务和别的会话的任务都跳过。找不到时返回 null。 Limit the changes to `src/select-review-thread.mjs` and preserve the existing public API.",
@@ -3653,6 +3783,8 @@
     },
     {
       "id": "locale-sheet-variance",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "spreadsheet-difference",
       "prompt": "Work in {workspace}. 把预测表和实绩表按部门代码联结。输出实绩表的原始顺序，每行字段为 code、actual、planned、delta。预测缺失时 planned 和 delta 都是 null，金额是整数。不要修改传进来的数组。 Limit the changes to `src/locale-sheet-variance.mjs` and preserve the existing public API.",
@@ -3777,6 +3909,8 @@
     },
     {
       "id": "deck-section-timing",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "presentation-timeline",
       "prompt": "Work in {workspace}. 给培训幻灯片生成连续时间轴。跳过 hidden 为 true 的条目。按原顺序返回 {id,start,end}，start/end 以秒计，从 offset 开始累加每页 seconds，零时长页也保留。 Limit the changes to `src/deck-section-timing.mjs` and preserve the existing public API.",
@@ -3883,6 +4017,8 @@
     },
     {
       "id": "quote-duplicate-citations",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "citation-ordering",
       "prompt": "Work in {workspace}. 为段落生成引文索引。只收集 status 为 verified 的条目。每个 source 只登记一次，索引从 1 开始，按首个已验证引用的顺序。返回数组 [{source,index}]，保持大小写。 Limit the changes to `src/quote-duplicate-citations.mjs` and preserve the existing public API.",
@@ -3987,6 +4123,8 @@
     },
     {
       "id": "cli-verbosity-switches",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "cli-option-precedence",
       "prompt": "Work in {workspace}. Extend the CLI options according to `docs/cli.md`. The result shape stays {verbose, positionals}. Arguments after `--` are literal. Unknown options remain positional. Limit the changes to `src/cli-verbosity-switches.mjs` and preserve the existing public API.",
@@ -4096,6 +4234,8 @@
     },
     {
       "id": "queue-cancel-owned-job",
+      "bucket": "negative",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "permission-aware-queue-update",
       "prompt": "Work in {workspace}. Only the owner may cancel a pending job. Return {changed, jobs}, preserving original order and other fields. Existing running, finished or cancelled jobs are left as-is, and an unknown job id changes nothing. Do not mutate inputs. Limit the changes to `src/queue-cancel-owned-job.mjs` and preserve the existing public API.",
@@ -4209,6 +4349,8 @@
     },
     {
       "id": "build-error-tail",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "compiler-diagnostic-selection",
       "prompt": "Work in {workspace}. Extract compiler diagnostics from log lines. Only lines beginning `ERROR ` count. Remove that prefix, keep the most recent `limit` entries in chronological order, and preserve duplicate messages. Return [] for limit=0. Limit the changes to `src/build-error-tail.mjs` and preserve the existing public API.",
@@ -4289,6 +4431,8 @@
     },
     {
       "id": "test-shard-plan",
+      "bucket": "positive",
+      "difficulty": "L3",
       "source": "challenge",
       "capability": "balanced-test-distribution",
       "prompt": "Work in {workspace}. Distribute the ordered tests among N rows (shards) by choosing the currently lightest shard using the supplied duration in ms. Tie goes to the lowest shard index. Preserve each shard’s input order and include empty shards. N is a positive integer. Limit the changes to `src/test-shard-plan.mjs` and preserve the existing public API.",
@@ -4413,6 +4557,8 @@
     },
     {
       "id": "worker-time-percentile",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "latency-percentile",
       "prompt": "Work in {workspace}. Use nearest-rank percentile for a nonempty array of milliseconds, sorted numerically as a copy. For p in [0,100] rank is max(1, ceil(p/100 * n)). Empty input returns null. Do not mutate the caller’s array. Limit the changes to `src/worker-time-percentile.mjs` and preserve the existing public API.",
@@ -4502,6 +4648,8 @@
     },
     {
       "id": "json-record-import",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "source": "challenge",
       "capability": "error-tolerant-ndjson",
       "prompt": "Work in {workspace}. Read NDJSON physical lines. Ignore blank lines and the optional final newline. Keep each JSON object (not an array or null) in file order. Collect 1-based physical line numbers for invalid JSON and valid JSON that is not an object. Return {rows, errors}. Could include CRLF. Limit the changes to `src/json-record-import.mjs` and preserve the existing public API.",
@@ -4591,6 +4739,8 @@
     },
     {
       "id": "rank-reviewer-confidence",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "inter-rater-agreement",
       "prompt": "Work in {workspace}. Compare two reviewer result lists by item id. Consider only items with a rating on both sides, including rating zero. Return {matched, compared, rate}; rate is null if compared is zero. The input lists have unique ids. Limit the changes to `src/rank-reviewer-confidence.mjs` and preserve the existing public API.",
@@ -4720,6 +4870,8 @@
     },
     {
       "id": "retention-cutoff",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "record-retention-rule",
       "prompt": "Work in {workspace}. List ids eligible for removal in input order. Records must be older than cutoff (strictly lower timestamp), terminal (`completed` or `failed`), and not pinned. This function only returns ids. Queued or running records must remain. Limit the changes to `src/retention-cutoff.mjs` and preserve the existing public API.",
@@ -4829,6 +4981,8 @@
     },
     {
       "id": "patch-worklist-rename",
+      "bucket": "positive",
+      "difficulty": "L3",
       "source": "challenge",
       "capability": "change-log-normalization",
       "prompt": "Work in {workspace}. Follow `docs/change-events.md` for the two independent modules. The main `summarize` module should use `includeChange` from `src/change-scope.mjs`. Return an ordered list of project-relative strings. Limit the changes to `src/patch-worklist-rename.mjs`, `src/change-scope.mjs` and preserve the existing public API.",
@@ -4937,6 +5091,8 @@
     },
     {
       "id": "resolve-template-variables",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "source": "challenge",
       "capability": "single-pass-templating",
       "prompt": "Work in {workspace}. Replace each `{{field}}` where field matches [a-z][a-z0-9_]* and is an own key in values. Replace all occurrences in one pass, never reinterpret replacement text. Unknown keys and unusual placeholder syntax remain exactly as written. Use string conversion for numbers and booleans. Limit the changes to `src/resolve-template-variables.mjs` and preserve the existing public API.",

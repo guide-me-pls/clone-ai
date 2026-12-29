@@ -41,6 +41,7 @@
  */
 import { memoryEvidenceKind } from "../main-agent/memory-context-builder.ts";
 import { readNativeMainAgentEndpoint } from "../main-agent/native-runtime.ts";
+import { redactSecretsInText } from "../core/secret-redaction.ts";
 import { chatCompletionsUrl } from "../workers/api-endpoint.ts";
 import type { MemoryEntry } from "./md-memory-store.ts";
 
@@ -212,7 +213,7 @@ export async function completeWithNativeEndpoint(
     },
     body: JSON.stringify({
       model: endpoint.model,
-      messages: [{ role: "user", content: prompt }],
+      messages: [{ role: "user", content: redactSecretsInText(prompt) }],
       stream: false,
       ...(options.maxTokens === undefined ? {} : { max_tokens: options.maxTokens }),
       ...(options.effort === undefined ? {} : { reasoning_effort: options.effort }),

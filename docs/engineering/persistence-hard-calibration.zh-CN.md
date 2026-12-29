@@ -86,7 +86,7 @@ node benchmark/persistence-hard/run.mjs --regrade benchmark/results/persistence-
 
 - Worktree `/private/tmp/clone-ai-hard-calib`，分支 `codex/persistence-hard-calibration`，
   起点 `8e9a6ee`（origin/main，含 PR #95、#97、#98）。
-- 沙箱外运行 `node benchmark/ui-hard/verify.mjs`（headless Chrome）：manifest
+- 在宿主权限下运行 `node benchmark/ui-hard/verify.mjs`（headless Chrome）：manifest
   `2026-12-28.hard-holdout.18.5` 复验 `Qualified: 18/18`。
 - 审计两份旧 JSON 全部 8 条失败（Clone AI 4 + Pi 4）；每个候选规则同时对照正控
   （清单 `calibration.positive` 与新增正控测试）和负控（清单 `calibration.negative`

@@ -39,11 +39,11 @@ export interface CloneSettings {
  * execution provider, so four profiles with four role names were four labels on
  * the same worker: only their capability sets differed. Responsibility is now
  * declared per step by the Main Agent's plan; the worker itself is general.
- * External actions still have no executor until a governed connector exists.
+ * External actions run only through a configured governed action connector.
  *
  * 一个执行者，而不是一份角色名单。原生 Provider 是唯一的执行 Provider，因此四个角色
  * Profile 只是同一个 Worker 上的四个标签：只有能力集不同。职责现在由主 Agent 的计划按
- * 每一步声明；Worker 本身是通用的。在有受治理的连接器之前，外部动作仍没有执行者。
+ * 每一步声明；Worker 本身是通用的。外部动作只能通过已配置的受治理动作连接器执行。
  */
 const DEFAULT_AGENTS: WorkerProfile[] = [
   {
@@ -61,10 +61,10 @@ const DEFAULT_AGENTS: WorkerProfile[] = [
 /**
  * Return a fresh default catalog so callers never mutate the module-level
  * settings. There is one provider, the native worker; the external role has no
- * default agent until a governed action connector exists.
+ * default agent; external actions use a configured action connector.
  *
  * 返回一份全新的默认 Agent 目录，避免调用方修改模块级设置。只有一个 Provider——
- * 原生 Worker；external 角色在有受治理的动作连接器之前没有默认 Agent。
+ * 原生 Worker；external 角色没有默认 Agent，外部动作使用已配置的动作连接器。
  */
 export function defaultWorkerProfiles(_environment: NodeJS.ProcessEnv = process.env): WorkerProfile[] {
   return defaultAgents();

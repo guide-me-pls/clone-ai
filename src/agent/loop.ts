@@ -14,6 +14,7 @@
  * 钩子。Provider 只是适配器，不拥有循环。
  */
 import type { ModelUsage } from "../core/contracts.ts";
+import { redactSecretsInText } from "../core/secret-redaction.ts";
 import { countCharacters, estimateTokens, type TokenCalibrator } from "./token-estimate.ts";
 
 /** A text or image part in a user or tool message. 用户或工具消息中的文本或图片片段。 */
@@ -1423,12 +1424,13 @@ async function completeWithRetry(
   const baseDelay = Math.max(0, policy.baseDelayMs ?? 250);
   const maxDelay = Math.max(baseDelay, policy.maxDelayMs ?? 4_000);
   const retryable = policy.isRetryable ?? isRetryableModelError;
+  const outboundMessages = redactMessagesForModel(messages);
   let lastError: unknown;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     if (isAborted(options.signal)) throw new Error("The turn was cancelled.");
     try {
       return await options.model.complete({
-        messages,
+        messages: outboundMessages,
         tools,
         signal: options.signal ?? new AbortController().signal,
         ...(options.onDelta === undefined ? {} : { onDelta: safeDelta(options.onDelta) }),
@@ -1441,6 +1443,30 @@ async function completeWithRetry(
     }
   }
   throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
+/**
+ * Remove credentials from every message before it leaves the process for a
+ * model provider. Local transcript entries keep their original data.
+ * 在每条消息离开进程发往模型 Provider 前移除凭据；本地转录保留原始数据。
+ */
+function redactMessagesForModel(messages: readonly AgentMessage[]): AgentMessage[] {
+  return messages.map((message) => ({
+    ...message,
+    content: redactMessageContent(message.content),
+    ...(message.reasoningContent === undefined ? {} : { reasoningContent: redactSecretsInText(message.reasoningContent) }),
+    ...(message.toolCalls === undefined
+      ? {}
+      : { toolCalls: message.toolCalls.map((call) => ({ ...call, arguments: redactSecretsInText(call.arguments) })) }),
+  }));
+}
+
+function redactMessageContent(content: AgentMessage["content"]): AgentMessage["content"] {
+  if (typeof content === "string") return redactSecretsInText(content);
+  if (Array.isArray(content)) {
+    return content.map((part) => part.type === "text" ? { ...part, text: redactSecretsInText(part.text) } : part);
+  }
+  return content;
 }
 
 function safeDelta(sink: (delta: string) => void): (delta: string) => void {

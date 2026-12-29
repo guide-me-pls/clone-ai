@@ -4,8 +4,7 @@ Deterministic document-parsing quality eval comparing Clone AI's unified parser
 with the Codex primary-runtime skill stack (pdfplumber/pypdf, python-docx,
 openpyxl, python-pptx, LibreOffice, textutil and Python stdlib helpers).
 
-Run outside the sandbox on macOS so LibreOffice and the native Vision helper can
-execute:
+Run on macOS with LibreOffice and the native Vision helper available:
 
 ```bash
 node --experimental-strip-types benchmark/document-parsing/run.mjs \
@@ -25,7 +24,7 @@ a model judge.
 技能栈（pdfplumber/pypdf、python-docx、openpyxl、python-pptx、LibreOffice、textutil
 与 Python 标准库）。
 
-在 macOS 上请于沙箱外运行，以便 LibreOffice 与原生 Vision 助手执行：
+在 macOS 上请确保 LibreOffice 与原生 Vision 助手可执行：
 
 ```bash
 node --experimental-strip-types benchmark/document-parsing/run.mjs \

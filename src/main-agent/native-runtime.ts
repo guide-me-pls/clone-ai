@@ -77,6 +77,7 @@ import { mainAgentRunConversations } from "./run-triggers.ts";
 import { formatHistorySearch, searchOwnerHistory, type HistorySearchScope } from "./history-search.ts";
 import { redactMemoryPii } from "../memory/memory-hygiene.ts";
 import { readMainAgentEffortPreference } from "./model-preferences.ts";
+import { createMainAgentEffortPolicy, type MainAgentEffortPolicyMode } from "./effort-policy.ts";
 import { CloneConfigStore, type ModelProfile } from "../config/clone-config.ts";
 import { resolveClonePaths } from "../config/clone-home.ts";
 import { conversationIdOf, MAIN_AGENT_DEFAULT_CONVERSATION_ID, MAIN_AGENT_HISTORY_TURNS } from "./conversation.ts";
@@ -84,12 +85,17 @@ export { MAIN_AGENT_HISTORY_TURNS };
 import { imageAttachmentGuidance, MAX_VIEW_IMAGE_CROPS, viewImageTool } from "./tools/view-image.ts";
 import { boundedMessage, errorStatus, isRouteRetryableError, orderedProfiles, resolveMainAgentEndpoints, type ModelRouteAttempt, type RouteEndpoint, } from "../workers/model-routing.ts";
 import { logJson } from "../observability/json-log.ts";
-import { noteActiveDesktopTool, registerActiveTurnInput } from "./active-turn-input.ts";
+import {
+  noteActiveDesktopTool,
+  registerActiveTurnInput,
+  type ActiveTurnInputHandle,
+} from "./active-turn-input.ts";
 import { formatQueuedInput } from "./turn-input-queue.ts";
 import { tableCellPointTool, parseTableCellReference, type TableOcr } from "./tools/table-cell-point.ts";
 import { parseTableLabelRequest, tableLabelPointTool, parseExplicitTableLabelInstruction } from "./tools/table-label-point.ts";
 import { shouldAutoResolveVerticalHandle, verticalHandlePointTool } from "./tools/vertical-handle-point.ts";
 import { parseTrackTriggerDirection, scrollbarTrackPointTool } from "./tools/scrollbar-track-point.ts";
+import { createMainAgentCompletionGate } from "./completion-gate.ts";
 
 const EXPLICIT_REVIEW_REQUEST = /\b(?:review|audit|verify|double[- ]check|independent verification)\b|(?:请|帮我)(?:先|再)?(?:检查|验证|审查|复核|审核)/i;
 const DETERMINISTIC_IMAGE_POINT_TOOLS = new Set(["table_cell_point", "table_label_point", "vertical_handle_point", "scrollbar_track_point"]);
@@ -303,6 +309,8 @@ export interface NativeMainAgentOptions {
    * 仅向模型提供交互式 MCP 屏幕工具（外加附件的 view_image），用于纯像素基准对齐工具表。
    */
   pixelOnly?: boolean;
+  /** Restrict the tool table to interactive MCP tools without the pixel-only system prompt. 仅开放交互式 MCP 工具，但使用中性工具指引（混合 computer-use 基准）。 */
+  mcpOnly?: boolean;
   /** Optional User-Agent tag for benchmark attribution in gateway usage logs. 基准归因用的可选 User-Agent 标签（写入网关用量日志，不影响采样）。 */
   requestTag?: string;
   dataDirectory: string;
@@ -327,6 +335,15 @@ export interface NativeMainAgentOptions {
   maxDurationMs?: number;
   /** Cancels the turn and every in-flight tool. 取消回合与所有在途工具。 */
   signal?: AbortSignal;
+  /**
+   * Test seam: awaited after the follow-up queue is registered and before the
+   * turn's slow preparation (prompt, skills, MCP tools, history, ledger).
+   * Lets a test enqueue a follow-up in the window that used to refuse it with
+   * "No turn is running". Production callers never pass it.
+   * 测试切口：在跟进队列注册之后、回合的慢准备（提示词、技能、MCP 工具、历史、台账）之前
+   * 等待一次。让测试能在过去被“没有运行中的回合”拒绝的窗口里排入跟进。生产调用方不传。
+   */
+  beforeTurnPreparation?: () => Promise<void>;
   historyTurns?: number;
   /** Character budget for the verbatim transcript before deterministic compaction. 逐字对话记录在确定性压缩前的字符预算。 */
   historyChars?: number;
@@ -376,6 +393,10 @@ export interface NativeMainAgentOptions {
    * 持久化或环境默认值。
    */
   effort?: string;
+  /** Opt-in dynamic effort policy; fixed preserves the historical turn-wide value. 可选动态强度策略；fixed 保持历史行为。 */
+  effortPolicy?: MainAgentEffortPolicyMode;
+  /** Sticky target when auto policy triggers; defaults to high. auto 触发后的粘性目标，默认 high。 */
+  escalationEffort?: string;
 }
 
 /** One tool-call progress event for the interface. 面向界面的单次工具调用进度事件。 */
@@ -627,11 +648,39 @@ export async function readPersistedMainAgentEndpoint(dataDirectory: string): Pro
 }
 
 /**
- * One turn through the native loop. Failures are recorded on the turn and
- * returned; a configuration error throws before any model call.
+ * Runs one native turn with its follow-up queue already live. Failures are
+ * recorded on the turn and returned; a configuration error throws before any
+ * model call.
+ *
+ * The queue is registered before the first await so a follow-up the owner
+ * sends while the prompt, skills, MCP tools or history are still being
+ * prepared lands in the running turn's queue instead of being refused with
+ * "No turn is running". The preparation lives in
+ * `runNativeMainAgentTurnWithInput`; this wrapper releases the queue on every
+ * exit path, including a preparation failure.
  * 通过原生循环完成一个回合。失败会记入回合并返回；配置错误在任何模型调用之前抛出。
+ * 先注册跟进队列，再进入异步准备：这样所有者在提示词、技能、MCP 工具或历史仍在准备时
+ * 发来的补充会进入正在运行的回合，而不是被“没有运行中的回合”拒绝。准备过程位于
+ * `runNativeMainAgentTurnWithInput`；外层保证无论哪条退出路径（包括准备失败）都会释放队列。
  */
 export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): Promise<NativeMainAgentResult> {
+  const conversationId = conversationIdOf(options.conversationId);
+  const turnId = options.turnId ?? randomUUID();
+  const activeInput = registerActiveTurnInput(options.dataDirectory, conversationId, turnId, undefined, options.signal);
+  try {
+    if (options.beforeTurnPreparation !== undefined) await options.beforeTurnPreparation();
+    return await runNativeMainAgentTurnWithInput(options, activeInput, conversationId, turnId);
+  } finally {
+    activeInput.unregister();
+  }
+}
+
+async function runNativeMainAgentTurnWithInput(
+  options: NativeMainAgentOptions,
+  activeInput: ActiveTurnInputHandle,
+  conversationId: string,
+  turnId: string,
+): Promise<NativeMainAgentResult> {
   const environment = options.environment ?? process.env;
   // Read the persisted endpoint once: it is the fallback for every field the
   // environment does not set, so a Finder-launched app and a terminal run reach
@@ -671,13 +720,17 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   // 回合携带所有者在输入框中的显式选择（如果有）。它只覆盖本回合的设置默认值；没有选择时，
   // WhatsApp 与定时回合继续使用持久化/环境值。
   const effort = options.effort ?? await readMainAgentEffortPreference(options.dataDirectory, environment);
+  const effortPolicy = createMainAgentEffortPolicy({
+    initialEffort: effort,
+    mode: options.effortPolicy,
+    ...(options.escalationEffort === undefined ? {} : { escalationEffort: options.escalationEffort }),
+  });
   // A benchmark run names its sampling parameters through the environment;
   // without them nothing below changes. Read once so every call of the turn
   // sends the same values.
   // 基准运行通过环境变量指定采样参数；不设置时下面的一切都不变。只读一次，使本回合的
   // 每次调用发送相同的值。
   const sampling = benchSamplingParameters(environment);
-  const conversationId = conversationIdOf(options.conversationId);
   const images = options.images ?? [];
   const commandHooks = await loadCommandHooks(options.dataDirectory, {
     ...(options.environment === undefined ? {} : { environment: options.environment }),
@@ -769,7 +822,6 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
     }
   }
   const listing = skillListing(skillLibrary.skills);
-  const turnId = options.turnId ?? randomUUID();
   const snapshot = await recordPromptSnapshot(options.dataDirectory, {
     charter: compiled.charter,
     charterVersion: compiled.charterVersion,
@@ -782,7 +834,7 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
       : { instructionWarnings: compiled.instructions.warnings }),
     systemPrompt: compiled.systemPrompt,
     tools: [
-      ...(options.pixelOnly === true ? [] : tools.map((tool) => ({
+      ...(options.pixelOnly === true || options.mcpOnly === true ? [] : tools.map((tool) => ({
         name: tool.name,
         label: tool.label,
         description: tool.description,
@@ -879,8 +931,10 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   const systemPrompt = [
     ...(options.pixelOnly === true
       ? ["You are a pixel-level computer-use agent. Use only the provided screen tools to observe the desktop and complete the user's task directly; do not ask to dispatch coding workers."]
-      : [compiled.systemPrompt]),
-    ...(options.pixelOnly === true || listing.length === 0 ? [] : [listing]),
+      : options.mcpOnly === true
+        ? ["You are a computer-use agent. Use only the provided MCP tools to complete the user's task directly; do not ask to dispatch coding workers."]
+        : [compiled.systemPrompt]),
+    ...(options.pixelOnly === true || options.mcpOnly === true || listing.length === 0 ? [] : [listing]),
     ...(imageGuidance === undefined ? [] : [imageGuidance]),
     ...(cuGuidance === undefined ? [] : [cuGuidance]),
   ].join("\n\n");
@@ -889,7 +943,6 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
     ...history.messages,
     userMessage,
   ];
-  const activeInput = registerActiveTurnInput(options.dataDirectory, conversationId, turnId, undefined, options.signal);
   const turnSignal = activeInput.controller.signal;
   const startedAt = Date.now();
   // Omitted limits stay unbounded: only explicit finite callers set a round,
@@ -907,7 +960,7 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   // 每个回合一个标定器：Provider 自己的用量报告教会它真实的每 token 字符数，使压缩阈值来自
   // 测量，而不是来自因模型与书写系统而异的字符比例。
   const calibrator = new TokenCalibrator();
-  const agentToolSpecs = options.pixelOnly === true
+  const agentToolSpecs = options.pixelOnly === true || options.mcpOnly === true
     ? [...mcp.tools, ...(attachmentTool === undefined ? [] : [attachmentTool])]
     : [...nativeAgentTools(tools), ...extraTools, ...(attachmentTool === undefined ? [] : [attachmentTool]), ...(tableCellTool === undefined ? [] : [tableCellTool]), ...(tableLabelTool === undefined ? [] : [tableLabelTool]), ...(verticalHandleTool === undefined ? [] : [verticalHandleTool]), ...(scrollbarTrackTool === undefined ? [] : [scrollbarTrackTool])];
   const contextLedger = accountContext({
@@ -929,10 +982,15 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
     historyTurns: history.historyTurns,
   });
   const routeAttempts: ModelRouteAttempt[] = [];
+  const completionGate = createMainAgentCompletionGate({
+    text: options.text,
+    enabled: options.pixelOnly !== true && options.mcpOnly !== true,
+  });
+  const pendingToolCalls = new Map<string, { tool: string; argumentsText: string }>();
   let agentResult: AgentLoopResult;
   try {
     agentResult = await runAgentLoop({
-      model: nativeChatModel(endpoints, options.fetchImpl ?? fetch, effort, sampling, (attempt) => {
+      model: nativeChatModel(endpoints, options.fetchImpl ?? fetch, options.effortPolicy === "auto" ? () => effortPolicy.current() : effort, sampling, (attempt) => {
         routeAttempts.push(attempt);
       }, options.requestTag),
       tools: agentToolSpecs,
@@ -979,6 +1037,7 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
         return outcome.messages;
       },
       signal: turnSignal,
+      ...(completionGate.enabled ? { beforeFinish: () => completionGate.beforeFinish() } : {}),
       ...(options.onDelta === undefined ? {} : { onDelta: options.onDelta }),
       retry: {
         isRetryable: (error: unknown) => {
@@ -1014,7 +1073,9 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
           : {}),
       },
       onEvent: async (event) => {
+        effortPolicy.observe(event);
         if (event.type === "tool_started") {
+          pendingToolCalls.set(event.toolCallId, { tool: event.tool, argumentsText: event.arguments });
           if (/computer[-_.]use/i.test(event.tool)) noteActiveDesktopTool(options.dataDirectory, conversationId, event.tool);
           const inputSummary = summarizeArguments(event.arguments);
           options.onToolEvent?.({ phase: "started", toolCallId: event.toolCallId, tool: event.tool });
@@ -1024,6 +1085,9 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
             ...(inputSummary.length === 0 ? {} : { inputSummary }),
           });
         } else if (event.type === "tool_completed") {
+          const pending = pendingToolCalls.get(event.toolCallId);
+          pendingToolCalls.delete(event.toolCallId);
+          if (pending !== undefined) completionGate.observeToolCompleted(pending.tool, pending.argumentsText, event.isError);
           options.onToolEvent?.({
             phase: "completed",
             toolCallId: event.toolCallId,
@@ -1400,7 +1464,7 @@ async function mcpAgentTools(
 function nativeChatModel(
   endpoints: readonly NativeMainAgentEndpoint[],
   fetchImpl: typeof fetch,
-  effort?: string,
+  effort?: string | (() => string | undefined),
   sampling?: BenchSamplingParameters,
   onAttempt?: (attempt: ModelRouteAttempt) => void,
   requestTag?: string,
@@ -1409,6 +1473,7 @@ function nativeChatModel(
     async complete(request) {
       const messages = toNativeMessages(request.messages);
       let lastError: unknown;
+      const callEffort = typeof effort === "function" ? effort() : effort;
         const wireMessages = compactStaleToolImages(request.messages);
         const viewImageExhausted = countViewImageCalls(wireMessages) >= MAX_VIEW_IMAGE_CROPS;
         const offeredTools = viewImageExhausted
@@ -1442,7 +1507,7 @@ function nativeChatModel(
               fetchImpl,
               onDelta,
               requestSignal,
-              effort,
+              callEffort,
               sampling,
               requestTag,
             )
@@ -1453,7 +1518,7 @@ function nativeChatModel(
               fetchImpl,
               onDelta,
               requestSignal,
-              effort,
+              callEffort,
             );
           onAttempt?.({
             profileId,
@@ -2022,7 +2087,8 @@ async function buildHistory(
   options: { turns: number; chars: number; conversationId: string },
 ): Promise<{ messages: AgentMessage[]; historyTurns: number }> {
   let records = (await readMainAgentTurnRecords(dataDirectory))
-    .filter((record) => record.id !== excludeTurnId && record.status === "completed" && (record.reply ?? "").trim().length > 0)
+    .filter((record) => record.id !== excludeTurnId
+      && ((record.status === "completed" && (record.reply ?? "").trim().length > 0) || record.status === "interrupted"))
     // A task's model context is its own conversation. Rows written before the
     // ledger carried a conversation id belong to the main conversation, so an
     // upgraded clone home keeps its history.
@@ -2059,9 +2125,14 @@ async function buildHistory(
   // really exceeded the window never reached the compact threshold.
   // 这里也不做逐条截断：把 15k 字符的回合截到 4k，会让循环的 token 估算小四倍，真正超过
   // 窗口的转录因此永远到不了压缩阈值。
+  // A cancelled turn still belongs to the conversation: keeping the owner's
+  // request lets a bare “继续” refer to what was interrupted. 被取消的回合仍属于
+  // 这段对话：保留所有者的请求，简单的“继续”才能明确指向被打断的事情。
   const pairs = records.map((record) => ({
     user: record.text,
-    assistant: record.reply ?? "",
+    assistant: record.status === "interrupted"
+      ? (record.reply ?? "").trim() || "（这一轮在完成前暂停了。）"
+      : record.reply ?? "",
   }));
   const budget = Math.max(1, options.chars);
   const total = pairs.reduce((sum, pair) => sum + pair.user.length + pair.assistant.length, 0);

@@ -2,12 +2,13 @@
 
 [简体中文](agent-exec-mcp.zh-CN.md)
 
-The native worker can read, search and edit a project, but it cannot run the
-project's tests. That makes a bug fix a blind edit: the worker changes the code,
-stops, and the repair lane runs the suite afterwards. This page installs
-**`agent-exec`**, a bundled MCP server that runs only the commands the owner
-lists in `agent-exec.json`, behind the owner allowlist and workspace boundary.
-It is the worker's reproduce → fix → verify loop.
+The native worker can read, search, edit and run Node/pytest tests through its
+built-in `run_tests`, but it cannot run arbitrary project commands or an
+owner-defined command catalog. This page installs **`agent-exec`**, a bundled
+MCP server that runs only the commands the owner lists in `agent-exec.json`,
+behind the owner allowlist and workspace boundary. It extends the worker's
+reproduce → fix → verify loop to typecheck, lint and other approved project
+commands.
 
 ## What the worker gets
 
@@ -15,11 +16,14 @@ It is the worker's reproduce → fix → verify loop.
 | --- | --- | --- |
 | `agent-exec.list_commands` | read | List the owner-approved commands (name, argv, description) |
 | `agent-exec.run_command` | **write** | Run one command by name; no shell, no model-supplied argv |
+| `agent-exec.start_command` | **write** | Start an approved command and return its `sessionId` |
+| `agent-exec.poll_command` | read | Read status, bounded output and exit code; wait up to 10 s |
+| `agent-exec.stop_command` | **write** | Request cancellation of a session started by this step |
 
-`run_command` is declared `write`, so only a `reversible_write` step is offered
-it. A read-only step can list the commands but cannot run them. The tool output
-is framed by the MCP client as an untrusted observation, like every other MCP
-result.
+`run_command`, `start_command` and `stop_command` are declared `write`, so only
+a `reversible_write` step is offered them. A read-only step can list and poll
+commands but cannot start or stop them. The tool output is framed by the MCP
+client as an untrusted observation, like every other MCP result.
 
 ## Install
 
@@ -99,11 +103,11 @@ a source of evidence by itself.
 - **Minimal environment.** The command receives `PATH`, `HOME`, `LANG`,
   `TMPDIR` and `CI`; no model keys, cloud tokens, database passwords or other
   ambient credentials.
-- **Capability boundary, not an OS sandbox.** The command runs in the normal
-  project process environment. The allowlist decides what may run, the
-  workspace decides where it runs, and the MCP client frames its output as an
-  untrusted observation. A project that needs network, child processes or its
-  own fixtures is not narrowed by a sandbox.
+- **Capability boundary.** The command runs in the normal project process
+  environment. The allowlist decides what may run, the workspace decides where
+  it runs, and the MCP client frames its output as an untrusted observation.
+  Projects that need network, child processes or their own fixtures keep their
+  normal environment.
 - **Timeout and cleanup.** The default is 240 seconds per command (600 maximum);
   the MCP request timeout is 660 seconds. A timeout kills the command's process
   group, and the server forwards its own SIGTERM to any command still running

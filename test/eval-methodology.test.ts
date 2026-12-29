@@ -355,6 +355,10 @@ test("actual repository manifests and gate fixtures pass a smoke audit without s
   assert.equal(result.findings.some((finding) => finding.rule === "case.missing_prompt"), false);
   assert.equal(result.findings.some((finding) => finding.rule === "case.missing_expected"), false);
   assert.equal(result.findings.some((finding) => finding.rule === "case.invalid_entry"), false);
+  assert.equal(result.findings.some((finding) => finding.rule === "case.missing_bucket"), false);
+  assert.equal(result.findings.some((finding) => finding.rule === "case.missing_difficulty"), false);
+  assert.equal(result.findings.some((finding) => finding.rule === "case.missing_provenance"), false);
+  assert.equal(result.findings.some((finding) => finding.rule === "dataset.missing_metadata"), false);
   assert.equal(result.summary.findings, result.findings.length);
   assert.equal(
     result.summary.errors,
@@ -382,4 +386,62 @@ test("actual repository manifests and gate fixtures pass a smoke audit without s
   assert.equal(cliResult.summary.files, result.summary.files);
   assert.equal(cliResult.summary.cases, result.summary.cases);
   assert.equal(hasFailingFindings(cliResult), false);
+});
+
+test("declared fixed/rotating membership reflects provenance splits and keeps rotating-only tiers visible", () => {
+  // 固定/轮换成员按真实来源切分声明，纯轮换层级保留不完整切分警告。
+  const result = auditRepo(REPO_ROOT);
+  const declared: Array<[string, number, number]> = [
+    ["benchmark/coding/manifest.json", 12, 8],
+    ["benchmark/coding/breadth/manifest.json", 34, 16],
+    ["benchmark/coding/manifest-v1.json", 1, 2],
+    ["benchmark/voice/manifest.json", 4, 16],
+    ["benchmark/gate/routing-cases.json", 6, 40],
+  ];
+  for (const [file, fixed, rotating] of declared) {
+    const summary = result.datasets.find((dataset) => dataset.file === file);
+    assert.ok(summary, `missing dataset summary for ${file}`);
+    assert.equal(summary!.fixedRotating.declared, true, `${file} must declare fixed/rotating`);
+    assert.equal(summary!.fixedRotating.fixed, fixed, `${file} fixed count`);
+    assert.equal(summary!.fixedRotating.rotating, rotating, `${file} rotating count`);
+    assert.equal(
+      result.findings.some((finding) => finding.file === file && finding.rule.startsWith("dataset.fixed_rotating")),
+      false,
+      `${file} should not warn about fixed/rotating`,
+    );
+  }
+  for (const file of [
+    "benchmark/coding/hard/manifest.json",
+    "benchmark/coding/extreme/manifest.json",
+    "benchmark/coding/brutal/manifest.json",
+    "benchmark/coding/multi/manifest.json",
+    "benchmark/doctranslate/manifest.json",
+  ]) {
+    const summary = result.datasets.find((dataset) => dataset.file === file);
+    assert.ok(summary, `missing dataset summary for ${file}`);
+    assert.equal(summary!.fixedRotating.declared, true, `${file} must declare rotating-only membership`);
+    assert.equal(summary!.fixedRotating.fixed, 0, `${file} fixed count`);
+    assert.ok((summary!.fixedRotating.rotating ?? 0) > 0, `${file} rotating count`);
+    assert.ok(
+      result.findings.some(
+        (finding) =>
+          finding.file === file
+          && finding.rule === "dataset.fixed_rotating_incomplete"
+          && finding.severity === "warn",
+      ),
+      `${file} should keep the incomplete-split warning`,
+    );
+  }
+  const selector = result.datasets.find(
+    (dataset) => dataset.file === "benchmark/computer-use-long/manifest.authority.json",
+  );
+  assert.ok(selector);
+  assert.equal(selector!.holdout.required, false);
+  assert.equal(
+    result.findings.some(
+      (finding) =>
+        finding.file === selector!.file && finding.rule === "dataset.holdout_proof_missing",
+    ),
+    false,
+  );
 });

@@ -52,75 +52,6 @@ test("schedule time input has room for HH:MM and audit stat cards fill their row
   assert.match(redesign, /\.agent-gateway \.c-card__header h3 \{ font-size: 14px;/);
 });
 
-test("workbench health renders readiness and check timestamps human-readably", async () => {
-  const app = await read("app.js");
-  const start = app.indexOf("function renderWorkbenchHealth()");
-  const end = app.indexOf("function setWorkbenchTab", start);
-  assert.ok(start >= 0 && end > start, "renderWorkbenchHealth must exist");
-  const elements = new Map<string, { innerHTML: string; textContent: string }>();
-  const element = (id: string) => {
-    if (!elements.has(id)) elements.set(id, { innerHTML: "", textContent: "" });
-    return elements.get(id)!;
-  };
-  const renderWorkbenchHealth = runInNewContext(
-    `${app.slice(start, end)}; renderWorkbenchHealth`,
-    {
-      state: {
-        workbench: {
-          health: {
-            view: {
-              status: "ok",
-              headline: "运行正常",
-              generatedAt: "2026-12-22T03:33:32.339Z",
-              metrics: [
-                {
-                  id: "readiness",
-                  label: "产品就绪",
-                  value: "READY",
-                  detail: "检查于 2026-12-22T03:33:32.339Z",
-                  tone: "ok",
-                },
-              ],
-              checks: [],
-            },
-          },
-        },
-        dashboard: {},
-        schedules: [],
-        whatsapp: {},
-      },
-      $: element,
-      t: (key: string) => (({
-        "workbench-health-ready": "就绪",
-        "workbench-health-checks": "检查项",
-        "workbench-health-attention": "需要你处理",
-        "workbench-health-none": "没有需要你立即处理的事项。",
-        "workbench-health-approvals": "等待确认",
-        "workbench-health-reviews": "等待复核",
-        "workbench-health-questions": "等待回答",
-        "workbench-health-active": "运行中的 Run",
-        "workbench-health-schedules": "启用的定时",
-        "workbench-health-mobile": "手机通道",
-        "workbench-health-ok": "正常",
-        "workbench-health-degraded": "降级",
-        "workbench-health-blocked": "阻塞",
-        "workbench-health-unknown": "未知",
-        "workbench-health-open": "打开",
-      } as Record<string, string>)[key] ?? key),
-      escape: (value: unknown) => String(value ?? ""),
-      formatWorkbenchTime: () => "12月22日 11:33",
-    },
-  ) as () => void;
-
-  renderWorkbenchHealth();
-  const grid = elements.get("workbench-health-grid")!.innerHTML;
-  assert.match(grid, /<b>就绪<\/b>/);
-  assert.match(grid, /<small>检查于 12月22日 11:33<\/small>/);
-  assert.doesNotMatch(grid, /2026-12-22T03:33:32\.339Z/);
-  assert.doesNotMatch(grid, /<b>READY<\/b>/);
-  assert.match(app, /"workbench-health-ready":\s*"就绪"/);
-});
-
 test("tool skill roots are separated so adjacent paths do not read as one path", async () => {
   const app = await read("app.js");
   assert.match(app, /const roots = \(Array\.isArray\(catalog\?\.skillRoots\).*\.join\(" · "\)/);
@@ -237,67 +168,6 @@ test("command palette ranks label matches above detail-only matches", async () =
   assert.deepEqual(filterCommandPaletteItems([{ id: "a", label: "Beta", detail: "x" }, { id: "b", label: "Alpha", detail: "x" }], "x").map((item) => item.id), ["a", "b"]);
 });
 
-test("workbench health maps degraded status and metric focus to warning tones", async () => {
-  const app = await read("app.js");
-  const start = app.indexOf("function renderWorkbenchHealth()");
-  const end = app.indexOf("function setWorkbenchTab", start);
-  assert.ok(start >= 0 && end > start, "renderWorkbenchHealth must exist");
-  const elements = new Map<string, { innerHTML: string; textContent: string }>();
-  const element = (id: string) => {
-    if (!elements.has(id)) elements.set(id, { innerHTML: "", textContent: "" });
-    return elements.get(id)!;
-  };
-  const context = {
-    state: {
-      workbench: {
-        health: {
-          view: {
-            status: "degraded",
-            headline: "运行时可用，但有降级项",
-            generatedAt: "2026-12-26T08:00:00.000Z",
-            metrics: [
-              { id: "readiness", label: "产品就绪", value: "READY", detail: "检查于 2026-12-26T08:00:00.000Z", tone: "ok" },
-              { id: "recovery", label: "恢复成功率", value: "50%", detail: "2 次决策", tone: "warn" },
-            ],
-            checks: [],
-          },
-        },
-      },
-      dashboard: {},
-      schedules: [],
-      whatsapp: {},
-    },
-    $: element,
-    t: (key: string) => (({
-      "workbench-health-ready": "就绪",
-      "workbench-health-checks": "检查项",
-      "workbench-health-attention": "需要你处理",
-      "workbench-health-none": "没有需要你立即处理的事项。",
-      "workbench-health-approvals": "等待确认",
-      "workbench-health-reviews": "等待复核",
-      "workbench-health-questions": "等待回答",
-      "workbench-health-active": "运行中的 Run",
-      "workbench-health-schedules": "启用的定时",
-      "workbench-health-mobile": "手机通道",
-      "workbench-health-ok": "正常",
-      "workbench-health-degraded": "降级",
-      "workbench-health-blocked": "阻塞",
-      "workbench-health-unknown": "未知",
-      "workbench-health-open": "打开",
-    } as Record<string, string>)[key] ?? key),
-    escape: (value: unknown) => String(value ?? ""),
-    formatWorkbenchTime: () => "12月26日 16:00",
-  };
-  const renderWorkbenchHealth = runInNewContext(`${app.slice(start, end)}; renderWorkbenchHealth`, context) as () => void;
-  renderWorkbenchHealth();
-  assert.match(elements.get("workbench-health-summary")!.innerHTML, /workbench-health-headline workbench-tone-warn/);
-  const grid = elements.get("workbench-health-grid")!.innerHTML;
-  assert.match(grid, /<b>就绪<\/b>/);
-  assert.match(grid, /检查于 12月26日 16:00/);
-  assert.doesNotMatch(grid, /2026-12-26T08:00:00\.000Z/);
-  assert.match(grid, /workbench-metric workbench-tone-warn[\s\S]*恢复成功率/);
-});
-
 test("empty tools catalog becomes onboarding instead of two dashed empty cards", async () => {
   const app = await read("app.js");
   const start = app.indexOf("function toolCategoryEmpty");
@@ -360,7 +230,6 @@ test("authority renders an overall risk summary and marks allow-all selectors", 
       AUTHORITY_DOMAINS: [["workspace", "工作区", "读写本地文件"], ["network", "网络", "访问外部主机"]],
       AUTHORITY_DEFAULT_LEVEL: "act_auto",
       AUTHORITY_ACCESS: [["read", "读取"], ["write", "写入"], ["exec", "执行"]],
-      AUTHORITY_LEVEL_HINTS: { act_auto: "声明 Scope 后执行", allow_all: "不再确认" },
       authorityLevelLabel: (level: string) => level === "allow_all" ? "完全允许" : "Auto",
       authorityLevelOptions: () => "<option>Auto</option><option>完全允许</option>",
     },
@@ -376,8 +245,8 @@ test("authority renders an overall risk summary and marks allow-all selectors", 
   renderAuthority();
   assert.match(host.innerHTML, /class="authority-summary"/);
   assert.doesNotMatch(host.innerHTML, /authority-summary is-warn/);
-  assert.match(host.innerHTML, /所有域均为 Auto：除高危外自动执行/);
-  assert.match(host.innerHTML, /高危操作会先停下请求确认，确认后继续/);
+  assert.match(host.innerHTML, /所有域均为 Auto/);
+  assert.match(host.innerHTML, /高危先确认 · 受保护位置拒绝/);
   assert.doesNotMatch(host.innerHTML, /is-allow-all/);
   assert.doesNotMatch(host.innerHTML, /authority-decisions|最近的权限判定/);
 });

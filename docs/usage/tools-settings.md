@@ -84,8 +84,8 @@ what makes an install work under the launchd daemon, whose `PATH` is only
 entry that is already installed keeps its card with an **已安装** badge. A
 **移除** button on each server's detail page deletes that entry. Every failure
 happens before the write, so a refused install leaves `mcp.json` untouched.
-Installing runs the package with the owner's privileges and no OS sandbox; that
-is the cost of the flow, and it is why the agent cannot start one.
+Installing runs the package with the owner's privileges; that is the cost of
+the flow, and it is why the agent cannot start one.
 
 ## Install a skill
 

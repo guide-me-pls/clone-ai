@@ -6,6 +6,7 @@ import test, { type TestContext } from "node:test";
 
 import { JsonlJournalStore } from "../src/core/journal.ts";
 import { writeConnectorSettings, sweepConnectors, readConnectorSettings } from "../src/connectors/connector-registry.ts";
+import { writeActionConnectorSettings } from "../src/connectors/action-connector-registry.ts";
 import { compileBriefing, renderBriefing } from "../src/main-agent/situation-briefing.ts";
 import { appendMainAgentTurnRecord } from "../src/main-agent/turn-audit.ts";
 import { PersonalStateStore } from "../src/state/personal-state-store.ts";
@@ -141,6 +142,29 @@ test("an empty state says so rather than pretending to know things", () => {
   );
 
   assert.match(rendered, /nothing recorded yet/);
+});
+
+test("a configured action connector appears in the briefing with its required scope", async (t) => {
+  const { dataDirectory, workspacePath } = await home(t);
+  await writeActionConnectorSettings(dataDirectory, [{
+    id: "email-action",
+    enabled: true,
+    kind: "smtp",
+    host: "127.0.0.1",
+    from: "owner@example.com",
+    to: "owner@example.com",
+  }]);
+  const journal = new JsonlJournalStore(join(dataDirectory, "journal.jsonl"));
+  const briefing = await compileBriefing({
+    journal,
+    dataDirectory,
+    workspacePath,
+    includeObservations: false,
+  });
+  assert.match(briefing.text, /Configured governed action connectors/);
+  assert.match(briefing.text, /email-action\/send/);
+  assert.match(briefing.text, /network:127\.0\.0\.1:write/);
+  assert.match(briefing.text, /external_side_effect/);
 });
 
 test("background work that finished is in the briefing, with evidence counts", async (t) => {

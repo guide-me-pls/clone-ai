@@ -6,24 +6,23 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-`Status: initial runtime scaffold` · `License: MIT` · `Core: TypeScript + Node.js + Python`
+`Status: Beta` · `License: MIT` · `Core: TypeScript + Node.js + Python`
 
-Deployment: [Mac app](apps/desktop/README.md) · [WhatsApp phone channel](docs/usage/mobile-whatsapp.md)
+Deployment: [Desktop app (macOS app / Windows preview)](apps/desktop/README.md) · [WhatsApp phone channel (manual setup)](docs/usage/mobile-whatsapp.md)
 
 **Naming:** 云舟（Cloudark）is the public name of Clone AI's orchestrator. Internal identifiers such as `main-agent` and `/api/main-agent` keep their historical names.
 
 ---
 
-## Current Safety Boundary
+## Execution and safety boundaries
 
-- The only executor is the in-process native worker. Its tools are gated per call: reads may reach any readable location on this computer except protected locations (credentials, browser profiles and Clone AI's own audit trail); every write step must carry a `files` write scope, the policy engine checks it and may require approval, and no folder — including the workspace — is writable by default. Path checks resolve symlinks. A step's declared risk caps which tools it is offered: a `read_only` step is never given a write tool. Clone AI does **not** enforce an OS sandbox for this worker: its tools are the boundary.
-- Tool capability boundaries, not an OS sandbox, are the execution contract: path gates, write scopes, risk classes, approvals and evidence verification stay in force. Test execution and `agent-exec` commands keep the project's normal process environment so repository-specific behavior is not narrowed by a sandbox.
-- External or irreversible actions cannot be executed at all. A governed external-action connector is not implemented yet.
-- Acceptance criteria that cannot be checked automatically enter `waiting_review` for the owner to inspect and accept or reject in the desktop conversation or under 审计与评估 → 运行记录.
+- The only executor is the in-process native worker. Its tools are gated per call: reads may reach any readable location on this computer except protected locations (credentials, browser profiles and Clone AI's own audit trail); every write step must carry a `files` write scope, the policy engine checks it and may require approval, and no folder — including the workspace — is writable by default. Path checks resolve symlinks. A step's declared risk caps which tools it is offered: a `read_only` step is never given a write tool. Execution safety is enforced by tool capability boundaries, path gates, write scopes, risk classes, approvals and evidence verification.
+- External or irreversible actions require an exact owner approval and a configured governed action connector. The action-connector contract, Kernel-observed receipt path and a concrete SMTP email action connector are implemented; calendar and third-party action integrations are not wired yet.
+- Acceptance criteria that cannot be checked automatically enter `waiting_review` for the owner to inspect and accept or reject in the desktop conversation or under 审计与轨迹 → 运行记录.
 - Scheduled occurrences live in `schedules.sqlite3`; an existing `schedules.json` is imported once and retained as a backup. Interrupted occurrences with unknown effects require review rather than automatic retry.
 - Memory and audit data remain in local Markdown/SQLite without application-layer encryption or complete erasure. Hiding a session or archiving memory is not deletion; remote model requests can send context to the model provider.
 - Task-run memory mining proposes nothing unless `CLONE_AI_MEMORY_MINING=all` selects the model miner: a finished task's objective is a work order, not a memory, and the extraction marker records `count: 0`. With a miner, it runs through the configured endpoint and costs one model call; a failed extraction stays pending instead of being treated as an empty result.
-- Cancellation fences later journal writes and asks the worker to stop, but process termination is best effort, not proof that an unisolated process made no external changes.
+- Cancellation fences later journal writes and asks the worker to stop, but process termination is best effort, not proof that no external change occurred.
 - Interrupted or failed work is not automatically replayed when an external step was involved, because an unchanged workspace cannot prove that no external action happened.
 - Optional SMTP daily reports use a durable delivery record; unknown outcomes require checking the mailbox before a retry or dismissal. SMTP acceptance is not proof of delivery. Remote SMTP requires TLS; credentials in `reporting.json` are still stored in plaintext.
 - Cloudark cannot authorize software installation or directly save model-proposed goals, commitments, or boundaries from a quoted conversation. Independent owner review for those structured proposals is not implemented; reviewed memories can still be entered manually.
@@ -59,7 +58,7 @@ administration, and the digital parts of daily life.
 | **Opportunity detection** | Notices deadlines, conflicts, neglected goals, and useful time windows; proposes the next best action without silently taking it. |
 | **Policy-governed autonomy** | Separates observation, inference, preparation, approval, execution, and verification. A prediction is never permission. |
 | **Evidence-backed delivery** | Treats an artifact, external effect, test, receipt, or approval as evidence—not an agent's self-reported confidence. |
-| **Replaceable execution** | Uses independent agent runtimes, connectors, and local automations without letting any one of them own the user's state or authority. |
+| **Replaceable execution** | Keeps execution behind a governed worker boundary; the in-process native worker is the only execution provider, with connectors and local automations planned. |
 | **Owner-controlled model routing** | Keeps one ordered, local-first list of OpenAI-compatible model profiles; escalates only on a retryable failure before visible output and records which profile and attempts answered. No hidden price oracle. |
 | **Visible context ledger** | Splits each turn's context budget into charter, instructions, briefing, memory, skills, history, tools and the user message, and records compaction before/after tokens. |
 | **Subagent handoff ledger** | Completed workers append a bounded record to a per-workspace file under the clone home; later subagents receive it as untrusted background data without a message bus or project-tree pollution. |
@@ -67,17 +66,17 @@ administration, and the digital parts of daily life.
 
 ## Where it sits
 
-clone-ai sits above independent agent runtimes, applications, and tools. It does not
-fork, embed, or treat any one runtime as a subordinate agent. clone-ai owns personal
-continuity, policy, memory, planning, and verification; connected runtimes contribute
-bounded execution capability only.
+clone-ai sits above applications, tools, and execution providers. It does not
+fork, embed, or treat any one provider as a subordinate agent. clone-ai owns
+personal continuity, policy, memory, planning, and verification; the native
+worker contributes bounded execution capability only.
 
 ```text
 You
   -> clone-ai: state, planning, policy, verification
        -> native worker (in-process, per-call scope gates)
-       -> calendar / files / mail / browser / apps / APIs
-       -> local automation and specialized Python workers
+       -> files / Git / configured MCP servers / isolated computer-use workspace
+       -> local schedules and maintenance scripts
 ```
 
 ## Execution providers
@@ -95,10 +94,12 @@ Black-box CLI workers (Claude Code, Codex, Pi CLI, opencode) were removed: a CLI
 
 ## Start here
 
-clone-ai is an architecture-first open-source project with an initial developer runtime
-scaffold and an early Windows desktop client. It is not production-ready yet, but the
-client already starts the local daemon as a supervised child process and opens a native
-work surface. Clone the repository to follow or contribute to the design:
+clone-ai is in **Beta**: a local-first desktop agent for one person. The local daemon,
+native desktop client, persistent memory, task planning, policy gates, verification,
+model accounts, native worker, computer-use and evaluation suites are implemented and
+usable for real local work. macOS ships a self-contained app; Windows ships a Tauri
+preview build. APIs, packaging and provider integrations may still change during beta.
+Clone the repository to follow or contribute to the design:
 
 ```bash
 git clone https://github.com/guide-me-pls/clone-ai.git
@@ -107,13 +108,11 @@ cd clone-ai
 
 Then read [Architecture](#architecture), [Roadmap](#roadmap), the
 [desktop application](apps/desktop/README.md), and the
-[initial runtime scaffold](docs/initial-runtime.md). To build and run the
+[runtime overview](docs/initial-runtime.md). To build and run the
 desktop product from source:
 
 ```bash
 npm install --ignore-scripts
-npm test
-npm run typecheck
 npm run product:check
 npm run desktop:dev
 ```
@@ -127,10 +126,10 @@ The native worker boundary is documented in
 [Local setup](docs/usage/local-setup.md). The architecture, the
 route already walked, and the next phase are in
 [Runtime architecture and route](docs/runtime-architecture-and-route.md).
-The desktop workbench — deliverables, task starters and runtime health — is
-documented in [Workbench](docs/usage/workbench.md).
+The desktop workbench — task starters whose results render inline in the
+conversation — is documented in [Workbench](docs/usage/workbench.md).
 
-The first implementation is a local, inspectable trust loop—not a broad autonomous
+The beta runtime is a local, inspectable trust loop—not a broad autonomous
 assistant. The deterministic adapters remain repeatable for learning and tests; the
 configured desktop runtime routes bounded WorkOrders through the native worker.
 Work orders carry inputs, capability requirements, artifact contracts, risk, budgets,
@@ -388,7 +387,7 @@ candidates are synchronized into a local curated store; the owner can add a memo
 archive it, disable recall, or choose the maximum number recalled for a new task. Active items
 are lexically matched against a task before planning, injected as bounded context, and recorded
 in that task's audit trace with the matched terms. This is deliberately not yet a vector index or
-a knowledge graph; those remain later upgrades rather than capabilities the current demo pretends
+a knowledge graph; those remain later upgrades rather than capabilities the current Beta pretends
 to have.
 
 ```text
@@ -408,12 +407,12 @@ Append-only Personal Journal
 | **Journal** | Ordered provenance and lifecycle events. | Append-only. |
 | **State projections** | Rebuildable current view of goals, commitments, tasks, and permissions. | Derived. |
 | **Durable memory** | Curated information worth carrying into future decisions. | Governed, correctable, expirable, deletable. |
-| **Content store** | Encrypted bodies for sensitive or large payloads. | Policy-controlled retention and cryptographic erasure. |
+| **Local content storage** | Local files and SQLite for payloads and artifacts. | Policy-controlled retention; application-layer encryption and cryptographic erasure are not implemented. |
 
 A memory candidate can be proposed by an agent, but only the runtime may promote it after
 evidence, policy, scope, conflict, and retention checks. Corrections supersede old items;
-forgetting removes or cryptographically erases the sensitive body while retaining a
-minimal non-sensitive audit tombstone.
+forgetting removes or archives the item while retaining a minimal non-sensitive audit
+tombstone; complete erasure is not implemented.
 
 ## Trust, privacy, and safety
 
@@ -482,56 +481,50 @@ Do not add Go, Rust, a distributed queue, or Kubernetes in the first version. In
 another systems language only when measurement shows a concrete need for stronger
 isolation, native device integration, or a performance-critical component.
 
-### Proposed repository layout
+### Repository layout (Beta)
 
 ```text
 apps/
-|-- daemon/                      local lifecycle and scheduling process
-`-- desktop/                     installed local client, tray, approvals, activity trace
+`-- desktop/                     installed desktop client (macOS Swift + Windows Tauri preview)
 
-packages/
-|-- contracts/                   versioned domain types and schemas
-|-- journal/                     append-only events, replay, snapshots
-|-- content-store/               encrypted blobs, retention, erasure
-|-- twin-state/                  self, goals, commitments, situations
-|-- memory/                      candidates, recall, review, audit
-|-- planning/                    opportunities, options, task graphs
-|-- context/                     scoped context packet compiler
-|-- policy/                      authority, privacy, risk, approval, budget
-|-- execution/                   scheduling, retries, work receipts
-|-- verification/                evidence and acceptance checks
-|-- connectors/                  calendar, mail, files, browser, APIs
-|-- adapters/
-|   |-- claude-code/
-|   |-- codex/
-|   `-- pi/
-|-- observability/               traces, audit, metrics
-`-- testkit/                     fake connectors, runtimes, failures
+src/
+|-- agent/                       shared loop state machine
+|-- application/                 query and run entry points
+|-- core/                        journal, policy, supervisor, verification
+|-- main-agent/                  Main Agent turn loop and kernel tools
+|-- workers/                     in-process native worker and MCP client
+|-- memory/                      memory store, recall, governance and mining
+|-- mcp/                         MCP host, registry and bundled servers
+|-- skills/                      skill registry and loader
+|-- integrations/                model accounts and read-only connectors
+|-- scheduling/                  schedules and recurring work
+|-- companion-server.ts          loopback desktop runtime API
+`-- ...                          audit, autonomy, config, desktop, eval, improvement, mobile, reporting, storage
 
-workers/python/
-|-- extraction/                  structured and multimodal extraction
-|-- ranking/                     opportunity and option scoring
-|-- forecasting/                 time and workload predictions
-`-- evaluation/                  replay and decision-quality evaluation
+benchmark/                       eval suites, fixtures and recorded results
+docs/                            architecture, usage and engineering records
+scripts/                         build, install and maintenance entry points
+test/                            deterministic unit, regression and contract tests
 ```
 
 ### Local storage and process model
 
-- **SQLite in WAL mode** holds the journal, projections, policy metadata, and queue.
-- **Encrypted local content storage** holds sensitive payloads and large artifacts.
-- **OS keychain integration** protects local encryption keys and connector credentials.
-- **Node child processes** supervise CLI agents and Python workers with explicit timeout,
-  cancellation, and structured streams.
-- **Zod** validates all untrusted adapter, connector, and worker input at runtime.
-- **Drizzle** provides typed persistence; **Pino** and **OpenTelemetry** provide traceable
-  operations; **Vitest** provides deterministic replay and policy tests.
+- **SQLite in WAL mode** holds the journal, schedules and durable runtime state.
+- **Local Markdown/SQLite storage** holds memory and audit data; application-layer
+  encryption and complete erasure are not implemented.
+- **Local configuration files** hold model credentials and connector settings; macOS
+  Keychain integration is not implemented.
+- **The native worker** runs in-process; optional Python workers, when added, use a
+  versioned local protocol.
+- **TypeBox** defines tool parameter schemas; Node's built-in test runner covers
+  deterministic replay and policy tests.
 
 ## Roadmap
 
 | Horizon | Focus | Status |
 | --- | --- | --- |
-| **Now** | Trusted local state and query-to-verified-delivery | Architecture & design |
-| **Next** | Personal planning and proactive preparation | Planned |
+| **Now** | Local runtime, desktop client, memory, scheduling, workbench, model accounts, native worker, computer-use and evaluation | **Beta** |
+| **Next** | Governed external-action connectors, packaging hardening and cross-device sync | In progress / planned |
 | **Later** | Bounded delegated autonomy and cross-domain life support | Research |
 
 ### Phase 0 — Trusted personal state
@@ -545,8 +538,9 @@ planned, attempted, verified, blocked, or awaiting approval.
 ### Phase 1 — Query to verified delivery
 
 Start with a developer and knowledge-work wedge. A query can produce research, code,
-documents, plans, task updates, and evidence-backed results. The twin connects to local
-files, Git, calendar, and a narrow task source.
+documents, plans, task updates, and evidence-backed results. The Beta runtime connects to
+local files, Git and configured MCP tools; governed calendar and mail connectors remain
+planned.
 
 **Proof:** a user can ask for a non-trivial outcome, interrupt the process, replace an
 agent, and return to a verified work receipt without reconstructing context manually.
@@ -593,8 +587,8 @@ relationship automation, broad inbox access, and unconstrained proactive behavio
 
 ## Desktop experience
 
-The macOS app is the only product surface. Its conversation, settings and audit
-views cover every owner action:
+The native desktop app is the only product surface (macOS app; Windows Tauri
+preview). Its conversation, settings and audit views cover every owner action:
 
 - **对话** — the sidebar lists conversations by recency (Today / Earlier) with no
   special main-conversation row; every conversation can be hidden. Type inside a conversation to continue it; "新请求" sends a
@@ -605,14 +599,16 @@ views cover every owner action:
   and results on the task record that needs the decision; waiting tasks are
   flagged at the top. A task running subtasks does not block starting another;
   the number of concurrent Cloudark turns follows measured machine capacity.
-- **设置 → Agent** — model endpoint, gateway, reasoning effort and provider.
+- **设置 → 模型与账号** — subscription login, API import, local model profiles and connection status.
+- **设置 → Agent** — gateway, built-in worker and runtime connection.
+- **设置 → 工具与技能** — email connection wizard (Gmail/Outlook/QQ/163/iCloud/custom SMTP), MCP servers, skills and computer-use installation state.
 - **设置 → 权限与安全** — per-domain autonomy (`observe` … `act_auto`) and
   owner-written standing policies.
 - **设置 → 记忆与数据** — the memory library, governed changes and undo, and an
   owner-data export that writes a timestamped archive outside the clone home.
 - **设置 → 上下文** — compactions and full-history search.
-- **设置 → 手机通道** — WhatsApp binding and the public webhook tunnel.
-- **设置 → 审计与评估** — runs, Cloudark turns (including how each turn
+- **设置 → 情境与配置** — current situation and configuration.
+- **设置 → 审计与轨迹** — runs, Cloudark turns (including how each turn
   assembled its task: routing, conversation, history window, prompt materials,
   tools, history searches and dispatched runs), Agent invocations, the bad-case
   log, self-check rounds, improvement suggestions, and cancellation of an active

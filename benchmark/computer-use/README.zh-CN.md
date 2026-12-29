@@ -33,6 +33,24 @@
 node benchmark/computer-use/verify.mjs
 ```
 
+隔离浏览器的无 Provider 速度微基准（真实 Chrome + 本地回环夹具，比较单动作旧路径与 `act`/`wait_for` 新路径）：
+```sh
+node --experimental-strip-types benchmark/computer-use/isolated-browser-speed.ts
+```
+
+无 Provider 的因果时间线基准（检查逐动作 transition、空点击识别、语义/视觉区分、原始状态回放与本地开销）：
+```sh
+node --experimental-strip-types benchmark/computer-use/isolated-browser-timeline.ts
+```
+
+在同一生产隔离浏览器 executor 上的真实模型配对 A/B（每个 tier 各跑 `--timeline off|on` 后聚合）：
+```sh
+node benchmark/computer-use/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --backend isolated-browser --timeline off --tier dev --timeout-ms 240000 --out benchmark/results/computer-use-timeline-ab
+node benchmark/computer-use/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --backend isolated-browser --timeline on --tier dev --timeout-ms 240000 --out benchmark/results/computer-use-timeline-ab
+node benchmark/computer-use/compare-timeline-ab.mjs benchmark/results/computer-use-timeline-ab
+```
+聚合脚本把两臂通过数、墙钟差、bootstrap 95% CI、符号检验、调用与动作统计写入 `summary.json`。
+
 运行 Agent：
 ```sh
 MODEL="my-provider/deepseek/deepseek-v4.1-flash"

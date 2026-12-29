@@ -2,9 +2,19 @@
   "format": 1,
   "name": "clone-coding-brutal",
   "split": "development",
+  "version": "2026-12-28",
+  "splitRule": "challenge-only tier: all tasks form the rotating pool; no fixed routine core is declared",
+  "fixed": [],
+  "rotating": [
+    "gitignore-match",
+    "cron-next",
+    "csv-parse"
+  ],
   "tasks": [
     {
       "id": "gitignore-match",
+      "bucket": "boundary",
+      "difficulty": "L5",
       "source": "challenge",
       "capability": "gitignore-semantics",
       "prompt": "Work in {workspace}. Implement `isIgnored(path, isDirectory, patterns)` in `src/gitignore-match.mjs`. `patterns` is an array of gitignore-like lines (trimmed; empty lines and `#` comments skipped). A trailing `/` matches directories only (and everything under them). A leading `/` or any other `/` anchors the pattern to the root; otherwise the pattern matches a single path segment at any depth. `*` and `?` do not cross `/`; `**` does. `!` negates, and the last matching pattern wins; the default is not ignored. Limit the changes to `src/gitignore-match.mjs` and preserve the existing public API.",
@@ -278,6 +288,8 @@
     },
     {
       "id": "cron-next",
+      "bucket": "boundary",
+      "difficulty": "L5",
       "source": "challenge",
       "capability": "cron-scheduling",
       "prompt": "Work in {workspace}. Implement `nextRuns(expression, fromISO, count)` in `src/cron-next.mjs`. `expression` is a 5-field cron (minute hour day-of-month month day-of-week) evaluated in UTC; support `*`, lists, ranges, and `/step`. Day-of-week accepts 0-7 with 0 and 7 both Sunday. When both day-of-month and day-of-week are restricted (neither is `*`), a day matches if either matches; when one is `*` the other alone decides. Return up to `count` ISO strings strictly after `fromISO`, or `null` for an invalid expression or when no match is found within about a year. Limit the changes to `src/cron-next.mjs` and preserve the existing public API.",
@@ -451,6 +463,8 @@
     },
     {
       "id": "csv-parse",
+      "bucket": "boundary",
+      "difficulty": "L5",
       "source": "challenge",
       "capability": "record-parsing",
       "prompt": "Work in {workspace}. Implement `parseCsv(text)` in `src/csv-parse.mjs` per RFC 4180: comma-separated fields, `\\n`, `\\r\\n` or `\\r` record endings, a leading UTF-8 BOM ignored, quoted fields that may contain commas and newlines, `\"\"` for a literal quote inside a quoted field, empty fields preserved, and no extra row for a trailing record ending. An unterminated quote returns `null`; an empty input returns `[]`. Return an array of rows of strings. Limit the changes to `src/csv-parse.mjs` and preserve the existing public API.",

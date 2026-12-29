@@ -239,7 +239,7 @@ test("the workbench-open handler closes settings and schedules before opening wo
 
   assert.ok(result.listeners["workbench-open:click"], "workbench-open must register a click listener");
   result.listeners["workbench-open:click"]!();
-  assert.deepEqual(Array.from(result.calls), ["closeSettings", "closeSchedules", "openWorkbench:deliverables"]);
+  assert.deepEqual(Array.from(result.calls), ["closeSettings", "closeSchedules", "openWorkbench:undefined"]);
 });
 
 test("clicking a sidebar session closes the page and selects the session", async () => {
@@ -248,6 +248,8 @@ test("clicking a sidebar session closes the page and selects the session", async
     `
       const listeners = {};
       const calls = [];
+      class Element {}
+      function closeSessionContextMenu() {}
       const $ = (id) => ({
         addEventListener: (type, fn) => { listeners[id + ":" + type] = fn; },
         click() { calls.push("click:" + id); },

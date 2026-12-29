@@ -65,6 +65,10 @@
     projectKnowledge: "项目知识",
     section: "画像章节",
     nextOffset: "下一偏移",
+    question: "问题",
+    choices: "选项",
+    allowOther: "允许其他回答",
+    description: "说明",
   };
   /** The field each headline already says, so it is not repeated below. 标题已经说过的字段，下方不再重复。 */
   const HEADLINE_KEYS = {
@@ -86,6 +90,7 @@
     create_workspace: "projectRoot",
     search_text: "query",
     find_files: "pattern",
+    ask_owner: "question",
   };
   const MAX_TEXT = 240;
   const MAX_HEADLINE = 300;
@@ -124,6 +129,7 @@
     if (name === "create_workspace") return text("projectRoot") ? `创建独立工作区：${text("projectRoot")}` : "创建独立工作区";
     if (name === "search_text") return text("query") ? `搜索源码：${text("query")}` : "搜索源码";
     if (name === "find_files") return text("pattern") ? `查找文件：${text("pattern")}` : "查找文件";
+    if (name === "ask_owner") return text("question") ? `询问你：${text("question")}` : "询问你";
     return `调用 ${name}`;
   }
   function valueMarkup(value) {
@@ -214,6 +220,27 @@
     const rawLabel = repaired ? "原始参数（已截断）" : "原始参数";
     const raw = `<details class="au-tool-raw"><summary>${rawLabel}</summary><pre>${esc(repaired ? summary : JSON.stringify(input, null, 2))}</pre></details>`;
     return `<div class="au-tool-input"><p class="au-tool-headline">${esc(headline(name, input))}</p>${note}${criteria}${rows ? `<dl class="au-tool-fields">${rows}</dl>` : ""}${raw}</div>`;
+  }
+
+  /**
+   * One plain-language sentence for a recorded tool input, for the live status
+   * line and other non-audit surfaces. Invalid or truncated input falls back to
+   * the tool name rather than exposing the raw arguments.
+   * 记录下来的工具输入的一句话人话，用于实时状态行和其他非审计表面。无效或截断的
+   * 输入回退为工具名，而不是暴露原始参数。
+   */
+  function toolInputHeadline(name, summary) {
+    if (typeof summary !== "string" || summary.trim().length === 0) return `调用 ${name}`;
+    let input;
+    try {
+      input = JSON.parse(summary);
+    } catch {
+      input = repairJson(summary);
+    }
+    if (input === undefined || input === null || typeof input !== "object" || Array.isArray(input)) {
+      return `调用 ${name}`;
+    }
+    return headline(name, input);
   }
 
   /**
@@ -433,5 +460,5 @@
     return params;
   }
 
-  window.CloneToolFormat = Object.freeze({ toolInputMarkup, describeTool, paramsFromSchema });
+  window.CloneToolFormat = Object.freeze({ toolInputMarkup, toolInputHeadline, describeTool, paramsFromSchema });
 })();

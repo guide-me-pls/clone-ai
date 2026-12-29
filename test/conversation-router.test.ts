@@ -161,6 +161,29 @@ test("a continuation with no selected context uses the latest conversation", asy
   assert.equal(route.conversationId, "conversation-new");
 });
 
+test("a continuation after a cancelled turn uses its conversation even without a selection", async (t) => {
+  const directory = await tempDir(t);
+  await turn(directory, "turn-old", "conversation-old", "旧的事", "完成。", "2026-11-19T07:00:00.000Z");
+  await appendMainAgentTurnRecord(directory, {
+    id: "turn-cancelled",
+    conversationId: "conversation-cancelled",
+    text: "修复标题过长的问题",
+    status: "interrupted",
+    startedAt: "2026-11-19T08:00:00.000Z",
+    completedAt: "2026-11-19T08:01:00.000Z",
+    error: "The turn was cancelled.",
+  });
+  const route = await routeConversation({
+    dataDirectory: directory,
+    text: "继续",
+    environment,
+    fetchImpl: (async () => { throw new Error("rules must not call the model"); }) as unknown as typeof fetch,
+  });
+  assert.equal(route.decision, "continue");
+  assert.equal(route.conversationId, "conversation-cancelled");
+  assert.equal(route.source, "rule");
+});
+
 test("a task context resolves to the conversation named in its trigger", async (t) => {
   const directory = await tempDir(t);
   await turn(directory, "turn-task", "conversation-task", "做一份报告", "已派发。");
@@ -184,4 +207,26 @@ test("a task context resolves to the conversation named in its trigger", async (
   });
   assert.equal(route.decision, "continue");
   assert.equal(route.conversationId, "conversation-task");
+});
+
+test("the router removes credentials from the text it sends to the routing model", async (t) => {
+  const directory = await tempDir(t);
+  await turn(directory, "turn-a", "conversation-a", "整理报告", "已整理。");
+  const secret = "sk-" + "proj-" + "a1b2c3d4e5f6g7h8";
+  let body: Record<string, unknown> | undefined;
+  const fetchImpl = (async (_url: string, init: RequestInit) => {
+    body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    return new Response(JSON.stringify({ choices: [{ message: { content: "{\"continue\": true, \"reason\": \"same report\"}" } }] }), { status: 200 });
+  }) as unknown as typeof fetch;
+  const route = await routeConversation({
+    dataDirectory: directory,
+    text: `把这个整理成一份简报，密钥是 ${secret}`,
+    context: { kind: "conversation", id: "conversation-a" },
+    environment,
+    fetchImpl,
+  });
+  assert.equal(route.source, "model");
+  const serialized = JSON.stringify(body);
+  assert.equal(serialized.includes(secret), false, "the routing prompt must not contain the raw key");
+  assert.match(serialized, /REDACTED/);
 });

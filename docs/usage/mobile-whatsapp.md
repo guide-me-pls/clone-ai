@@ -2,7 +2,7 @@
 
 **English** · [简体中文](mobile-whatsapp.zh-CN.md)
 
-Clone AI can accept text from WhatsApp on the owner's phone and run it through
+Clone AI (Beta) can accept text from WhatsApp on the owner's phone and run it through
 the same Cloudark orchestrator used by the Mac app. The phone never connects directly to
 the Mac runtime.
 
@@ -35,30 +35,17 @@ iPhone WhatsApp
 
 The bridge is deliberately separate from the desktop window. It owns its own
 SQLite inbox, verifies every raw webhook body, and only accepts allowlisted
-phone numbers. The in-app wizard starts it as a detached local process, so
-closing the desktop window does not stop it. Stop it from the same wizard when
-you want to take the phone channel offline.
+phone numbers. It can run as a detached local process, so closing the desktop
+window does not stop it; stop the process when you want to take the phone
+channel offline.
 
-## Bind from the app
+## Current UI status
 
-The shortest path is the in-app wizard:
-
-1. Click **Connect phone** in the left sidebar, or open **Settings → Phone channel**.
-2. Fill in the allowlisted WhatsApp number, Phone Number ID, Access Token, and
-   App Secret. Generate a Verify Token, then click **Save and start bridge**.
-3. If `cloudflared` is missing, click **Install cloudflared**. This uses
-   Homebrew and requires an explicit in-app confirmation.
-4. Click **Start free tunnel**, copy the generated HTTPS Webhook address, and
-   copy the Verify Token.
-5. In Meta's WhatsApp configuration, paste the callback URL ending in
-   `/webhook`, paste the Verify Token, subscribe to `messages`, then send a
-   message from the allowlisted phone.
-
-The checklist in the app shows whether credentials are saved, the bridge is
-running, the tunnel exists, Meta has completed its GET challenge, and a message
-has arrived. Access Token and App Secret are write-only fields in this UI: they
-are stored in `~/.clone/whatsapp.env` with mode `0600` and are never returned by
-the status API.
+The in-app **Connect phone** entry is currently hidden from the product UI. The
+WhatsApp bridge and its configuration path remain available; use the manual
+configuration below (or `scripts/install-whatsapp-bridge.mjs`). Credentials
+remain in `~/.clone/whatsapp.env` with mode `0600` and are never returned by the
+status API.
 
 ## Configure Meta manually
 

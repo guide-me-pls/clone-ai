@@ -2,6 +2,7 @@ const MAIN_CONVERSATION_ID = "main-agent-conversation";
 const $ = (id) => document.getElementById(id);
 const ui = window.CloneUI;
 const SIMPLE_EXPERIENCE_STORAGE_KEY = "clone-ai:simple-experience";
+const UNREAD_SESSIONS_STORAGE_KEY = "clone-ai:unread-sessions";
 const DEFAULT_SIMPLE_EXPERIENCE = Object.freeze({
   voiceAutoSend: true,
   schedules: false,
@@ -25,11 +26,26 @@ function readSimpleExperiencePreferences() {
   }
   return preferences;
 }
+function readUnreadSessions() {
+  try {
+    if (typeof localStorage === "undefined") return new Set();
+    const parsed = JSON.parse(localStorage.getItem(UNREAD_SESSIONS_STORAGE_KEY) || "[]");
+    return new Set(Array.isArray(parsed)
+      ? parsed.filter((id) => typeof id === "string" && id.length > 0)
+      : []);
+  } catch {
+    return new Set();
+  }
+}
 const state = {
   signatures: {},
   drafts: new Map(),
   dashboard: null,
   selectedId: localStorage.getItem("clone-ai:selected-session"),
+  unreadSessions: readUnreadSessions(),
+  sessionTitleEditor: null,
+  sessionContextMenuId: null,
+  sessionContextMenuReturnFocus: null,
   composingNew: false,
   // A task whose first message has not been sent yet. Minting it at send time
   // would give a retry a second conversation; minting it on "new task" lets a
@@ -43,6 +59,13 @@ const state = {
   // 按对话记录正在运行的回合。一个任务的流不应锁住另一个任务的输入框；回合完成也只能改变
   // 它所属对话的选择状态。
   streams: new Map(),
+  // The exact cards/query nodes mounted for a live turn, keyed while routing by
+  // the turn id and afterwards by conversation id. Keeping the nodes (and a
+  // snapshot of the view they were attached to) lets a temporary selection
+  // change restore the same live DOM instead of cloning or replacing it.
+  // 实时回合实际挂载的卡片/请求节点：路由时以 turn id 为键，确定对话后改用
+  // conversation id。保留节点（及其所在视图快照）使临时切换会话后恢复同一份实时 DOM。
+  liveViews: new Map(),
   // A new-request send is being routed to a Main Agent; a periodic refresh must
   // not wipe the live card before the stream starts.
   // 新请求正在被路由到 Main Agent；周期刷新不得在流开始前抹掉实时卡片。
@@ -64,15 +87,12 @@ const state = {
   // 工作台是运行时已经拥有的三类事实之上的单一产品面：从 Journal 证据派生的成果、精选
   // 起点与实测健康。它绝不成为第二个事实来源。
   workbench: null,
-  workbenchTab: "deliverables",
-  workbenchQuery: "",
-  workbenchKind: "all",
-  workbenchSelectedId: null,
-  workbenchPreview: null,
   workbenchLoading: false,
+  workbenchReloadPending: false,
   workbenchError: null,
   workbenchReturnFocus: null,
-  workbenchOutcomeFocus: false,
+  outcomePreviews: new Map(),
+  outcomePreviewRequests: new Map(),
   currentSession: null,
   // A backlog of failed follow-ups renders as one summary row until the owner
   // expands it; the flag survives the 3-second refresh.
@@ -81,6 +101,9 @@ const state = {
   settings: null,
   toolsCatalog: null,
   toolsLoading: false,
+  emailConnector: null,
+  emailConnectorLoading: false,
+  emailConnectorProvider: "gmail",
   toolsProbe: [],
   toolsProbed: false,
   gateways: [],
@@ -108,6 +131,7 @@ const state = {
   modelMagpieOpen: false,
   modelMagpieEndpoint: "",
   modelMagpieKey: "",
+  modelMagpiePick: "",
   providerForm: { platform: "", providerId: "", baseUrl: "", apiKey: "", model: "", models: [], busy: false, error: "", success: "" },
   // The model/effort saved with each conversation, as served by the daemon.
   // 守护进程返回的、每个对话保存的模型/强度。
@@ -130,6 +154,7 @@ const state = {
   attachmentsPreparing: 0,
   attachmentsPreparingSince: 0,
   refreshing: false,
+  refreshPending: null,
   // The subagent row a click asked to see, until its record renders. Starting
   // there — rather than at the top of the record — is what "jump into it" means.
   // 点击要求查看的子 Agent 行，直到它的记录渲染出来。从那里而不是记录顶部开始，
@@ -192,6 +217,7 @@ const state = {
   workbenchCommands: [],
   theme: "light",
 };
+const liveCopySources = new WeakMap();
 // Matches the server parser and the Claude apps' per-message cap.
 // 与服务端解析器及 Claude 应用的每消息上限一致。
 const MAX_ATTACHMENTS = 20;
@@ -551,10 +577,10 @@ async function prepareAttachment(file) {
 
 /**
  * Starts up to `limit` preparations ahead of the consumer and returns their
- * promises in input order. `stop()` prevents new work once the attachment
+ * promises in input order. The returned `stop` callback prevents new work once the attachment
  * cap is reached; in-flight reads finish and are released by the caller.
  * 在消费者之前最多启动 `limit` 个准备任务，并按输入顺序返回它们的 Promise。达到附件
- * 上限后 `stop()` 阻止新任务；在途读取会完成，由调用方释放。
+ * 上限后返回的 `stop` 回调阻止新任务；在途读取会完成，由调用方释放。
  */
 function prefetchAttachments(files, limit) {
   const outcomes = new Array(files.length);
@@ -611,11 +637,12 @@ async function addAttachmentFilesNow(files) {
   if (list.length === 0) return 0;
   if (state.attachments.length >= MAX_ATTACHMENTS) { announce(`最多添加 ${MAX_ATTACHMENTS} 个附件。`, true); return 0; }
   const batch = beginAttachmentPlaceholders(list);
-  const { outcomes, stop } = prefetchAttachments(list, ATTACHMENT_PREPARE_CONCURRENCY);
+  const prefetch = prefetchAttachments(list, ATTACHMENT_PREPARE_CONCURRENCY);
+  const { outcomes } = prefetch;
   let added = 0;
   try {
     for (let index = 0; index < list.length; index += 1) {
-      if (state.attachments.length >= MAX_ATTACHMENTS) { announce(`最多添加 ${MAX_ATTACHMENTS} 个附件。`, true); stop(); break; }
+      if (state.attachments.length >= MAX_ATTACHMENTS) { announce(`最多添加 ${MAX_ATTACHMENTS} 个附件。`, true); prefetch.stop(); break; }
       const outcome = await outcomes[index];
       resolveAttachmentPlaceholder(batch, index);
       if (outcome === undefined) continue;
@@ -623,7 +650,7 @@ async function addAttachmentFilesNow(files) {
       // Another batch can finish while this one awaited; re-check before the
       // push so two overlapping selections cannot exceed the cap.
       // 另一个批次可能在本批次等待时完成；push 前再检查一次，避免两个重叠的选择超过上限。
-      if (state.attachments.length >= MAX_ATTACHMENTS) { announce(`最多添加 ${MAX_ATTACHMENTS} 个附件。`, true); stop(); break; }
+      if (state.attachments.length >= MAX_ATTACHMENTS) { announce(`最多添加 ${MAX_ATTACHMENTS} 个附件。`, true); prefetch.stop(); break; }
       const item = outcome.item;
       if (item.kind === "document" && attachmentDocumentCharacters() + item.text.length > MAX_TOTAL_DOCUMENT_CHARS) {
         announce(`文档合计超过 ${MAX_TOTAL_DOCUMENT_CHARS} 字符。`, true);
@@ -1106,9 +1133,9 @@ function plainPreview(value) {
 //（空/错误/健康行）在配置响应不完整时也需要同一份回退。
 const WORKBENCH_FALLBACK = {
   workbench: "工作台",
-  "workbench-eyebrow": "成果与运行",
+  "workbench-eyebrow": "起点",
   "workbench-heading": "工作台",
-  "workbench-lead": "从一句需求到可用的成果：找到产物、选一个起点，或检查运行状态。",
+  "workbench-lead": "选一个起点，填入输入框后按发送。",
   "workbench-nav": "工作台导航",
   "workbench-tab-deliverables": "成果",
   "workbench-tab-starters": "起点",
@@ -1217,6 +1244,11 @@ const WORKBENCH_FALLBACK = {
   "outcome-action-video": "播放演示视频",
   "outcome-action-page": "打开页面",
   "outcome-action-default": "查看最终效果",
+  "outcome-loading": "正在显示结果效果…",
+  "outcome-preview-error": "暂时无法显示这个结果效果。",
+  "outcome-inline-unavailable": "此格式暂不支持直接预览，可在 Finder 中查看。",
+  "outcome-video-large": "这个视频较大，点击后加载预览。",
+  "outcome-load-video": "加载视频",
   "tool-timeline-title": "工具调用",
   "tool-timeline-count": "{count} 次",
   "tool-timeline-failed": "{count} 个失败",
@@ -1230,8 +1262,38 @@ const WORKBENCH_FALLBACK = {
   "voice-processing-label": "正在整理文字…",
   "composer-select-model": "选择模型",
   "composer-select-effort": "选择强度",
+  "effort-level-persistent": "持久",
 };
 const t = (key) => (state.strings && state.strings[key]) || WORKBENCH_FALLBACK[key] || key;
+const SIDEBAR_NAV_SECTIONS = [
+  ["schedule-open", "schedules"],
+  ["workbench-open", "workbench"],
+  ["nav-agent", "agents"],
+  ["nav-memory", "memory"],
+  ["nav-settings", "settings"],
+];
+function sidebarNavigationSection() {
+  const isOpen = (id) => $(id)?.getAttribute("aria-hidden") === "false";
+  if (isOpen("settings-modal")) {
+    if (state.settingsSection === "agents") return "agents";
+    if (state.settingsSection === "memory") return "memory";
+    return "settings";
+  }
+  if (isOpen("workbench-modal")) return "workbench";
+  if (isOpen("schedule-modal")) return "schedules";
+  return "conversation";
+}
+function refreshSidebarNav() {
+  const current = sidebarNavigationSection();
+  for (const [id, section] of SIDEBAR_NAV_SECTIONS) {
+    const item = $(id);
+    if (!item) continue;
+    const active = section === current;
+    item.classList.toggle("is-active", active);
+    if (active) item.setAttribute("aria-current", "page");
+    else item.removeAttribute("aria-current");
+  }
+}
 function notifyDesktopNavigation(section) {
   try {
     window.webkit?.messageHandlers?.cloneNavigation?.postMessage(section);
@@ -1239,6 +1301,7 @@ function notifyDesktopNavigation(section) {
     // Browser previews do not have the native navigation bridge.
     // 浏览器预览没有原生导航桥接。
   }
+  refreshSidebarNav();
 }
 const time = (value) => new Intl.DateTimeFormat(state.locale || "zh-CN", { hour: "2-digit", minute: "2-digit" }).format(new Date(value));
 const day = (value) => new Intl.DateTimeFormat(state.locale || "zh-CN", { month: "long", day: "numeric", weekday: "short" }).format(new Date(value));
@@ -1438,14 +1501,15 @@ const SIDEBAR_MIN = 220;
 const SIDEBAR_MAX = 520;
 let sidebarResizeActive = false;
 function applySidebarWidth(value, persist = true) { const max = Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, window.innerWidth - 400)); const width = Math.round(Math.max(SIDEBAR_MIN, Math.min(max, value))); document.documentElement.style.setProperty("--sidebar-width", `${width}px`); document.querySelector(".app-shell").style.setProperty("--sidebar-width", `${width}px`); const handle = $("sidebar-resizer"); handle.setAttribute("aria-valuenow", String(width)); if (persist) localStorage.setItem("clone-ai:sidebar-width", String(width)); }
-function restoreSidebarWidth() { const saved = Number(localStorage.getItem("clone-ai:sidebar-width")); applySidebarWidth(Number.isFinite(saved) ? saved : 278, false); }
+function restoreSidebarWidth() { const stored = localStorage.getItem("clone-ai:sidebar-width"); const saved = stored === null || stored === "" ? NaN : Number(stored); applySidebarWidth(Number.isFinite(saved) ? saved : 248, false); }
 // Evidence kinds the runtime records, in the owner's language. 运行时记录的证据类型，用所有者的语言。
 const EVIDENCE_KIND = { artifact: "产物", observation: "观察", tool_result: "工具结果", receipt: "回执", test: "测试" };
 const statusMeta = (status) => {
   if (status === "waiting_approval") return { label: t("status-waiting"), className: "waiting", dot: "owner" };
   if (status === "waiting_review") return { label: t("status-review"), className: "waiting", dot: "owner" };
   if (status === "completed") return { label: t("status-completed"), className: "completed", dot: "completed" };
-  if (status === "failed" || status === "cancelled") return { label: t("status-needs-attention"), className: "needs-attention", dot: "needs-attention" };
+  if (status === "cancelled" || status === "interrupted") return { label: t("paused"), className: "waiting", dot: "" };
+  if (status === "failed") return { label: t("status-needs-attention"), className: "needs-attention", dot: "needs-attention" };
   return { label: t("status-running"), className: "running", dot: "running" };
 };
 function announce(message, error = false) { const node = $("notice"); node.textContent = message; node.className = `notice visible${error ? " error" : ""}`; clearTimeout(node.timer); node.timer = setTimeout(() => node.className = "notice", 3200); }
@@ -1476,6 +1540,53 @@ function mintConversationId() {
   return `conversation-${suffix}`;
 }
 const sessionTime = (session) => Date.parse(session.updatedAt) || 0;
+function sessionMenuGroups(session, unread = false) {
+  if (session?.kind !== "conversation") {
+    return [[{
+      action: "delete",
+      label: t("session-hide-task"),
+      key: "A",
+      icon: "archive",
+      danger: true,
+    }]];
+  }
+  return [
+    [
+      { action: "pin", label: t(session.pinned === true ? "session-unpin" : "session-pin"), key: "P", icon: "pin" },
+      { action: "rename", label: t("session-rename"), key: "R", icon: "edit" },
+      {
+        action: "copy",
+        label: t("session-copy"),
+        key: "C",
+        icon: "copy",
+        submenu: [
+          { action: "copy-markdown", label: t("session-copy-markdown"), key: "M", icon: "filetext" },
+          { action: "copy-last-reply", label: t("session-copy-last-reply"), key: "L", icon: "message" },
+          { action: "copy-id", label: t("session-copy-id"), key: "I", icon: "link" },
+        ],
+      },
+      { action: "unread", label: t(unread ? "session-mark-read" : "session-mark-unread"), key: "U", icon: "mail" },
+    ],
+    [
+      {
+        action: "fork",
+        label: t("session-fork"),
+        key: "F",
+        icon: "branch",
+        submenu: [
+          { action: "fork-latest", label: t("session-fork-latest"), key: "F", icon: "branch" },
+          { action: "fork-first", label: t("session-fork-first"), key: "S", icon: "branch" },
+        ],
+      },
+    ],
+    [
+      { action: "delete", label: t("session-hide-conversation"), key: "A", icon: "archive", danger: true },
+    ],
+  ];
+}
+function sessionMenuItems(session, unread = false) {
+  return sessionMenuGroups(session, unread).flatMap((group) => group);
+}
 function sessionMarkup(session, options = {}) {
   const status = statusMeta(session.status);
   // Waiting for the owner is a state, not a footnote: a task that needs a
@@ -1488,7 +1599,9 @@ function sessionMarkup(session, options = {}) {
       : "";
   const needs = session.status === "waiting_approval" || session.status === "waiting_review";
   const conversation = session.kind === "conversation";
-  const classes = `session-item${needs ? " is-attention" : ""}${conversation ? " is-conversation" : ""}`;
+  const pinned = conversation && session.pinned === true;
+  const unread = conversation && typeof state.unreadSessions?.has === "function" && state.unreadSessions.has(session.id);
+  const classes = `session-item${needs ? " is-attention" : ""}${conversation ? " is-conversation" : ""}${pinned ? " is-pinned" : ""}${unread ? " is-unread" : ""}`;
   const deleteLabel = conversation ? "隐藏这个对话" : "隐藏这条任务";
   const deleteControl = `<button class="session-delete" type="button" data-delete-session="${escape(session.id)}" aria-label="${deleteLabel}">×</button>`;
   const title = plainPreview(session.title) || (conversation ? "附件对话" : "未命名任务");
@@ -1499,7 +1612,15 @@ function sessionMarkup(session, options = {}) {
   // 不再用第二行把每一行撑高。
   const context = options.context ? plainPreview(options.context) : "";
   const label = context ? `所属对话 · ${context} · ${title}` : title;
-  return `<div class="${classes}"><button class="session" type="button" data-session="${escape(session.id)}" aria-current="${String(session.id === state.selectedId)}" title="${escape(label)}" aria-label="${escape(label)}"><span class="status-dot ${status.dot}"></span><span class="session-copy"><span class="session-title-row"><span class="session-title">${escape(title)}</span>${flag}</span></span></button>${deleteControl}</div>`;
+  const pinnedMark = pinned
+    ? `<span class="session-pin-mark" aria-hidden="true">${typeof icon === "function" ? icon("pin") : ""}</span>`
+    : "";
+  const unreadMark = unread ? `<span class="session-unread-dot" aria-hidden="true"></span>` : "";
+  const editing = state.sessionTitleEditor?.origin === "sidebar" && state.sessionTitleEditor?.id === session.id;
+  if (editing) {
+    return `<div class="${classes}" data-session-row="${escape(session.id)}"><div class="session session-editing"><span class="status-dot ${status.dot}"></span><span class="session-title-edit-wrap"><input class="session-title-input" data-session-title-input="${escape(session.id)}" type="text" maxlength="80" value="${escape(title)}" aria-label="${escape(t("session-title-label"))}" autocomplete="off" spellcheck="false" />${pinnedMark}</span></div>${deleteControl}</div>`;
+  }
+  return `<div class="${classes}" data-session-row="${escape(session.id)}"><button class="session" type="button" data-session="${escape(session.id)}" aria-current="${String(session.id === state.selectedId)}" aria-haspopup="menu" title="${escape(label)}" aria-label="${escape(label)}"><span class="status-dot ${status.dot}"></span><span class="session-copy"><span class="session-title-row"><span class="session-title">${escape(title)}</span>${unreadMark}${pinnedMark}${flag}</span></span></button>${deleteControl}</div>`;
 }
 function renderSessions(rawSessions) {
   // The sidebar lists conversations and nothing else. The Runs a turn
@@ -1507,10 +1628,12 @@ function renderSessions(rawSessions) {
   // sidebar into a process log, and two runs with similar titles were
   // indistinguishable. A task waiting for the owner is the one exception — it
   // is promoted into 需要你处理, because a decision that is invisible is a
-  // decision missed. Every conversation is ordered by recency with no pinned row.
+  // decision missed. Conversations are ordered by recency, except owner-pinned
+  // chats which form an explicit 已置顶 group.
   // 侧栏只列对话，别的都不列。回合派发的 Run 在 设置 → 审计与轨迹 里读：把它们嵌套在这里
   // 会让侧栏变成过程日志，两条标题相近的 Run 无法区分。唯一例外是等待所有者决定的任务——
-  // 它被提升到 需要你处理，因为看不见的决定等于漏掉的决定。所有对话按最近活跃排序，没有固定行。
+  // 它被提升到 需要你处理，因为看不见的决定等于漏掉的决定。除所有者手动置顶的 已置顶 分组外，
+  // 对话按最近活跃排序，不会恢复旧的自动主对话固定行。
   const conversations = rawSessions.filter((session) => session.kind === "conversation");
   const tasks = rawSessions.filter((session) => session.kind !== "conversation");
   const conversationById = new Map(conversations.map((session) => [session.id, session]));
@@ -1521,7 +1644,10 @@ function renderSessions(rawSessions) {
     const parent = task.parentId === undefined ? undefined : conversationById.get(task.parentId);
     return parent ? shortName(plainPreview(parent.title), 24) : t("session-group-auto");
   };
-  const ordered = [...conversations].sort(byTime);
+  const ordered = [...conversations].sort((left, right) => {
+    const pinnedOrder = Number(right.pinned === true) - Number(left.pinned === true);
+    return pinnedOrder !== 0 ? pinnedOrder : byTime(left, right);
+  });
   // Count what the owner can see: conversations plus the decisions waiting for
   // them. A dispatched run that needs nothing from the owner is not a row.
   // 计数是所有者能看到的东西：对话加上等待他决定的任务。不需要所有者做任何事的派发 Run
@@ -1529,9 +1655,11 @@ function renderSessions(rawSessions) {
   const total = ordered.length + waitingTasks.length;
   const signature = JSON.stringify([
     state.selectedId,
+    [state.sessionTitleEditor?.id ?? null, state.sessionTitleEditor?.origin ?? null],
+    state.unreadSessions ? [...state.unreadSessions].sort() : [],
     rawSessions.map((session) => [
       session.id, session.title, session.status,
-      session.updatedAt, session.kind, session.parentId,
+      session.updatedAt, session.kind, session.parentId, session.pinned === true,
     ]),
   ]);
   if (state.signatures.sessions === signature) return;
@@ -1545,11 +1673,25 @@ function renderSessions(rawSessions) {
     ? `<div class="session-group session-group-needs">${escape(t("needs-you"))} · ${waitingTasks.length}</div>${waitingTasks.map((task) => sessionMarkup(task, { context: parentLabel(task) })).join("")}`
     : "";
   const todayKey = new Date().toDateString();
-  const today = ordered.filter((session) => new Date(sessionTime(session)).toDateString() === todayKey);
-  const earlier = ordered.filter((session) => new Date(sessionTime(session)).toDateString() !== todayKey);
+  const pinnedConversations = ordered.filter((session) => session.pinned === true);
+  const unpinnedConversations = ordered.filter((session) => session.pinned !== true);
+  const today = unpinnedConversations.filter((session) => new Date(sessionTime(session)).toDateString() === todayKey);
+  const earlier = unpinnedConversations.filter((session) => new Date(sessionTime(session)).toDateString() !== todayKey);
+  const pinnedBlock = pinnedConversations.length ? `<div class="session-group session-group-pinned">${escape(t("pinned-sessions"))}</div>${pinnedConversations.map((session) => sessionMarkup(session)).join("")}` : "";
   const todayBlock = today.length ? `<div class="session-group">${t("today")}</div>${today.map((session) => sessionMarkup(session)).join("")}` : "";
   const earlierBlock = earlier.length ? `<div class="session-group">${t("earlier")}</div>${earlier.map((session) => sessionMarkup(session)).join("")}` : "";
-  $("session-list").innerHTML = `${waitingBlock}${todayBlock}${earlierBlock}`;
+  $("session-list").innerHTML = `${waitingBlock}${pinnedBlock}${todayBlock}${earlierBlock}`;
+  if (state.sessionTitleEditor?.origin === "sidebar" && typeof requestAnimationFrame === "function") {
+    const editingId = state.sessionTitleEditor.id;
+    requestAnimationFrame(() => {
+      const input = [...document.querySelectorAll("[data-session-title-input]")]
+        .find((node) => node.dataset.sessionTitleInput === editingId);
+      if (input instanceof HTMLInputElement && document.activeElement !== input) {
+        input.focus();
+        input.select();
+      }
+    });
+  }
 }
 function renderSchedules(schedules, occurrences = [], reportDeliveries = [], reportError = false) {
   state.schedules = schedules;
@@ -1568,16 +1710,6 @@ function workbenchDeliverables() {
   return Array.isArray(state.workbench?.deliverables?.items) ? state.workbench.deliverables.items : [];
 }
 
-function workbenchFilteredDeliverables() {
-  const query = state.workbenchQuery.trim().toLocaleLowerCase();
-  return workbenchDeliverables().filter((item) => {
-    if (state.workbenchKind !== "all" && deliverableDisplayKind(item) !== state.workbenchKind) return false;
-    if (query.length === 0) return true;
-    return [item.path, item.title, item.summary]
-      .some((value) => String(value ?? "").toLocaleLowerCase().includes(query));
-  });
-}
-
 function deliverableDisplayKind(item) {
   if (item?.kind === "code") {
     const extension = String(item.extension || String(item.path || "").split(".").pop() || "").toLowerCase();
@@ -1586,30 +1718,141 @@ function deliverableDisplayKind(item) {
   return String(item?.kind || "other");
 }
 
-function workbenchKindLabel(kind) {
-  return t(`workbench-kind-${kind}`);
+function outcomeKindFor(item) {
+  if (!item || item.exists === false) return "";
+  const rawKind = String(item.kind || "");
+  if (rawKind === "code") return deliverableDisplayKind(item) === "page" ? "page" : "";
+  if (["document", "image", "video", "data", "archive", "other"].includes(rawKind)) return rawKind;
+  return "";
+}
+
+function visibleOutcomes(session) {
+  const source = Array.isArray(session?.deliverables) ? session.deliverables : [];
+  const entries = [];
+  for (const item of source) {
+    const kind = outcomeKindFor(item);
+    if (kind === "") continue;
+    entries.push({ item, kind });
+    if (entries.length >= 6) break;
+  }
+  return entries;
+}
+
+function outcomeFingerprint(item) {
+  return [String(item?.id || ""), String(item?.path || ""), String(item?.modifiedAt ?? ""), String(item?.sizeBytes ?? ""), item?.exists === false ? "0" : "1"].join("|");
+}
+
+function outcomePreviewRecord(item, previews) {
+  const cache = previews ?? (typeof state !== "undefined" ? state.outcomePreviews : undefined);
+  if (cache === undefined || cache === null || typeof cache.get !== "function") return undefined;
+  const record = cache.get(String(item?.id || ""));
+  if (record === undefined || record === null) return undefined;
+  return record.fingerprint === outcomeFingerprint(item) ? record : undefined;
+}
+
+function outcomePreviewActionsMarkup(item, kind, record) {
+  const preview = record?.preview;
+  if (!preview || preview.error || typeof preview.absolutePath !== "string" || preview.absolutePath.length === 0) return "";
+  return `<div class="outcome-result-actions"><button class="outcome-reveal" type="button" data-outcome-reveal="${escape(item.id)}">${escape(t("workbench-reveal"))}</button></div>`;
+}
+
+function outcomePreviewBodyMarkup(item, kind, record) {
+  const title = item.title || t("outcome-untitled");
+  if (record === undefined) {
+    if (kind === "video" && Number(item.sizeBytes) > 8 * 1024 * 1024) {
+      return `<div class="outcome-inline-note outcome-inline-note--media"><span>${escape(t("outcome-video-large"))}</span><button class="outcome-load" type="button" data-outcome-load="${escape(item.id)}">${escape(t("outcome-load-video"))}</button></div>`;
+    }
+    return `<div class="outcome-inline-loading" role="status"><span class="outcome-loading-dot" aria-hidden="true"></span>${escape(t("outcome-loading"))}</div>`;
+  }
+  const preview = record.preview;
+  if (!preview || preview.error) return `<p class="outcome-inline-note">${escape(t("outcome-preview-error"))}</p>`;
+  const mimeType = String(preview.mimeType || "");
+  if (typeof preview.dataUrl === "string" && preview.dataUrl.length > 0) {
+    if (kind === "video" || mimeType.startsWith("video/")) {
+      return `<video class="outcome-inline-video" controls playsinline preload="metadata" src="${escape(preview.dataUrl)}"></video>`;
+    }
+    return `<img class="outcome-inline-image" src="${escape(preview.dataUrl)}" alt="${escape(title)}"/>`;
+  }
+  if (kind === "page" && typeof preview.text === "string") {
+    return `<iframe class="outcome-inline-page" sandbox="allow-scripts" referrerpolicy="no-referrer" title="${escape(title)}" srcdoc="${escape(preview.text)}"></iframe>${preview.truncated ? `<p class="outcome-inline-note">${escape(t("workbench-preview-truncated"))}</p>` : ""}`;
+  }
+  if (typeof preview.text === "string") {
+    const markdown = mimeType === "text/markdown" || /\.(md|markdown|mdx)$/i.test(String(item.path || ""));
+    const body = markdown
+      ? `<div class="outcome-inline-document clone-text">${richText(preview.text)}</div>`
+      : `<pre class="outcome-inline-text">${escape(preview.text)}</pre>`;
+    return `${body}${preview.truncated ? `<p class="outcome-inline-note">${escape(t("workbench-preview-truncated"))}</p>` : ""}`;
+  }
+  return `<p class="outcome-inline-note">${escape(t("outcome-inline-unavailable"))}</p>`;
+}
+
+function outcomePreviewRegionMarkup(item, kind, previews) {
+  const record = outcomePreviewRecord(item, previews);
+  return `${outcomePreviewBodyMarkup(item, kind, record)}${outcomePreviewActionsMarkup(item, kind, record)}`;
+}
+
+function outcomeCards(session, previews) {
+  const entries = visibleOutcomes(session);
+  if (entries.length === 0) return "";
+  const rows = entries.map(({ item, kind }) => {
+    const kindLabel = t(`outcome-kind-${kind}`);
+    const title = item.title || t("outcome-untitled");
+    return `<article class="outcome-result outcome-result--${escape(kind)}" data-outcome-id="${escape(item.id)}" data-outcome-kind="${escape(kind)}"><header class="outcome-result-head"><span class="outcome-kind">${escape(kindLabel)}</span><b class="outcome-result-title">${escape(title)}</b></header><div class="outcome-result-body" data-outcome-preview="${escape(item.id)}">${outcomePreviewRegionMarkup(item, kind, previews)}</div></article>`;
+  }).join("");
+  return `<section class="outcome-cards" aria-label="${escape(t("outcome-heading"))}" data-outcome-session="${escape(String(session?.id ?? ""))}"><div class="outcome-cards-head"><b>${escape(t("outcome-heading"))}</b><span>${escape(t("outcome-count").replace("{count}", String(entries.length)))}</span></div><div class="outcome-list">${rows}</div></section>`;
+}
+
+function updateOutcomePreviewDom(id, item, record) {
+  const kind = outcomeKindFor(item);
+  if (kind === "") return;
+  const markup = `${outcomePreviewBodyMarkup(item, kind, record)}${outcomePreviewActionsMarkup(item, kind, record)}`;
+  const nodes = typeof document.querySelectorAll === "function" ? document.querySelectorAll("[data-outcome-preview]") : [];
+  nodes.forEach((node) => {
+    if (node?.dataset?.outcomePreview !== id) return;
+    node.innerHTML = markup;
+  });
+}
+
+async function loadOutcomePreview(item) {
+  const id = String(item?.id || "");
+  if (id.length === 0) return undefined;
+  if (!state.outcomePreviews || typeof state.outcomePreviews.get !== "function") state.outcomePreviews = new Map();
+  if (!state.outcomePreviewRequests || typeof state.outcomePreviewRequests.get !== "function") state.outcomePreviewRequests = new Map();
+  const fingerprint = outcomeFingerprint(item);
+  const cached = state.outcomePreviews.get(id);
+  if (cached && cached.fingerprint === fingerprint) {
+    updateOutcomePreviewDom(id, item, cached);
+    return cached.preview;
+  }
+  if (state.outcomePreviewRequests.get(id) === fingerprint) return undefined;
+  state.outcomePreviewRequests.set(id, fingerprint);
+  let record;
+  try {
+    const preview = await api(`/api/workbench/deliverables/${encodeURIComponent(id)}/preview`);
+    record = { fingerprint, preview };
+  } catch (error) {
+    record = { fingerprint, preview: { id, error: error instanceof Error ? error.message : String(error) } };
+  }
+  if (state.outcomePreviewRequests.get(id) !== fingerprint) return undefined;
+  state.outcomePreviewRequests.delete(id);
+  state.outcomePreviews.set(id, record);
+  updateOutcomePreviewDom(id, item, record);
+  return record.preview;
+}
+
+async function hydrateOutcomePreviews(session) {
+  const entries = visibleOutcomes(session);
+  const pending = [];
+  for (const { item, kind } of entries) {
+    if (outcomePreviewRecord(item) !== undefined) continue;
+    if (kind === "video" && Number(item.sizeBytes) > 8 * 1024 * 1024) continue;
+    pending.push(loadOutcomePreview(item));
+  }
+  if (pending.length > 0) await Promise.all(pending);
 }
 
 function workbenchCategoryLabel(category) {
   return t(`workbench-category-${category}`);
-}
-
-function workbenchToneLabel(tone) {
-  return ({
-    ok: t("workbench-health-ok"),
-    warn: t("workbench-health-degraded"),
-    bad: t("workbench-health-blocked"),
-    muted: t("workbench-health-unknown"),
-  }[tone] || t("workbench-health-unknown"));
-}
-
-function formatDeliverableBytes(value) {
-  const bytes = Number(value);
-  if (!Number.isFinite(bytes) || bytes < 0) return "—";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
 function formatWorkbenchTime(value) {
@@ -1626,130 +1869,26 @@ function formatWorkbenchTime(value) {
 function renderWorkbench(payload) {
   state.workbench = payload;
   state.workbenchError = null;
-  const total = Number(payload?.deliverables?.total ?? 0);
-  const starters = Array.isArray(payload?.starters) ? payload.starters : [];
-  const healthStatus = payload?.health?.view?.status;
-  if ($("workbench-count")) $("workbench-count").textContent = String(total);
-  if ($("workbench-deliverable-count")) $("workbench-deliverable-count").textContent = String(total);
-  if ($("workbench-starter-count")) $("workbench-starter-count").textContent = String(starters.length);
-  if ($("workbench-health-state")) {
-    const badge = $("workbench-health-state");
-    badge.textContent = healthStatus === "ok"
-      ? t("workbench-health-ok")
-      : healthStatus === "degraded"
-        ? t("workbench-health-degraded")
-        : healthStatus === "blocked"
-          ? t("workbench-health-blocked")
-          : "—";
-    badge.classList.remove("workbench-tone-ok", "workbench-tone-warn", "workbench-tone-bad");
-    if (healthStatus === "ok") badge.classList.add("workbench-tone-ok");
-    else if (healthStatus === "degraded") badge.classList.add("workbench-tone-warn");
-    else if (healthStatus === "blocked") badge.classList.add("workbench-tone-bad");
-  }
-  $("workbench-panel-deliverables")?.classList.toggle("is-empty", total === 0);
   if ($("workbench-status")) {
-    const base = payload?.generatedAt
+    $("workbench-status").textContent = payload?.generatedAt
       ? t("workbench-status").replace("{time}", formatWorkbenchTime(payload.generatedAt))
       : t("workbench-loading");
-    const shown = Array.isArray(payload?.deliverables?.items) ? payload.deliverables.items.length : 0;
-    $("workbench-status").textContent = total > shown
-      ? `${base} · ${t("workbench-truncated").replace("{shown}", String(shown)).replace("{total}", String(total))}`
-      : base;
   }
-  if (state.workbenchSelectedId !== null && !workbenchDeliverables().some((item) => item.id === state.workbenchSelectedId)) {
-    state.workbenchSelectedId = null;
-    state.workbenchPreview = null;
-  }
-  renderWorkbenchDeliverables();
   renderWorkbenchStarters();
-  renderWorkbenchHealth();
   renderWelcomeStarters();
-  if (state.workbenchSelectedId !== null) void previewDeliverable(state.workbenchSelectedId);
 }
 
-function renderWorkbenchDeliverables() {
-  const host = $("workbench-deliverable-list");
+function renderWorkbenchStarters() {
+  const host = $("workbench-starter-grid");
   if (!host) return;
   if (state.workbenchError) {
     host.innerHTML = `<div class="workbench-empty"><b>${escape(t("workbench-error-title"))}</b><p>${escape(t("workbench-error-body"))}</p></div>`;
-    renderWorkbenchPreview();
     return;
   }
   if (state.workbenchLoading && state.workbench === null) {
     host.innerHTML = `<div class="workbench-empty"><b>${escape(t("workbench-loading"))}</b></div>`;
     return;
   }
-  const items = workbenchFilteredDeliverables();
-  if (items.length === 0) {
-    const filtered = state.workbenchQuery.trim().length > 0 || state.workbenchKind !== "all";
-    host.innerHTML = `<div class="workbench-empty"><b>${escape(filtered ? t("workbench-empty-search") : t("workbench-empty-title"))}</b>${filtered ? "" : `<p>${escape(t("workbench-empty-body"))}</p>`}</div>`;
-    renderWorkbenchPreview();
-    return;
-  }
-  host.innerHTML = items.map((item) => {
-    const kind = deliverableDisplayKind(item);
-    return `<button class="workbench-deliverable${item.id === state.workbenchSelectedId ? " is-selected" : ""}" type="button" data-deliverable-id="${escape(item.id)}"><span class="workbench-kind workbench-kind-${escape(kind)}">${escape(workbenchKindLabel(kind))}</span><span class="workbench-deliverable-copy"><b>${escape(item.title)}</b><small>${escape(item.path)}</small><span>${escape(item.summary || "")}</span></span><span class="workbench-deliverable-meta">${item.sizeBytes === null ? "" : escape(formatDeliverableBytes(item.sizeBytes))}<br>${escape(formatWorkbenchTime(item.createdAt))}</span></button>`;
-  }).join("");
-  renderWorkbenchPreview();
-}
-
-function renderWorkbenchPreview() {
-  const host = $("workbench-preview");
-  if (!host) return;
-  const item = workbenchDeliverables().find((candidate) => candidate.id === state.workbenchSelectedId);
-  if (item === undefined) {
-    host.hidden = true;
-    host.innerHTML = "";
-    return;
-  }
-  host.hidden = false;
-  const preview = state.workbenchPreview?.id === item.id ? state.workbenchPreview : null;
-  const kind = deliverableDisplayKind(item);
-  const kindLabel = workbenchKindLabel(kind);
-  const isVideo = kind === "video" || String(preview?.mimeType || "").startsWith("video/");
-  const isPage = kind === "page";
-  const focusedOutcome = state.workbenchOutcomeFocus === true;
-  const body = !item.exists
-    ? `<p class="workbench-preview-note">${escape(t("workbench-preview-missing"))}</p>`
-    : preview === null
-      ? `<p class="workbench-preview-note">${escape(t("workbench-loading"))}</p>`
-      : preview.error
-        ? `<p class="workbench-preview-note">${escape(preview.error)}</p>`
-      : preview.dataUrl
-        ? isVideo
-          ? `<video class="workbench-preview-video" controls playsinline preload="metadata" src="${escape(preview.dataUrl)}"></video>`
-          : `<img class="workbench-preview-image" src="${escape(preview.dataUrl)}" alt="${escape(item.title)}"/>`
-        : isPage && preview.text !== undefined
-          ? `<iframe class="workbench-preview-page" sandbox="allow-scripts" referrerpolicy="no-referrer" title="${escape(item.title)}" srcdoc="${escape(preview.text)}"></iframe>${preview.truncated ? `<p class="workbench-preview-note">${escape(t("workbench-preview-truncated"))}</p>` : ""}`
-        : preview.text !== undefined
-          ? `<pre class="workbench-preview-text">${escape(preview.text)}</pre>${preview.truncated ? `<p class="workbench-preview-note">${escape(t("workbench-preview-truncated"))}</p>` : ""}`
-          : `<p class="workbench-preview-note">${escape(t("workbench-preview-binary"))}</p>`;
-  host.innerHTML = `<header class="workbench-preview-header"><div><span class="workbench-preview-kicker">${escape(kindLabel)}</span><h3>${escape(item.title)}</h3>${focusedOutcome ? "" : `<code>${escape(item.path)}</code>`}</div><button class="workbench-preview-close" type="button" data-workbench-close-preview aria-label="${escape(t("close"))}">×</button></header><div class="workbench-preview-meta">${item.sizeBytes === null ? "" : `<span>${escape(formatDeliverableBytes(item.sizeBytes))}</span>`}<span>${escape(formatWorkbenchTime(item.createdAt))}</span>${item.producedBy ? `<span>${escape(t("workbench-produced-by").replace("{producer}", item.producedBy))}</span>` : ""}${item.count > 1 ? `<span>${escape(t("workbench-evidence-count").replace("{count}", String(item.count)))}</span>` : ""}</div><div class="workbench-preview-body">${body}</div><div class="workbench-preview-actions">${item.exists ? `<button class="secondary" type="button" data-workbench-action="reveal" data-deliverable-id="${escape(item.id)}">${escape(t("workbench-reveal"))}</button>${focusedOutcome ? "" : `<button class="secondary" type="button" data-workbench-action="copy" data-deliverable-id="${escape(item.id)}">${escape(t("workbench-copy-path"))}</button>`}` : ""}${item.conversationId || item.runId ? `<button class="secondary" type="button" data-workbench-action="open-task" data-deliverable-id="${escape(item.id)}">${escape(t("workbench-open-task"))}</button>` : ""}</div>`;
-}
-
-async function previewDeliverable(id) {
-  const item = workbenchDeliverables().find((candidate) => candidate.id === id);
-  if (item === undefined) return undefined;
-  state.workbenchSelectedId = id;
-  state.workbenchPreview = null;
-  renderWorkbenchDeliverables();
-  try {
-    const preview = await api(`/api/workbench/deliverables/${encodeURIComponent(id)}/preview`);
-    if (state.workbenchSelectedId !== id) return undefined;
-    state.workbenchPreview = preview;
-    renderWorkbenchPreview();
-    return preview;
-  } catch (error) {
-    if (state.workbenchSelectedId !== id) return undefined;
-    state.workbenchPreview = { id, error: error.message };
-    renderWorkbenchPreview();
-    return state.workbenchPreview;
-  }
-}
-
-function renderWorkbenchStarters() {
-  const host = $("workbench-starter-grid");
-  if (!host) return;
   const starters = Array.isArray(state.workbench?.starters) ? state.workbench.starters : [];
   if (starters.length === 0) {
     host.innerHTML = `<div class="workbench-empty"><b>${escape(t("workbench-starter-empty"))}</b></div>`;
@@ -1778,92 +1917,20 @@ function renderWelcomeStarters() {
   host.innerHTML = starters.map((starter, index) => `<button class="starter-card" type="button" data-starter-id="${escape(starter.id)}"><span class="starter-index">${String(index + 1).padStart(2, "0")} · ${escape(workbenchCategoryLabel(starter.category))}</span><b>${escape(starter.title)}</b><small>${escape(starter.description)}</small><span class="starter-arrow" aria-hidden="true">→</span></button>`).join("");
 }
 
-function renderWorkbenchHealth() {
-  const view = state.workbench?.health?.view;
-  if (!view) return;
-  const summary = $("workbench-health-summary");
-  if (summary) {
-    const tone = view.status === "ok" ? "ok" : view.status === "degraded" ? "warn" : view.status === "blocked" ? "bad" : "muted";
-    summary.innerHTML = `<div class="workbench-health-headline workbench-tone-${tone}"><b>${escape(view.headline)}</b><span>${escape(formatWorkbenchTime(view.generatedAt))}</span></div>`;
-  }
-  const grid = $("workbench-health-grid");
-  if (grid) {
-    const metricCopy = (metric) => {
-      const value = metric.id === "readiness" && metric.value === "READY"
-        ? t("workbench-health-ready")
-        : String(metric.value ?? "");
-      const detail = String(metric.detail ?? "");
-      const checked = detail.match(/^(检查于|Checked at)\s+(.+)$/);
-      const formatted = checked ? formatWorkbenchTime(checked[2].trim()) : "—";
-      return {
-        value,
-        detail: checked && formatted !== "—" ? `${checked[1]} ${formatted}` : detail,
-      };
-    };
-    grid.innerHTML = (view.metrics || []).map((metric) => {
-      const copy = metricCopy(metric);
-      return `<article class="workbench-metric workbench-tone-${escape(metric.tone)}"><span>${escape(metric.label)}</span><b>${escape(copy.value)}</b><small>${escape(copy.detail)}</small></article>`;
-    }).join("");
-  }
-  const checks = $("workbench-health-checks");
-  if (checks) {
-    checks.innerHTML = `<h3>${escape(t("workbench-health-checks"))}</h3>${(view.checks || []).map((check) => `<div class="workbench-check"><span class="workbench-check-dot workbench-tone-${escape(check.tone)}" aria-hidden="true"></span><b>${escape(check.label)}</b><span>${escape(workbenchToneLabel(check.tone))}</span><small>${escape(check.detail)}</small></div>`).join("")}`;
-  }
-  const attention = $("workbench-health-attention");
-  if (attention) {
-    const approvals = state.dashboard?.approvals?.length ?? 0;
-    const reviews = state.dashboard?.reviews?.length ?? 0;
-    const questions = state.dashboard?.questions?.length ?? 0;
-    const active = state.dashboard?.active?.length ?? 0;
-    const schedules = (state.schedules || []).filter((schedule) => schedule.enabled).length;
-    const rows = [
-      approvals > 0 ? { label: t("workbench-health-approvals"), value: String(approvals), action: "settings", section: "audit" } : undefined,
-      reviews > 0 ? { label: t("workbench-health-reviews"), value: String(reviews), action: "settings", section: "audit" } : undefined,
-      questions > 0 ? { label: t("workbench-health-questions"), value: String(questions), action: "main" } : undefined,
-      active > 0 ? { label: t("workbench-health-active"), value: String(active), action: "settings", section: "audit" } : undefined,
-      schedules > 0 ? { label: t("workbench-health-schedules"), value: String(schedules), action: "schedules" } : undefined,
-    ].filter(Boolean);
-    attention.innerHTML = `<h3>${escape(t("workbench-health-attention"))}</h3>${rows.length === 0 ? `<p class="workbench-health-none">${escape(t("workbench-health-none"))}</p>` : rows.map((row) => `<div class="workbench-attention-row"><b>${escape(row.label)}</b><span>${escape(row.value)}</span><button class="secondary" type="button" data-workbench-attention="${escape(row.action)}"${row.section ? ` data-workbench-section="${escape(row.section)}"` : ""}>${escape(t("workbench-health-open"))}</button></div>`).join("")}`;
-  }
-}
-
-function setWorkbenchTab(tab) {
-  state.workbenchTab = tab;
-  document.querySelectorAll("[data-workbench-tab]").forEach((button) => {
-    const selected = button.dataset.workbenchTab === tab;
-    button.setAttribute("aria-selected", String(selected));
-    button.tabIndex = selected ? 0 : -1;
-  });
-  document.querySelectorAll("[data-workbench-panel]").forEach((panel) => {
-    panel.hidden = panel.dataset.workbenchPanel !== tab;
-  });
-  if (tab === "deliverables") renderWorkbenchDeliverables();
-  else if (tab === "starters") renderWorkbenchStarters();
-  else renderWorkbenchHealth();
-}
-
-function syncWorkbenchOutcomeFocus() {
-  const split = document.querySelector(".workbench-split");
-  if (split instanceof HTMLElement) split.classList.toggle("is-outcome-focus", state.workbenchOutcomeFocus === true);
-}
-
-function openWorkbench(tab = "deliverables", { notify = true, outcomeFocus = false } = {}) {
+function openWorkbench(options = {}) {
+  const notify = typeof options === "object" && options !== null ? options.notify !== false : true;
   if ($("settings-modal")?.getAttribute("aria-hidden") === "false") closeSettings();
   if ($("schedule-modal")?.getAttribute("aria-hidden") === "false") closeSchedules();
   if (typeof voiceInput !== "undefined" && voiceInput.state !== "idle" && typeof cancelVoiceInput === "function") cancelVoiceInput({ restore: true });
   state.workbenchReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  state.workbenchOutcomeFocus = outcomeFocus === true;
   if (notify) notifyDesktopNavigation("workbench");
   $("workbench-modal").setAttribute("aria-hidden", "false");
   setModalInert(true);
-  setWorkbenchTab(tab);
-  if (typeof syncWorkbenchOutcomeFocus === "function") syncWorkbenchOutcomeFocus();
-  if (state.workbench === null) void loadWorkbench();
+  if (typeof refreshSidebarNav === "function") refreshSidebarNav();
+  void loadWorkbench();
   window.setTimeout(() => {
-    const search = tab === "deliverables" ? $("workbench-search") : null;
-    const focusableSearch = search instanceof HTMLElement && search.offsetParent !== null;
-    if (focusableSearch) search.focus();
-    else document.querySelector(`[data-workbench-tab="${tab}"]`)?.focus();
+    const target = document.querySelector("#workbench-starter-grid .workbench-starter .primary:not([disabled])") ?? $("workbench-close");
+    if (target instanceof HTMLElement) target.focus();
   }, 0);
 }
 
@@ -1871,8 +1938,6 @@ function closeWorkbench() {
   if ($("workbench-modal").getAttribute("aria-hidden") === "true") return;
   $("workbench-modal").setAttribute("aria-hidden", "true");
   setModalInert(false);
-  state.workbenchOutcomeFocus = false;
-  if (typeof syncWorkbenchOutcomeFocus === "function") syncWorkbenchOutcomeFocus();
   notifyDesktopNavigation("conversation");
   const returnFocus = state.workbenchReturnFocus;
   state.workbenchReturnFocus = null;
@@ -1883,20 +1948,28 @@ function closeWorkbench() {
 }
 
 async function loadWorkbench() {
-  if (state.workbenchLoading) return;
+  if (state.workbenchLoading) {
+    state.workbenchReloadPending = true;
+    return;
+  }
   state.workbenchLoading = true;
   state.workbenchError = null;
-  renderWorkbenchDeliverables();
+  renderWorkbenchStarters();
   try {
     renderWorkbench(await api("/api/workbench?limit=200"));
   } catch (error) {
     state.workbenchError = error.message;
     state.workbench = null;
     console.error("Workbench load failed", error);
+    if ($("workbench-status")) $("workbench-status").textContent = t("workbench-error-title");
     announce(t("workbench-error-body"), true);
   } finally {
     state.workbenchLoading = false;
-    renderWorkbenchDeliverables();
+    renderWorkbenchStarters();
+    if (state.workbenchReloadPending) {
+      state.workbenchReloadPending = false;
+      void loadWorkbench();
+    }
   }
 }
 
@@ -1925,10 +1998,31 @@ function useStarter(id) {
   $("query").focus();
 }
 
+function knownDeliverable(id) {
+  const sessionItems = Array.isArray(state.currentSession?.deliverables) ? state.currentSession.deliverables : [];
+  return sessionItems.find((candidate) => candidate.id === id)
+    ?? workbenchDeliverables().find((candidate) => candidate.id === id);
+}
+
+async function fetchDeliverablePreview(id) {
+  const cached = state.outcomePreviews && typeof state.outcomePreviews.get === "function"
+    ? state.outcomePreviews.get(id)
+    : undefined;
+  const item = knownDeliverable(id);
+  if (item !== undefined) {
+    const preview = await loadOutcomePreview(item);
+    if (preview !== undefined) return preview;
+  }
+  if (cached?.preview !== undefined) return cached.preview;
+  try {
+    return await api(`/api/workbench/deliverables/${encodeURIComponent(id)}/preview`);
+  } catch {
+    return undefined;
+  }
+}
+
 async function revealDeliverable(id) {
-  const item = workbenchDeliverables().find((candidate) => candidate.id === id);
-  if (item === undefined) return;
-  const preview = state.workbenchPreview?.id === id ? state.workbenchPreview : await previewDeliverable(id);
+  const preview = await fetchDeliverablePreview(id);
   const path = preview?.absolutePath;
   if (typeof path !== "string" || path.length === 0) return;
   if (typeof window.CloneNative?.revealInFinder === "function") {
@@ -1941,9 +2035,7 @@ async function revealDeliverable(id) {
 }
 
 async function copyDeliverablePath(id) {
-  const item = workbenchDeliverables().find((candidate) => candidate.id === id);
-  if (item === undefined) return;
-  const preview = state.workbenchPreview?.id === id ? state.workbenchPreview : await previewDeliverable(id);
+  const preview = await fetchDeliverablePreview(id);
   const path = preview?.absolutePath;
   if (typeof path !== "string" || path.length === 0) return;
   void navigator.clipboard.writeText(path)
@@ -1951,36 +2043,20 @@ async function copyDeliverablePath(id) {
     .catch(() => announce(t("local-request-failed"), true));
 }
 
-function openDeliverableTask(id) {
-  const item = workbenchDeliverables().find((candidate) => candidate.id === id);
-  const target = item?.conversationId || item?.runId;
-  if (target === undefined || target.length === 0) return;
-  closeWorkbench();
-  state.composingNew = false;
-  void selectSession(target);
-}
-
 async function openOutcome(id) {
-  const sessionItems = Array.isArray(state.currentSession?.deliverables) ? state.currentSession.deliverables : [];
-  const item = sessionItems.find((candidate) => candidate.id === id)
-    ?? workbenchDeliverables().find((candidate) => candidate.id === id);
-  if (item === undefined) return;
-  openWorkbench("deliverables", { outcomeFocus: true });
-  if (state.workbench === null) await loadWorkbench();
-  if (!workbenchDeliverables().some((candidate) => candidate.id === id)) {
-    if (state.workbench === null || typeof state.workbench !== "object" || state.workbench.deliverables === null || typeof state.workbench.deliverables !== "object") {
-      state.workbench = { ...(state.workbench || {}), deliverables: { items: [], total: 0, counts: {} } };
-    }
-    const bucket = state.workbench.deliverables;
-    if (!Array.isArray(bucket.items)) bucket.items = [];
-    bucket.items = [item, ...bucket.items.filter((candidate) => candidate.id !== item.id)];
-    bucket.total = Math.max(Number(bucket.total) || 0, bucket.items.length);
-  }
-  state.workbenchQuery = "";
-  state.workbenchKind = "all";
-  if ($("workbench-search") instanceof HTMLInputElement) $("workbench-search").value = "";
-  if ($("workbench-kind") instanceof HTMLSelectElement) $("workbench-kind").value = "all";
-  await previewDeliverable(id);
+  const item = knownDeliverable(id);
+  const target = item?.conversationId || item?.runId;
+  if (typeof target !== "string" || target.length === 0) return;
+  state.composingNew = false;
+  await selectSession(target);
+  window.setTimeout(() => {
+    const node = [...document.querySelectorAll("[data-outcome-id]")]
+      .find((candidate) => candidate?.dataset?.outcomeId === id);
+    if (!(node instanceof HTMLElement)) return;
+    node.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    node.classList.add("is-jump-target");
+    window.setTimeout(() => node.classList.remove("is-jump-target"), 1600);
+  }, 0);
 }
 
 function agentRoleLabel(role) { return ({ general: t("role-general"), direct: t("role-direct"), research: t("role-research"), draft: t("role-draft"), review: t("role-review"), external: t("role-external") }[role] || role); }
@@ -2290,6 +2366,176 @@ function serverRow(server) {
 /** Every skill is one jump row. 每个技能都是一行跳转。 */
 function skillRow(skill) {
   return `<button class="tool-list-row" type="button" data-skill-detail="${escape(skill.name)}"><span class="tool-list-main"><b>${escape(skill.name)}</b><small>${escape(skill.description)}</small></span><span class="tool-list-chevron" aria-hidden="true">›</span></button>`;
+}
+
+const EMAIL_PROVIDERS = [
+  {
+    id: "gmail",
+    name: "Gmail / Google",
+    host: "smtp.gmail.com",
+    port: 465,
+    secure: true,
+    startTls: false,
+    loginUrl: "https://accounts.google.com/",
+    helpUrl: "https://myaccount.google.com/apppasswords",
+    note: "Google 账号需要先开启两步验证，再生成应用专用密码；不要使用网页登录密码。",
+  },
+  {
+    id: "outlook",
+    name: "Outlook / Microsoft",
+    host: "smtp.office365.com",
+    port: 587,
+    secure: false,
+    startTls: true,
+    loginUrl: "https://outlook.live.com/mail/",
+    helpUrl: "https://account.microsoft.com/security",
+    note: "在 Microsoft 账户安全设置中启用 SMTP 认证或应用密码；部分账户需要管理员开启 SMTP AUTH。",
+  },
+  {
+    id: "qq",
+    name: "QQ 邮箱",
+    host: "smtp.qq.com",
+    port: 465,
+    secure: true,
+    startTls: false,
+    loginUrl: "https://mail.qq.com/",
+    helpUrl: "https://service.mail.qq.com/",
+    note: "QQ 邮箱 → 设置 → 账户 → POP3/IMAP/SMTP 服务，开启 SMTP 并生成授权码；密码处填授权码。",
+  },
+  {
+    id: "163",
+    name: "163 邮箱",
+    host: "smtp.163.com",
+    port: 465,
+    secure: true,
+    startTls: false,
+    loginUrl: "https://mail.163.com/",
+    helpUrl: "https://mail.163.com/",
+    note: "163 邮箱 → 设置 → POP3/SMTP/IMAP，开启 SMTP 并生成授权码；密码处填授权码。",
+  },
+  {
+    id: "icloud",
+    name: "iCloud 邮箱",
+    host: "smtp.mail.me.com",
+    port: 587,
+    secure: false,
+    startTls: true,
+    loginUrl: "https://www.icloud.com/mail/",
+    helpUrl: "https://appleid.apple.com/",
+    note: "Apple ID 需要开启双重认证，并在 Apple ID 安全设置中生成 App 专用密码。",
+  },
+  {
+    id: "custom",
+    name: "自定义 SMTP",
+    host: "",
+    port: 587,
+    secure: false,
+    startTls: true,
+    loginUrl: "",
+    helpUrl: "",
+    note: "填写邮箱服务商提供的 SMTP 主机、端口和授权码；非本机服务器必须使用 TLS。",
+  },
+];
+
+function emailProviderPreset(id) {
+  return EMAIL_PROVIDERS.find((provider) => provider.id === id) ?? EMAIL_PROVIDERS[0];
+}
+
+function renderEmailConnector() {
+  const host = $("email-connector-card");
+  if (!host) return;
+  const status = state.emailConnector;
+  const selectedId = state.emailConnectorProvider || status?.provider || "gmail";
+  const selected = emailProviderPreset(selectedId);
+  const statusText = status?.configured
+    ? `已连接 ${status.email || ""}`.trim()
+    : status?.hasPassword
+      ? "需要完成配置"
+      : "未连接";
+  const emailValue = status?.email || "";
+  const hostValue = status?.host || selected.host;
+  const portValue = status?.port ?? selected.port;
+  const secure = status?.secure ?? selected.secure;
+  const startTls = status?.startTls ?? selected.startTls;
+  const providerButtons = EMAIL_PROVIDERS.map((provider) => `<button type="button" class="email-provider${provider.id === selected.id ? " is-active" : ""}" data-email-provider="${escape(provider.id)}"><b>${escape(provider.name)}</b><small>${escape(provider.host || "自定义")}</small></button>`).join("");
+  const links = [
+    selected.loginUrl ? `<button type="button" class="link-button" data-email-open-url="${escape(selected.loginUrl)}">打开邮箱登录 ↗</button>` : "",
+    selected.helpUrl ? `<button type="button" class="link-button" data-email-open-url="${escape(selected.helpUrl)}">获取授权码 ↗</button>` : "",
+  ].filter(Boolean).join("");
+  host.innerHTML = `<div class="settings-card email-connector-card">
+      <div class="email-connector-head">
+        <div><h4>连接邮箱</h4><p>连接 Gmail、Outlook、QQ 邮箱、163、iCloud 或自定义 SMTP。发送邮件仍需你在审批卡中确认。</p></div>
+        <span class="settings-value" id="email-connector-status">${escape(statusText)}</span>
+      </div>
+      <div class="email-provider-grid" role="group" aria-label="邮箱服务商">${providerButtons}</div>
+      <form id="email-connector-form" class="mobile-binding-form email-connector-form">
+        <label>邮箱地址<input id="email-connector-email" type="email" autocomplete="email" placeholder="you@example.com" value="${escape(emailValue)}" /></label>
+        <label>授权码 / 应用专用密码<input id="email-connector-password" type="password" autocomplete="new-password" placeholder="${status?.hasPassword ? "已保存，留空则保留" : "从邮箱设置获取授权码"}" /></label>
+        <label>SMTP 服务器<input id="email-connector-host" type="text" autocomplete="off" placeholder="smtp.example.com" value="${escape(hostValue)}" /></label>
+        <label>端口<input id="email-connector-port" type="number" min="1" max="65535" value="${escape(String(portValue))}" /></label>
+        <div class="email-connector-tls">
+          <label class="email-connector-check"><input id="email-connector-secure" type="checkbox"${secure ? " checked" : ""} /> SSL/TLS</label>
+          <label class="email-connector-check"><input id="email-connector-starttls" type="checkbox"${startTls ? " checked" : ""} /> STARTTLS</label>
+        </div>
+        <div class="email-connector-help"><p>${escape(selected.note)}</p><div>${links}</div></div>
+        <div class="mobile-binding-actions email-connector-actions">
+          <button class="primary" type="submit">保存并连接</button>
+          <span class="mobile-binding-hint" id="email-connector-hint"></span>
+        </div>
+      </form>
+    </div>`;
+}
+
+async function loadEmailConnector({ force = false } = {}) {
+  if (state.emailConnectorLoading && !force) return;
+  state.emailConnectorLoading = true;
+  try {
+    const status = await api("/api/connectors/email");
+    state.emailConnector = status;
+    if (typeof status?.provider === "string" && status.provider.length > 0) {
+      state.emailConnectorProvider = status.provider;
+    }
+    renderEmailConnector();
+  } catch (error) {
+    const host = $("email-connector-card");
+    if (host) host.innerHTML = `<div class="settings-card email-connector-card"><p class="memory-empty">${escape(error instanceof Error ? error.message : String(error))}</p></div>`;
+  } finally {
+    state.emailConnectorLoading = false;
+  }
+}
+
+async function saveEmailConnector() {
+  const email = $("email-connector-email")?.value.trim() ?? "";
+  const password = $("email-connector-password")?.value ?? "";
+  const host = $("email-connector-host")?.value.trim() ?? "";
+  const port = Number($("email-connector-port")?.value ?? "");
+  const secure = $("email-connector-secure")?.checked === true;
+  const startTls = $("email-connector-starttls")?.checked === true;
+  const hint = $("email-connector-hint");
+  if (hint) hint.textContent = "正在连接…";
+  try {
+    const status = await api("/api/connectors/email", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        provider: state.emailConnectorProvider || "gmail",
+        email,
+        password,
+        host,
+        port,
+        secure,
+        startTls,
+      }),
+    });
+    state.emailConnector = status;
+    state.emailConnectorProvider = status?.provider || state.emailConnectorProvider;
+    renderEmailConnector();
+    announce("邮箱已连接。");
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (hint) hint.textContent = message;
+    announce(message, true);
+  }
 }
 
 function renderToolsCatalog(catalog) {
@@ -2752,7 +2998,8 @@ async function refreshToolsCatalog() {
   try {
     renderToolsCatalog(await api("/api/tools"));
   } catch (error) {
-    if (host) host.innerHTML = `<p class="memory-empty">${escape(error.message)}</p>`;
+    const message = error instanceof Error ? error.message : String(error);
+    if (host) host.innerHTML = `<p class="memory-empty">${escape(message)}</p>`;
   } finally {
     state.toolsLoading = false;
   }
@@ -3168,6 +3415,20 @@ function modelsMagpieDetailMarkup(gateway) {
   </div>`;
 }
 
+/** Short owner-facing model name: gateway display name, else the last id segment. 面向所有者的短模型名：网关显示名，否则取模型 ID 最后一段。 */
+function shortModelName(model, gatewayModels = []) {
+  const raw = String(model || "").trim();
+  if (!raw) return "";
+  const match = (gatewayModels || []).find((entry) => entry && entry.id === raw);
+  const display = typeof match?.name === "string" ? match.name.trim() : "";
+  if (display && display !== raw) return display;
+  const option = (state.modelOptions || []).find((entry) => entry && (entry.id === raw || entry.reference === raw));
+  const label = typeof option?.label === "string" ? option.label.trim() : "";
+  if (label && label !== raw) return label;
+  const segments = raw.split("/").filter(Boolean);
+  return segments.length > 0 ? segments[segments.length - 1] : raw;
+}
+
 function renderModelsPage() {
   const host = $("models-page");
   if (!host) return;
@@ -3183,6 +3444,7 @@ function renderModelsPage() {
     state.modelOptions,
     state.providerForm,
     state.modelMagpieOpen,
+    state.modelMagpiePick,
     state.modelAccountsLoaded,
     state.modelAccountsLoading,
     state.modelAccountBusy,
@@ -3200,15 +3462,17 @@ function renderModelsPage() {
   const previousFocusValue = previousFocusAttr === undefined ? "" : previousFocus?.getAttribute(previousFocusAttr) ?? "";
   const loading = !state.modelAccountsLoaded && state.modelAccountsLoading;
   const busy = state.modelAccountBusy || "";
-  const currentProfile = profiles.find((profile) => profile.model === mainAgentModel);
-  const currentSource = currentProfile ? (currentProfile.label || currentProfile.id) : (gateway?.running && mainAgentModel ? "Magpie" : "");
+  const mainProfiles = profiles.filter((profile) => profile.enabled !== false && (profile.uses === undefined || profile.uses.length === 0 || profile.uses.includes("main")));
+  const activeProfile = mainProfiles[0];
+  const activeProfileId = activeProfile?.id || "";
+  const currentModelName = shortModelName(mainAgentModel, gateway?.models || []);
   const rows = [];
   for (const platform of platforms) {
     const detection = platform.detection || {};
     const subscription = detection.subscription || {};
     const profile = profiles.find((entry) => entry.id === platform.id);
     const connected = profile !== undefined;
-    const isCurrent = Boolean(profile && mainAgentModel === profile.model);
+    const isCurrent = Boolean(profile && activeProfileId === profile.id);
     const apiOpen = state.providerForm.platform === platform.id;
     const statusTone = isCurrent ? "is-current" : connected ? "is-connected" : subscription.detected ? "is-detected" : "is-idle";
     const statusLabel = isCurrent ? "当前使用" : connected ? "已连接" : "未连接";
@@ -3251,7 +3515,7 @@ function renderModelsPage() {
   }
   const magpieProfile = profiles.find((entry) => entry.id === "magpie");
   const magpieConnected = magpieProfile !== undefined;
-  const magpieCurrent = Boolean(magpieProfile && mainAgentModel === magpieProfile.model);
+  const magpieCurrent = Boolean(magpieProfile && activeProfileId === "magpie");
   const magpieTone = magpieCurrent ? "is-current" : magpieConnected ? "is-connected" : gateway?.running ? "is-detected" : "is-idle";
   const magpieLabel = magpieCurrent ? "当前使用" : magpieConnected ? "已连接" : gateway?.running ? "网关在线" : gateway?.installed ? "已安装" : "未检测到";
   const magpieStatusText = gateway?.running ? `运行中 · ${exposedModels.length || gateway.modelCount || 0} 个模型` : gateway?.installed ? "已安装，等待启动" : "未检测到本机 Magpie";
@@ -3273,8 +3537,19 @@ function renderModelsPage() {
       <div class="models-endpoint"><span>接口地址</span><code class="models-code">${escape(api.baseUrl || "")}</code><button class="models-link" type="button" data-copy-text="${escape(api.baseUrl || "")}">复制</button></div>
     </article>`;
   }).join("");
-  const sourceRows = profiles.map((profile) => {
-    const isCurrent = mainAgentModel === profile.model;
+  const gatewayPickerVisible = Boolean(gateway?.running && exposedModels.length);
+  const gatewayEndpoint = (gateway?.endpoint || "").replace(/\/+$/, "");
+  const legacyGatewayCurrent = mainProfiles.length === 0
+    && mainAgentModel.length > 0
+    && exposedModels.some((model) => model.id === mainAgentModel)
+    && (state.config?.config?.mainAgentBaseUrl || "").replace(/\/+$/, "") === gatewayEndpoint;
+  const gatewayCurrent = gatewayPickerVisible && (mainProfiles.length === 0 ? legacyGatewayCurrent : activeProfileId === "magpie");
+  const gatewayCurrentModel = activeProfileId === "magpie" ? (activeProfile?.model || "") : (legacyGatewayCurrent ? mainAgentModel : "");
+  const pickedGatewayModel = exposedModels.some((model) => model.id === state.modelMagpiePick) ? state.modelMagpiePick : "";
+  const gatewaySelection = pickedGatewayModel || (exposedModels.some((model) => model.id === mainAgentModel) ? mainAgentModel : exposedModels[0]?.id || "");
+  const gatewayNeedsApply = !gatewayCurrent || (gatewaySelection.length > 0 && gatewaySelection !== gatewayCurrentModel);
+  const sourceRows = profiles.filter((profile) => !(gatewayPickerVisible && profile.id === "magpie")).map((profile) => {
+    const isCurrent = activeProfileId === profile.id;
     const modelCount = Array.isArray(profile.models) ? profile.models.length : 1;
     return `<button class="models-source${isCurrent ? " is-current" : ""}" type="button" data-switch-model="profile::${escape(profile.id)}::${escape(profile.model || "")}" aria-current="${isCurrent}">
       <span class="models-monogram models-monogram--sm">${escape(modelPlatformMonogram(profile.id))}</span>
@@ -3282,8 +3557,8 @@ function renderModelsPage() {
       <span class="models-source__state">${isCurrent ? "当前" : "切换"}</span>
     </button>`;
   }).join("");
-  const magpieSource = gateway?.running && exposedModels.length
-    ? `<div class="models-source models-source--magpie"><span class="models-monogram models-monogram--sm">M</span><span class="models-source__copy"><strong>Magpie 网关</strong><small>${exposedModels.length} 个模型</small></span><div class="models-source__actions"><select id="models-magpie-select" aria-label="选择 Magpie 模型">${exposedModels.map((model) => `<option value="${escape(model.id)}" ${model.id === mainAgentModel ? "selected" : ""}>${escape(model.name || model.id)}</option>`).join("")}</select><button class="models-btn models-btn--secondary" type="button" data-magpie-select-apply>设为当前</button></div></div>`
+  const magpieSource = gatewayPickerVisible
+    ? `<div class="models-source models-source--magpie${gatewayCurrent ? " is-current" : ""}" aria-current="${gatewayCurrent}"><span class="models-monogram models-monogram--sm">M</span><span class="models-source__copy"><strong>Magpie 网关</strong><small>${exposedModels.length} 个模型</small></span><div class="models-source__actions"><select id="models-magpie-select" aria-label="选择 Magpie 模型">${exposedModels.map((model) => `<option value="${escape(model.id)}" ${model.id === gatewaySelection ? "selected" : ""}>${escape(model.name || model.id)}</option>`).join("")}</select>${gatewayNeedsApply ? `<button class="models-btn models-btn--secondary" type="button" data-magpie-select-apply>设为当前</button>` : `<span class="models-source__state">当前</span>`}</div></div>`
     : "";
   const loadingRows = loading && platforms.length === 0
     ? `<tr class="models-row models-row--skeleton"><td colspan="4"><span class="models-skeleton"></span></td></tr>`.repeat(3)
@@ -3291,18 +3566,17 @@ function renderModelsPage() {
   host.innerHTML = `<section class="models-page" aria-labelledby="models-title">
     <header class="models-header">
       <div class="models-header__copy">
-        <h2 id="models-title">模型与账号</h2>
-        <p class="models-lead">订阅登录打开各平台官方登录页，用官方订阅账号登录；API Key 或本机 API 配置在右侧导入，也可以直接接入本机 Magpie。改动只影响之后的对话。</p>
+        <span class="c-eyebrow">订阅 · API · 本机</span>
+        <h2 id="models-title">模型接入</h2>
       </div>
       <div class="models-current" aria-live="polite">
         <span class="models-current__label">当前模型</span>
-        <strong class="models-current__name" title="${escape(mainAgentModel)}">${escape(mainAgentModel || "未设置模型")}</strong>
-        <span class="models-current__meta">${escape(currentSource || "尚未选择来源")}</span>
+        <strong class="models-current__name" title="${escape(mainAgentModel)}">${escape(currentModelName || "未设置模型")}</strong>
       </div>
     </header>
     ${state.modelAccountNotice ? `<div class="models-alert" role="status">${escape(state.modelAccountNotice)}</div>` : ""}
     <section class="models-section" aria-labelledby="models-platforms-title">
-      <div class="models-section__head"><h3 id="models-platforms-title">平台</h3><p>「打开官方登录」跳转各平台官方登录页；本机 API 配置与 API Key 在右侧导入。</p></div>
+      <div class="models-section__head"><h3 id="models-platforms-title">平台</h3></div>
       <div class="models-table-wrap">
         <table class="models-table">
           <colgroup><col class="models-col--platform"><col class="models-col--account"><col class="models-col--api"><col class="models-col--status"></colgroup>
@@ -3529,6 +3803,7 @@ async function switchToModel(reference) {
         body: JSON.stringify({ model: reference }),
       });
     }
+    state.modelMagpiePick = "";
     const conversationId = activeConversationId();
     if (conversationId) {
       const choice = readTurnChoice(conversationId);
@@ -3547,7 +3822,7 @@ let agentPageFocusSelector = "";
 function agentFocusSelectorOf(element) {
   if (!(element instanceof HTMLElement)) return "";
   if (element.id.length > 0) return `#${CSS.escape(element.id)}`;
-  const attribute = ["data-open-models-settings", "data-gateway-apply", "data-gateway-refresh", "data-gateway-clear", "data-settings-refresh"]
+  const attribute = ["data-gateway-apply", "data-gateway-refresh", "data-gateway-clear", "data-settings-refresh"]
     .find((name) => element.hasAttribute(name));
   if (attribute === undefined) return "";
   const value = element.getAttribute(attribute) || "";
@@ -3633,11 +3908,10 @@ function renderAgentPage() {
   const allEnabled = settings.agents.length > 0 && settings.agents.every((agent) => agent.enabled);
   host.innerHTML = `<div class="agent-page">
     ${ui.sectionHeader({
-      eyebrow: "Agent",
+      eyebrow: "运行时",
       title: "Agent 与网关",
-      description: "云舟执行角色、Magpie 网关与 Worker 绑定；模型与账号在单独的页面管理。",
+      description: "云舟、Magpie 与 Worker 的连接。",
     })}
-    <div class="agent-models-link"><div><b>模型与账号</b><span>导入 Codex、Claude、Gemini、Kimi、GLM 的账号或 API Key，或直接接入 Magpie。</span></div><button class="secondary" type="button" data-open-models-settings>打开模型与账号</button></div>
     <div class="c-stat-grid agent-overview">${ui.stat({ label: "云舟", value: "内置", detail: "Clone AI 原生工具循环", tone: "success" })}${ui.stat({ label: t("stat-gateway"), value: gateway?.running ? t("online") : t("offline"), detail: gateway?.modelCount ? `${exposedModels.length} ${t("gateway-models-usable")}` : "等待模型端点", tone: gateway?.running && exposedModels.length ? "success" : "warning" })}</div>
     ${gatewayCard}
     <div class="agent-section-head"><div><h3>${t("roles-bindings")}</h3><p>${t("roles-section-lead")}</p></div><div class="agent-section-status">${ui.badge(t(allEnabled ? "workers-enabled" : "workers-some-disabled"), allEnabled ? "success" : "neutral", { dot: true })}</div></div>
@@ -3743,13 +4017,13 @@ function renderSituation(situation, config) {
       const date = new Date(value);
       return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString("zh-CN", { hour12: false, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
     };
-    rows.push(`<div class="settings-card"><h4>分身记住的文件夹 (${folders.length})</h4>${folders.map((folder) => `<p><code>${escape(folder.path)}</code> · ${Number(folder.uses) || 0} 次请求 · 最近 ${escape(stamp(folder.lastUsedAt))}</p>`).join("")}<p class="agent-runtime-note">从你过去的请求中学到的长期记忆，不是设置；云舟在你需要时会主动读取，不随每回合注入。</p></div>`);
+    rows.push(`<div class="settings-card"><h4>分身记住的文件夹 (${folders.length})</h4><ul class="settings-data-list">${folders.map((folder) => `<li><code>${escape(folder.path)}</code><span class="settings-data-meta">${Number(folder.uses) || 0} 次请求 · 最近 ${escape(stamp(folder.lastUsedAt))}</span></li>`).join("")}</ul><p class="agent-runtime-note">从你过去的请求中学到的长期记忆，不是设置；云舟在你需要时会主动读取，不随每回合注入。</p></div>`);
   }
   $("situation-overview").innerHTML = rows.length
     ? rows.join("")
     : `<div class="memory-empty">还没有记录任何目标、承诺或观察。分身只会依据你确认过的内容行动。</div>`;
   const paths = config.paths || {};
-  $("config-paths").innerHTML = `<h4>本地数据</h4><p>数据目录：${escape(paths.dataDirectory || "-")}</p><p>Provider 配置：${escape(paths.providersFile || "-")}</p><p>记忆：${escape(paths.memoryDirectory || "-")}</p><span class="settings-value">仅本机</span>`;
+  $("config-paths").innerHTML = `<h4>本地数据</h4><dl class="settings-data-pairs"><div><dt>数据目录</dt><dd><code>${escape(paths.dataDirectory || "-")}</code></dd></div><div><dt>Provider 配置</dt><dd><code>${escape(paths.providersFile || "-")}</code></dd></div><div><dt>记忆</dt><dd><code>${escape(paths.memoryDirectory || "-")}</code></dd></div></dl><span class="settings-value">仅本机</span>`;
   renderComposerChoice();
   renderAgentPage();
   renderContextWindowSettings();
@@ -3984,7 +4258,31 @@ async function copyText(value, successMessage) {
     await navigator.clipboard.writeText(value);
     announce(successMessage);
   } catch {
-    announce("复制失败，请手动选中文本复制。", true);
+    announce("复制失败，请重试。", true);
+  }
+}
+
+async function copyMessageText(value, button) {
+  const text = String(value ?? "");
+  if (!text.trim()) {
+    announce("还没有可复制的内容。", true);
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    if (button instanceof HTMLElement) {
+      const original = button.textContent;
+      button.dataset.copying = "true";
+      button.textContent = "已复制";
+      window.setTimeout(() => {
+        if (!button.isConnected) return;
+        delete button.dataset.copying;
+        button.textContent = original;
+      }, 1200);
+    }
+    announce("已复制。");
+  } catch {
+    announce("复制失败，请重试。", true);
   }
 }
 
@@ -4069,13 +4367,6 @@ const AUTHORITY_LEGACY_LEVELS = [
   ["prepare", "旧配置：可准备"],
   ["act_with_approval", "旧配置：逐次批准"],
 ];
-const AUTHORITY_LEVEL_HINTS = {
-  observe: "旧配置：写入与执行被拒绝；读取不受限。",
-  prepare: "旧配置：写入与执行需要你确认。",
-  act_with_approval: "旧配置：带 Scope 的写入与执行需要你确认；读取不受限。",
-  act_auto: "除高危（外部/不可逆）外自动执行；高危会先请求确认，你确认后继续；受保护位置始终拒绝。",
-  allow_all: "不再要求 Scope，外部/不可逆也不再确认；受保护位置仍拒绝。",
-};
 const AUTHORITY_ACCESS = [["read", "读取"], ["write", "写入"], ["exec", "执行"]];
 
 function authorityLevelLabel(level) {
@@ -4096,19 +4387,18 @@ function renderAuthority() {
   const domainLevels = AUTHORITY_DOMAINS.map(([domain]) => domains[domain] || AUTHORITY_DEFAULT_LEVEL);
   const allowAllCount = domainLevels.filter((level) => level === "allow_all").length;
   const summaryTitle = allowAllCount === 0
-    ? "所有域均为 Auto：除高危外自动执行"
+    ? "所有域均为 Auto"
     : allowAllCount === domainLevels.length
       ? `${allowAllCount} 个域均为完全允许`
       : `${allowAllCount} 个域为完全允许`;
   const summaryDetail = allowAllCount === 0
-    ? "高危操作会先停下请求确认，确认后继续；受保护位置始终拒绝。"
+    ? "高危先确认 · 受保护位置拒绝"
     : allowAllCount === domainLevels.length
-      ? "受保护位置仍拒绝，但外部与不可逆动作不再确认。"
-      : "部分域不再要求 Scope 或确认。";
+      ? "外部与不可逆动作不再确认 · 受保护位置仍拒绝"
+      : "其余域仍按各自档位执行";
   const domainRows = AUTHORITY_DOMAINS.map(([domain, title, detail]) => {
     const level = domains[domain] || AUTHORITY_DEFAULT_LEVEL;
-    const label = authorityLevelLabel(level);
-    return `<article class="agent-setting"><div><h3>${title}</h3><p>${detail}</p><small>当前：${escape(label)} · ${escape(AUTHORITY_LEVEL_HINTS[level] || "")}</small></div><select${level === "allow_all" ? ' class="is-allow-all"' : ""} data-authority-domain="${domain}" aria-label="${title}的自主档位">${authorityLevelOptions(level)}</select></article>`;
+    return `<article class="agent-setting"><div><h3>${title}</h3><p>${detail}</p></div><select${level === "allow_all" ? ' class="is-allow-all"' : ""} data-authority-domain="${domain}" aria-label="${title}的自主档位">${authorityLevelOptions(level)}</select></article>`;
   }).join("");
   const policyRows = policies.length
     ? policies.map((policy) => `<article class="memory-card"><div class="memory-meta"><span>${escape(policy.label)}</span><span>最高 ${escape(authorityLevelLabel(policy.maxAutonomy))}</span></div><p class="context-summary">${policy.scopes.map((scope) => `${escape(scope.domain)}:${escape(scope.access)}:${escape(scope.resource)}`).join(" · ")}</p><small>${policy.validUntil ? `有效至 ${escape(policy.validUntil)}` : "长期有效"} · ${escape(policy.id)}</small><div class="memory-tool-row"><button class="secondary" type="button" data-authority-revoke="${escape(policy.id)}">撤销</button></div></article>`).join("")
@@ -4254,39 +4544,28 @@ function exportMarkdownTable(csv) {
   });
 }
 
-/** Selectable Main Agent models, deduplicated and labeled like the Settings picker. 可选的 Main Agent 模型，去重并按设置页的方式标注。 */
+/** Selectable Main Agent models, deduplicated and labeled by model id only. 可选的 Main Agent 模型，去重且只以模型 ID 标注。 */
 function selectableModels() {
   const models = [];
   const seen = new Set();
   for (const model of state.modelOptions || []) {
-    if (!model?.reference || seen.has(model.reference)) continue;
-    seen.add(model.reference);
-    const label = String(model.label || model.id || model.reference);
-    const provider = String(model.provider || "");
-    models.push({
-      value: model.reference,
-      label: `${label}${provider && provider !== "magpie" && !label.includes(provider) ? ` · ${provider}` : ""}`,
-    });
+    const label = String(model?.id || model?.label || model?.reference || "").trim();
+    if (!label || seen.has(label)) continue;
+    const value = String(model?.reference || model?.id || label).trim();
+    if (!value) continue;
+    seen.add(label);
+    models.push({ value, label });
   }
   return models;
 }
 
 /**
- * Known reasoning-effort names, in the provider's spelling.
- *
- * The gateway declares levels per model, but it also accepts names it does not
- * list: a direct probe against the local gateway with `deepseek-v4.1-flash`
- * returned HTTP 200 for `medium`, `minimal`, `xhigh`, `ultra`, `none` and
- * `off`. The picker therefore offers the model's declared levels first and the
- * rest of this vocabulary under a marked group, instead of hiding levels the
- * provider accepts.
- * 已知推理强度名称，采用 Provider 的写法。
- *
- * 网关逐模型声明档位，但也接受未列出的名称：用 `deepseek-v4.1-flash` 直接探测本地网关，
- * `medium`、`minimal`、`xhigh`、`ultra`、`none`、`off` 都返回 HTTP 200。因此选择器先列
- * 模型声明的档位，再把其余词汇放在带标记的分组里，而不是藏起 Provider 接受的档位。
+ * Gateway-declared reasoning levels are the only effort choices. The gateway
+ * owns the per-model vocabulary, including feature-like values such as
+ * `ultra` and `persistent`; the UI never guesses or maps extra levels.
+ * 只展示网关逐模型声明的推理强度。档位词汇由网关决定（包括 `ultra`、`persistent`
+ * 这种功能型取值）；界面不猜测、不映射额外档位。
  */
-const EFFORT_LEVELS = ["none", "off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
 const EFFORT_LEVEL_KEYS = {
   none: "effort-level-none",
   off: "effort-level-off",
@@ -4297,6 +4576,7 @@ const EFFORT_LEVEL_KEYS = {
   xhigh: "effort-level-xhigh",
   max: "effort-level-max",
   ultra: "effort-level-ultra",
+  persistent: "effort-level-persistent",
 };
 
 /** A level as the owner reads it, with the exact name sent to the provider. 所有者读到的档位，附带真正发送给 Provider 的名称。 */
@@ -4306,30 +4586,22 @@ function effortLevelLabel(level) {
   return label && label !== key ? `${label} · ${level}` : level;
 }
 
+/** The model id part of a saved choice, stripping any profile:: prefix. 已保存选择中的模型 ID 部分，去掉 profile:: 前缀。 */
+function modelChoiceId(value) {
+  const raw = String(value ?? "").trim();
+  const match = /^profile::[^:]+::(.+)$/.exec(raw);
+  return match ? match[1] : raw;
+}
+
 /** The levels the gateway actually declares for this model; empty when it declares none. 网关为该模型实际声明的档位；未声明时为空。 */
 function declaredReasoningLevelsFor(model) {
   const raw = String(model || state.config?.config?.mainAgentModel || "");
-  const id = raw.startsWith("profile::") ? raw.split("::").slice(2).join("::") : raw;
+  const id = modelChoiceId(raw);
   const gateway = state.gateways.find((candidate) => candidate.id === "magpie");
   const declared = (gateway?.models || []).find((entry) => entry.id === id)?.reasoningLevels;
-  return Array.isArray(declared) && declared.length > 0 ? declared : [];
-}
-
-/**
- * The effort picker's groups: what the model declares, then every other known
- * level. A gateway that declares nothing gets one honest "known levels" group
- * rather than a fake declaration.
- * 强度选择器的分组：模型声明的档位，然后是其余已知档位。网关什么都没声明时，只给一个
- * 诚实的"已知档位"组，而不是伪造一份声明。
- */
-function effortLevelGroupsFor(model) {
-  const declared = declaredReasoningLevelsFor(model);
-  if (declared.length === 0) return [{ label: t("effort-group-known"), levels: EFFORT_LEVELS }];
-  const others = EFFORT_LEVELS.filter((level) => !declared.includes(level));
-  return [
-    { label: t("effort-group-declared"), levels: declared },
-    ...(others.length === 0 ? [] : [{ label: t("effort-group-other"), levels: others }]),
-  ];
+  return Array.isArray(declared)
+    ? declared.filter((level) => typeof level === "string" && level.trim().length > 0).map((level) => level.trim())
+    : [];
 }
 
 /* ---------- Composer model and effort, saved with the conversation ---------- */
@@ -4437,54 +4709,41 @@ function effectiveComposerChoice(choice) {
   if (!model) model = String(models[0]?.value || "").trim();
   let effort = String(saved.effort || "").trim();
   if (!effort) effort = defaults.effort;
-  if (!effort && model) {
-    const levels = effortLevelGroupsFor(model)
-      .flatMap((group) => group.levels)
-      .map((level) => String(level || "").trim())
-      .filter(Boolean);
-    effort = levels[0] || "";
-  }
+  const levels = model ? declaredReasoningLevelsFor(model) : [];
+  if (levels.length === 0) effort = "";
+  else if (!levels.includes(effort)) effort = levels[0];
   return { model, effort };
 }
 
 /** The model section of the combined column. 合并列中的模型部分。 */
 function composerChoiceModelMarkup(choice) {
   const effective = effectiveComposerChoice(choice);
+  const currentId = modelChoiceId(effective.model);
   const models = selectableModels().filter((model) => String(model?.value || "").trim());
   const rows = [];
-  if (effective.model && !models.some((model) => model.value === effective.model)) {
-    rows.push(composerChoiceItemMarkup("model", effective.model, `${effective.model} · ${t("composer-choice-current")}`, true));
+  if (currentId && !models.some((model) => model.value === effective.model || model.label === currentId)) {
+    rows.push(composerChoiceItemMarkup("model", effective.model, currentId, true));
   }
-  for (const model of models) rows.push(composerChoiceItemMarkup("model", model.value, model.label, effective.model === model.value));
+  for (const model of models) {
+    rows.push(composerChoiceItemMarkup("model", model.value, model.label, effective.model === model.value || currentId === model.label));
+  }
   return rows.join("");
 }
 
-/** The effort section of the combined column; saved mapped levels stay visible. 合并列中的强度部分；已保存的映射档位仍可见。 */
+/** The effort section of the combined column: gateway-declared levels only. 合并列中的强度部分：只列网关声明的档位。 */
 function composerChoiceEffortMarkup(choice) {
   const effective = effectiveComposerChoice(choice);
-  const groups = effortLevelGroupsFor(effective.model);
-  const offered = groups.flatMap((group) => group.levels).filter((level) => String(level || "").trim());
-  const rows = [];
-  if (effective.effort && !offered.includes(effective.effort)) {
-    rows.push(composerChoiceItemMarkup("effort", effective.effort, `${effective.effort} · ${t("composer-choice-current")}`, true));
-  }
-  for (const group of groups) {
-    const levels = (group.levels || []).filter((level) => String(level || "").trim());
-    if (levels.length === 0) continue;
-    rows.push(`<div class="composer-choice-group-label">${escape(group.label)}</div>`);
-    for (const level of levels) {
-      rows.push(composerChoiceItemMarkup("effort", level, effortLevelLabel(level), effective.effort === level));
-    }
-  }
-  return rows.join("");
+  return declaredReasoningLevelsFor(effective.model)
+    .map((level) => composerChoiceItemMarkup("effort", level, effortLevelLabel(level), effective.effort === level))
+    .join("");
 }
 
 function composerChoiceLabels(choice) {
   const effective = effectiveComposerChoice(choice);
   const models = selectableModels();
-  const model = effective.model
-    ? (models.find((item) => item.value === effective.model)?.label || effective.model)
-    : t("composer-select-model");
+  const currentId = modelChoiceId(effective.model);
+  const matched = models.find((item) => item.value === effective.model) ?? models.find((item) => item.label === currentId);
+  const model = effective.model ? (matched?.label || currentId) : t("composer-select-model");
   const effort = effective.effort ? effortShortLabel(effective.effort) : t("composer-select-effort");
   return {
     model,
@@ -4522,19 +4781,11 @@ function renderComposerChoice() {
     modelList.dataset.signature = modelSignature;
     modelList.innerHTML = composerChoiceModelMarkup(choice);
   }
-  const effortGroups = effortLevelGroupsFor(choice.model);
-  const effortSignature = JSON.stringify([effortGroups, choice.model, choice.effort, defaults.effort, state.locale]);
+  const effortLevels = declaredReasoningLevelsFor(choice.model);
+  const effortSignature = JSON.stringify([effortLevels, choice.model, choice.effort, defaults.effort, state.locale]);
   if (effortList.dataset.signature !== effortSignature) {
     effortList.dataset.signature = effortSignature;
     effortList.innerHTML = composerChoiceEffortMarkup(choice);
-  }
-  // An undeclared level is a request, not a guarantee: keep the note visible
-  // inside the effort section, where the group label explains why.
-  // 未声明的档位是请求，不是保证：在强度分区保留提示，由分组标签解释原因。
-  const caveat = $("composer-effort-caveat");
-  if (caveat) {
-    const declared = declaredReasoningLevelsFor(choice.model);
-    caveat.hidden = !choice.effort || declared.includes(choice.effort);
   }
 }
 
@@ -5319,6 +5570,51 @@ function mdBlockKind(line) {
   if (mdListMarker(text)) return "list";
   return "";
 }
+const mdCodeCopyTimers = new WeakMap();
+function markdownCodeCopyIcon(copied) {
+  const paths = copied
+    ? '<path d="M20 6 9 17l-5-5"/>'
+    : '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>';
+  return `<svg class="md-copy-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+}
+function markdownCodeCopyButtonMarkup() {
+  return `<button class="md-copy" type="button" data-copy-code aria-label="复制代码" title="复制代码">${markdownCodeCopyIcon(false)}</button><span class="md-copy-status sr-only" role="status" aria-live="polite"></span>`;
+}
+function setMarkdownCodeCopyState(button, copied) {
+  if (copied) button.dataset.copied = "true";
+  else delete button.dataset.copied;
+  button.innerHTML = markdownCodeCopyIcon(copied);
+  const label = copied ? "已复制" : "复制代码";
+  button.setAttribute("aria-label", label);
+  button.setAttribute("title", label);
+  const status = button.parentElement?.querySelector(".md-copy-status");
+  if (status) status.textContent = copied ? "已复制" : "";
+}
+async function copyMarkdownCode(button) {
+  if (!button || button.dataset.copying === "true") return;
+  const code = button.parentElement?.querySelector("code, .md-diff__body");
+  const text = String(code?.textContent ?? "");
+  if (text.length === 0) {
+    announce("还没有可复制的内容。", true);
+    return;
+  }
+  button.dataset.copying = "true";
+  try {
+    await navigator.clipboard.writeText(text);
+    setMarkdownCodeCopyState(button, true);
+    const previous = mdCodeCopyTimers.get(button);
+    if (previous !== undefined) window.clearTimeout(previous);
+    const timer = window.setTimeout(() => {
+      mdCodeCopyTimers.delete(button);
+      if (button.isConnected) setMarkdownCodeCopyState(button, false);
+    }, 1500);
+    mdCodeCopyTimers.set(button, timer);
+  } catch {
+    announce("复制失败，请手动选中代码复制。", true);
+  } finally {
+    delete button.dataset.copying;
+  }
+}
 /**
  * Lifts fenced code blocks out of the source before block parsing. A fence that
  * never closes — the streaming case — runs to the end of the text, so a partial
@@ -5351,7 +5647,8 @@ function extractMarkdownFences(source) {
     const markup = language === "diff"
       ? diffMarkup(code)
       : `<pre class="md-code"><code>${escape(code)}</code></pre>`;
-    blocks.push(`<div class="md-code-wrap"><button class="md-copy" type="button" data-copy-code>复制</button>${markup}</div>`);
+    const wrapperClass = language === "diff" ? "md-code-wrap md-code-wrap--diff" : "md-code-wrap";
+    blocks.push(`<div class="${wrapperClass}">${markdownCodeCopyButtonMarkup()}${markup}</div>`);
     kept.push(`${open[1]}\u0000BLOCK${blocks.length - 1}\u0000`);
   }
   return { source: kept.join("\n"), blocks };
@@ -5607,7 +5904,8 @@ function messageMarkup(message) {
   // and jumps back to it. Clone messages are results, not chapter titles.
   // 任务记录里的 person 消息是请求，目录列出它并跳回它。clone 消息是结果，不是章节标题。
   const jump = clone ? "" : ` data-jump-id="${escape(message.id || "")}" data-jump-at="${escape(message.occurredAt || "")}"`;
-  return `<article class="message ${clone ? "clone" : "person"}"${jump}><div class="message-heading"><b>${clone ? "clone-ai" : "你"}</b><time>${time(message.occurredAt)}</time></div><div class="message-body">${clone ? `<div class="clone-card${tone}"><div class="clone-text${collapsible ? " collapsible collapsed" : ""}">${displayedBody}</div>${collapsible ? `<button class="clone-expand" type="button" data-expand>展开全部</button>` : ""}${actions}</div>` : `<div class="message-copy">${body}</div>`}</div></article>`;
+  const copy = `<button class="copy-message-button" type="button" data-copy-message="${escape(message.id || "")}" data-copy-role="${clone ? "clone" : "person"}" aria-label="复制消息">复制</button>`;
+  return `<article class="message ${clone ? "clone" : "person"}"${jump}><div class="message-heading"><b>${clone ? "clone-ai" : "你"}</b><time>${time(message.occurredAt)}</time>${copy}</div><div class="message-body">${clone ? `<div class="clone-card${tone}"><div class="clone-text${collapsible ? " collapsible collapsed" : ""}">${displayedBody}</div>${collapsible ? `<button class="clone-expand" type="button" data-expand>展开全部</button>` : ""}${actions}</div>` : `<div class="message-copy">${body}</div>`}</div></article>`;
 }
 /**
  * A conversation's turn log shows the result and its grounds, not the process.
@@ -5615,23 +5913,31 @@ function messageMarkup(message) {
  * Every new task dispatches its work as Kernel runs, and the sidebar already
  * lists those runs under the conversation. What the owner reads between a
  * request and its answer is the product: the reply, the runs the turn spawned,
- * and one line naming how much the turn consulted, with a link into the audit.
+ * and a link into the audit.
  * The context the model was given and every tool call's input live in
  * 设置 → 审计与轨迹 → 主 Agent 回合, where they are searchable.
  *
  * 对话的回合日志显示结果与依据，而不是过程。
  *
  * 每个新任务都把工作派发成 Kernel Run，侧栏已经把这些 Run 列在对话之下。所有者在请求与
- * 回答之间读到的是产物：回复、本回合派生的 Run，以及一行说明查了多少工具调用并提供审计
- * 入口。模型拿到的上下文与每次工具调用的输入在 设置 → 审计与轨迹 → 主 Agent 回合，
- * 那里可以搜索。
+ * 回答之间读到的是产物：回复、本回合派生的 Run，以及审计入口。模型拿到的上下文与每次
+ * 工具调用的输入在 设置 → 审计与轨迹 → 主 Agent 回合，那里可以搜索。
  */
 const LOG_STATUS = {
   completed: ["完成", "ok"], failed: ["失败", "bad"], interrupted: ["中断", "warn"], started: ["进行中", "info"], info: ["历史", "mute"],
-  cancelled: ["已取消", "mute"], waiting_approval: ["等待确认", "warn"], waiting_review: ["等待复核", "warn"],
+  cancelled: ["已暂停", "mute"], waiting_approval: ["等待确认", "warn"], waiting_review: ["等待复核", "warn"],
   queued: ["排队中", "info"], planning: ["规划中", "info"], running: ["运行中", "info"], verifying: ["验证中", "info"], created: ["已创建", "mute"],
 };
 function logStatus(status) { const [label, tone] = LOG_STATUS[status] || [status || "未知", "mute"]; return { label, tone }; }
+/** Whether an error message means the owner or caller stopped the turn. 该错误是否表示所有者或调用方停止了回合。 */
+function cancellationText(value) {
+  return /(?:^|[^a-z])(?:turn|worker|run|agent|execution|operation|request|wait) (?:was|has been) cancell?ed\b|cancell?ed by\s+(?:the\s+)?(?:caller|user|owner)|aborted by\s+(?:the\s+)?(?:caller|user|owner)|stopped by\s+(?:the\s+)?(?:owner|user)|owner stopped (?:this|the) (?:turn|run)|已按你的要求停止|用户.*停止|停止本次回答/i.test(String(value ?? ""));
+}
+/** Whether a turn entry is an explicit cancellation, not a failure. 该回合条是否明确取消，而不是失败。 */
+function cancelledTurn(entry) {
+  return entry?.errorCancelled === true || cancellationText(entry?.error) || cancellationText(entry?.errorSummary);
+}
+function pausedTurnNotice() { return "这次先停在这里。想继续时，直接说“继续”就好。"; }
 function logDuration(ms) { return ms === undefined ? "" : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`; }
 function logBasisMarkup(entry, conversationId) {
   // The audit owns the process: tool counts and spawned tasks live there, not
@@ -5654,47 +5960,17 @@ function logElapsed(startedAt) {
   const minutes = Math.floor(seconds / 60);
   return `${minutes} 分 ${seconds % 60} 秒`;
 }
-function toolTimelineRowState(row) {
-  return row.denied ? "denied" : row.isError ? "error" : row.phase === "completed" ? "done" : "running";
-}
-function toolTimelineSummary(rows) {
-  const states = rows.map((row) => ({ row, state: toolTimelineRowState(row) }));
-  const running = states.filter((entry) => entry.state === "running");
-  const failures = states.filter((entry) => entry.state === "error").length;
-  const denied = states.filter((entry) => entry.state === "denied").length;
-  const activity = [];
-  if (failures > 0) activity.push(t("tool-timeline-failed").replace("{count}", String(failures)));
-  if (denied > 0) activity.push(t("tool-timeline-denied").replace("{count}", String(denied)));
-  if (activity.length === 0 || running.length > 0) {
-    const active = running.at(-1) ?? states.at(-1);
-    if (active !== undefined) activity.push(`${active.row.tool} ${t(`tool-state-${active.state}`)}`);
-  }
-  return {
-    countLabel: t("tool-timeline-count").replace("{count}", String(states.length)),
-    activityLabel: activity.join(" · "),
-    tone: failures > 0 ? "error" : denied > 0 ? "denied" : running.length > 0 ? "running" : "done",
-  };
-}
-/**
- * A running turn shows the work it is actually doing, not a frozen
- * "still running" line. The same tool calls the audit receives are the page's
- * proof that the runtime is alive; the newest call names the active step.
- * 进行中的回合显示它真正在做的工作，而不是一行冻结的"仍在推进"。审计收到的同一批工具调用
- * 就是页面对运行时仍在工作的证明；最新一次调用点名当前步骤。
- */
 function logLiveMarkup(entry) {
-  const calls = Array.isArray(entry.toolCalls) ? entry.toolCalls : [];
   const elapsed = logElapsed(entry.startedAt);
-  const last = calls[calls.length - 1];
-  const facts = [];
-  if (elapsed) facts.push(`已运行 ${elapsed}`);
-  if (calls.length > 0) facts.push(`${calls.length} 次工具调用`);
-  const activity = last === undefined
-    ? `<span class="log-live-step">正在思考…</span>`
-    : `<span class="log-live-step"><code>${escape(last.name)}</code> ${escape(plainPreview(last.inputSummary || "", 90))}</span>`;
-  return `<div class="log-live" aria-live="polite"><span class="log-live-dot" aria-hidden="true"></span><b>正在执行</b>${facts.length > 0 ? `<span class="log-live-facts">${escape(facts.join(" · "))}</span>` : ""}${activity}</div>`;
+  return `<div class="log-live" aria-live="polite"><span class="log-live-dot" aria-hidden="true"></span><b>正在执行</b>${elapsed ? `<span class="log-live-facts">${escape(`已运行 ${elapsed}`)}</span>` : ""}</div>`;
 }
 function logResultMarkup(entry) {
+  if (cancelledTurn(entry)) {
+    const reply = entry.reply && entry.reply.trim().length > 0
+      ? `<div class="log-reply">${richText(entry.reply)}</div>`
+      : "";
+    return `${reply}<p class="log-paused">${escape(pausedTurnNotice())}</p>`;
+  }
   if (entry.error) {
     // The raw ledger error is for diagnosis; the owner-facing summary and next
     // step are what the conversation used to show. Keep both, the readable one
@@ -5742,10 +6018,11 @@ function logQueryMarkup(input, entry) {
   // two voices indistinguishable once a reply grew long.
   // 所有者的请求是靠右的气泡，分身的回答是它下面左侧的章节。把两者放进同一个带边框的块里，
   // 一旦回复变长就分不清谁在说话。
-  return `<article class="turn-query"${anchor} aria-label="你的请求"><div class="turn-query-bubble"><span class="turn-query-who">你</span><div class="turn-query-text">${richText(text)}</div>${attachments}</div></article>`;
+  const copy = entry === undefined ? "" : `<button class="copy-message-button turn-query-copy" type="button" data-copy-turn="${escape(entry.id || "")}" data-copy-role="query" aria-label="复制你的请求">复制</button>`;
+  return `<article class="turn-query"${anchor} aria-label="你的请求"><div class="turn-query-bubble"><span class="turn-query-who">你</span><div class="turn-query-text">${richText(text)}</div>${attachments}</div>${copy}</article>`;
 }
 function logEntryMarkup(entry, conversationId) {
-  const status = logStatus(entry.status);
+  const status = cancelledTurn(entry) ? { label: "已暂停", tone: "mute" } : logStatus(entry.status);
   const duration = logDuration(entry.durationMs);
   const history = entry.kind === "history";
   // The answer names its author. The request is already above it as a bubble,
@@ -5755,7 +6032,11 @@ function logEntryMarkup(entry, conversationId) {
   // 回答标明作者。请求已作为气泡在其上方，因此头部只保留作者、状态与时间。它们都在左侧
   // 排成一条署名：孤零零挂在右端的状态会被读成请求的完成态，而状态属于它描述的作者。
   const meta = `<span class="log-entry-meta"><span class="log-badge log-badge--${status.tone}">${escape(status.label)}</span><small>${time(entry.startedAt)}${duration ? ` · ${escape(duration)}` : ""}</small></span>`;
-  const head = `<div class="log-entry-head"><span class="log-entry-kicker">${history ? "历史记录" : "clone-ai"}</span>${meta}</div>`;
+  const copyRole = String(entry.reply || "").trim().length > 0 ? "reply" : entry.error ? "error" : "";
+  const copy = copyRole === ""
+    ? ""
+    : `<button class="copy-message-button" type="button" data-copy-turn="${escape(entry.id || "")}" data-copy-role="${copyRole}" aria-label="${copyRole === "error" ? "复制错误信息" : "复制回复"}">复制</button>`;
+  const head = `<div class="log-entry-head"><span class="log-entry-kicker">${history ? "历史记录" : "clone-ai"}</span>${meta}${copy}</div>`;
   // Legacy history entries never entered the journal, so they are honest about
   // it: the reply is still the product, and there is no process to link to.
   // 旧历史条目从未进入 Journal，因此如实说明：回复仍是产物，但没有可链接的过程。
@@ -5764,23 +6045,8 @@ function logEntryMarkup(entry, conversationId) {
     : `<div class="log-step"><div class="log-step-body">${logResultMarkup(entry)}${logBasisMarkup(entry, conversationId)}</div></div>`;
   return `${logQueryMarkup(entry.input, entry)}<article class="log-entry" data-log-kind="${escape(entry.kind)}" data-log-status="${escape(entry.status)}">${head}<div class="log-entry-body">${body}</div></article>`;
 }
-function workLogMarkup(message) {
-  // A cancelled update is not a success: the badge follows the run's own
-  // status, not the presence or absence of a warning tone.
-  // 已取消的更新不是成功：标签跟随 Run 自己的状态，而不是有没有告警色调。
-  const rawStatus = message.workStatus || (message.tone === "warning" ? "waiting_review" : "completed");
-  const status = logStatus(rawStatus);
-  // A work update is a notice about a task, not a turn: it keeps the same
-  // status vocabulary but sits as an indented margin note beside the timeline.
-  // 任务更新是关于任务的通知，不是回合：它沿用同一套状态词汇，但以缩进页边注贴时间线上。
-  return `<article class="log-entry log-entry--work" data-log-kind="work" data-log-status="${escape(rawStatus)}"><div class="log-entry-head"><b class="log-query">任务更新</b><span class="log-badge log-badge--${status.tone}">${escape(status.label)}</span><small>${time(message.occurredAt)}</small></div><div class="log-reply">${richText(message.text)}</div></article>`;
-}
 function turnLogMarkup(session) {
   const entries = (session.turns || []).map((entry) => ({ at: entry.startedAt, markup: logEntryMarkup(entry, session.id) }));
-  for (const message of session.messages || []) {
-    if (!String(message.id || "").startsWith("work-")) continue;
-    entries.push({ at: message.occurredAt, markup: workLogMarkup(message) });
-  }
   if (entries.length === 0) return "";
   entries.sort((left, right) => String(left.at).localeCompare(String(right.at)));
   const omitted = Number(session.turnsOmitted) > 0
@@ -5790,112 +6056,83 @@ function turnLogMarkup(session) {
 }
 function sessionHasContent(session) {
   if (!session) return false;
-  if (session.kind === "conversation") return (session.turns || []).length > 0 || (session.messages || []).some((message) => String(message.id || "").startsWith("work-"));
+  if (session.kind === "conversation") return (session.turns || []).length > 0;
   return session.messages.length > 0;
 }
-function displayAgentTitle(agent) { return agent.title; }function displayAgentDetail(agent) { const provider = agent.providerId ? `${providerLabel(agent.providerId)} · ` : ""; return provider + (agent.status === "completed" ? "已提交可验证证据" : (agent.summary || "正在按任务边界推进")); }
+function displayAgentTitle(agent) {
+  if (agent.review) return "结果需要你确认";
+  if (agent.status === "completed") return "这一步已完成";
+  if (agent.status === "cancelled") return "这一步先停下来了";
+  if (agent.status === "failed") return "这一步没有完成";
+  return "正在处理";
+}
+function displayAgentDetail(agent) {
+  if (agent.review) return "确认后继续，或拒绝这个结果";
+  if (agent.status === "completed") return "已完成";
+  if (agent.status === "cancelled") return "直接说“继续”就好";
+  if (agent.status === "failed") return "可以重试，或点开查看原因";
+  return "正在处理";
+}
 function disclosureOpen(session, name, fallback = false) { return state.openDisclosures.get(session.id)?.get(name) ?? fallback; }
 function planMarkup(session) { if (!session.plan) return ""; const fallback = session.status === "waiting_approval" || !["completed", "failed", "cancelled"].includes(session.status); const open = disclosureOpen(session, "plan", fallback) ? " open" : ""; return `<details class="activity-card plan-card" data-disclosure="plan"${open}><summary class="activity-summary">${icon("spark")}<b>执行计划</b><span>${session.plan.steps.length} 步</span></summary><p class="plan-summary">${escape(session.plan.summary)}</p><div class="plan-steps">${session.plan.steps.map((step, index) => `<div class="plan-step"><span class="plan-step-index">${index + 1}</span><b>${escape(step.title)}</b>${step.agentId ? `<em class="plan-step-worker">由 ${escape(step.agentId)} 执行</em>` : ""}<span>${step.delegated ? "委派执行" : step.risk === "read_only" ? "直接处理" : step.risk === "reversible_write" ? "本地写入" : step.risk === "external_side_effect" ? "外部动作" : step.risk === "irreversible" ? "不可逆" : escape(step.risk)}</span></div>`).join("")}</div></details>`; }
 /** A fact-only next step derived from the recorded failure; it never invents a cause. 由已记录失败推导的、只含事实的下一步；绝不编造原因。 */
 function agentFixHint(agent) {
   const summary = String(agent.summary || "").toLowerCase();
   if (agent.status === "failed") {
-    if (summary.includes("artifact contract")) return "这一步要求交付文件，但 Worker 只给出了观察证据。把请求改成只读回答，或在请求里明确要写的文件与路径。";
-    if (summary.includes("interrupted") || summary.includes("replay-safety")) return "这次执行被中断，且没有安全重放保证。先检查工作区是否已有部分写入，再决定是否重试。";
-    return "Worker 没有完成这一步。查看下面的证据或在任务记录里看失败原因，补上缺失的输入或缩小范围后重试。";
+    if (summary.includes("artifact contract")) return "这次没有生成要求的文件。直接说“重试”，或在请求里说明想要的具体文件。";
+    if (summary.includes("interrupted") || summary.includes("replay-safety")) return "这次被中断了。直接说“继续”，我会接着处理。";
+    return "这次没有完成。直接说“继续”或“重试”，也可以点开查看详情。";
   }
-  if (agent.status === "cancelled") return "已取消。重试前请先核对已写入的文件和命令记录。";
+  if (agent.status === "cancelled") return "这次先停在这里。直接说“继续”就好。";
   return "";
-}
-function outcomeCards(session) {
-  const source = Array.isArray(session?.deliverables) ? session.deliverables : [];
-  const candidates = [];
-  for (const item of source) {
-    if (!item || item.exists === false) continue;
-    const rawKind = String(item.kind || "");
-    const extension = String(item.extension || String(item.path || "").split(".").pop() || "").toLowerCase();
-    let kind = "";
-    if (rawKind === "code") {
-      if (["html", "htm", "xhtml"].includes(extension)) kind = "page";
-      else continue;
-    } else if (["document", "image", "video", "data", "archive", "other"].includes(rawKind)) {
-      kind = rawKind;
-    } else {
-      continue;
-    }
-    candidates.push({ item, kind });
-  }
-  if (candidates.length === 0) return "";
-  const visible = candidates.slice(0, 6);
-  const rows = visible.map(({ item, kind }) => {
-    const kindLabel = t(`outcome-kind-${kind}`);
-    const hint = t(`outcome-hint-${kind}`);
-    const action = kind === "video"
-      ? t("outcome-action-video")
-      : kind === "page"
-        ? t("outcome-action-page")
-        : t("outcome-action-default");
-    const title = item.title || t("outcome-untitled");
-    return `<button type="button" class="outcome-card outcome-card--${kind}" data-open-outcome="${escape(item.id)}"><span class="outcome-kind">${escape(kindLabel)}</span><span class="outcome-card-copy"><b>${escape(title)}</b><small>${escape(hint)}</small></span><span class="outcome-card-action">${escape(action)}</span></button>`;
-  }).join("");
-  return `<section class="outcome-cards" aria-label="${escape(t("outcome-heading"))}"><div class="outcome-cards-head"><b>${escape(t("outcome-heading"))}</b><span>${escape(t("outcome-count").replace("{count}", String(candidates.length)))}</span></div><div class="outcome-list">${rows}</div></section>`;
 }
 function agentsMarkup(session) {
   const changes = outcomeCards(session);
-  if (!session.subagents.length) return changes;
-  const completed = session.subagents.filter((agent) => agent.status === "completed" && !agent.review).length;
-  const review = session.subagents.filter((agent) => agent.review).length;
-  const failed = session.subagents.filter((agent) => agent.status === "failed" && !agent.review).length;
+  const subagents = Array.isArray(session.subagents) ? session.subagents : [];
+  if (!subagents.length) return changes;
   const focusId = state.agentFocus?.runId === session.id ? state.agentFocus.agentId : undefined;
-  // All-completed work is a quiet one-line disclosure; attention states keep the
-  // full card so a review, failure or focus target stays visible.
-  // 全部完成的协作收成安静的一行披露；需要关注的状态保留完整卡片，
-  // 让复核、失败或焦点目标仍然可见。
-  const quiet = completed === session.subagents.length
-    && review === 0
-    && failed === 0
-    && focusId === undefined
-    && session.status !== "waiting_approval"
-    && session.status !== "waiting_review";
-  const fallback = !quiet && (session.status === "waiting_approval" || !["completed", "failed", "cancelled"].includes(session.status));
-  const open = quiet
-    ? (disclosureOpen(session, "agents", false) ? " open" : "")
-    : (disclosureOpen(session, "agents", fallback) || focusId !== undefined ? " open" : "");
-  // A subagent row explains itself in place: its status, its recorded summary,
-  // its evidence and a deterministic "what to change" hint. A work order whose
-  // artifact contract needs the owner carries the decision here, where the
-  // failure is visible; the full execution trace stays behind an explicit,
-  // clearly labelled audit link.
-  // 子 Agent 行原地解释自己：状态、记录的摘要、证据，以及确定性的"要修改什么"提示。产物
-  // 合同需要所有者的工作单把这个决定带到这里——失败可见的地方；完整执行轨迹留在显式且
-  // 标注清楚的审计链接后面。
-  const rows = session.subagents.map((agent) => {
+  // Completed work is already visible as the answer and final results. Only
+  // rows that need the owner's attention, or an explicit audit focus, stay in
+  // the conversation; successful internal steps live in the audit and task
+  // record. 已完成的工作已经体现在回复与最终成果里。只有需要用户处理的行，或明确
+  // 聚焦审计的行，才留在对话中；成功的内部步骤留在审计与任务记录中。
+  const attention = subagents.filter((agent) => (
+    agent.review
+    || agent.status === "failed"
+    || agent.id === focusId
+  ));
+  if (attention.length === 0) return changes;
+  const review = attention.filter((agent) => agent.review).length;
+  const failed = attention.filter((agent) => !agent.review && agent.status === "failed").length;
+  const fallback = session.status === "waiting_approval" || !["completed", "failed", "cancelled"].includes(session.status);
+  const open = disclosureOpen(session, "agents", fallback) || focusId !== undefined ? " open" : "";
+  const rows = attention.map((agent) => {
     const status = statusMeta(agent.status);
     const focused = agent.id === focusId ? ' data-agent-focus="true"' : "";
     const body = `<span class="status-dot ${status.dot}"></span><span class="agent-row-text"><strong>${escape(displayAgentTitle(agent))}</strong><small>${escape(displayAgentDetail(agent))}</small></span><span class="agent-status">${escape(agent.review ? "需要复核" : status.label)}</span>`;
     const hint = agent.review ? "" : agentFixHint(agent);
-    const evidence = (agent.evidence || []).map((item) => `<li><b>${escape(item.kind)}</b> ${escape(item.summary)}${item.locator ? ` · <code>${escape(item.locator)}</code>` : ""}</li>`).join("");
     const reviewBlock = agent.review ? `<div class="agent-review">
       <b>需要你确认</b>
       <p>${escape(agent.review.summary)}</p>
       ${(agent.review.unverifiedCriteria || []).length ? `<ul class="agent-review-criteria">${agent.review.unverifiedCriteria.map((item) => `<li>${escape(item)}</li>`).join("")}</ul>` : ""}
-      <p class="agent-review-note">接受会保留 Worker 的回答并结束这次运行；拒绝会判为失败。</p>
-      <div class="approval-actions"><button class="approve" type="button" data-review="${escape(agent.review.runId)}" data-review-decision="accept">继续（接受观察证据）</button><button class="secondary" type="button" data-review="${escape(agent.review.runId)}" data-review-decision="reject">拒绝结果（写入可在下方撤销）</button></div>
+      <p class="agent-review-note">接受会保留当前结果并结束这次任务；拒绝会判为失败。</p>
+      <div class="approval-actions"><button class="approve" type="button" data-review="${escape(agent.review.runId)}" data-review-decision="accept">接受结果</button><button class="secondary" type="button" data-review="${escape(agent.review.runId)}" data-review-decision="reject">拒绝结果</button></div>
     </div>` : "";
     const openable = typeof agent.runId === "string" && agent.runId.length > 0 && agent.runId !== session.id;
     const panel = `<div class="agent-detail">
-      ${agent.summary ? `<p class="agent-detail-summary">${escape(agent.summary)}</p>` : ""}
       ${reviewBlock}
-      ${hint ? `<p class="agent-detail-hint"><b>要修改什么</b> ${escape(hint)}</p>` : ""}
-      ${evidence ? `<ul class="agent-detail-evidence">${evidence}</ul>` : ""}
-      ${openable ? `<button class="agent-run-link" type="button" data-open-agent-run="${escape(agent.runId)}" data-agent-id="${escape(agent.id)}" title="审计页展示这次运行的全部工具调用与证据，只读，不会重跑">打开审计查看完整轨迹（只读，不会重跑）</button>` : ""}
+      ${hint ? `<p class="agent-detail-hint">${escape(hint)}</p>` : ""}
+      ${openable ? `<button class="agent-run-link" type="button" data-open-agent-run="${escape(agent.runId)}" data-agent-id="${escape(agent.id)}" title="查看这次任务的执行详情，只读，不会重跑">查看详情（只读，不会重跑）</button>` : ""}
     </div>`;
     return `<details class="agent-row-details" data-agent-id="${escape(agent.id)}"${focused}${agent.id === focusId ? " open" : ""}><summary class="agent-row">${body}</summary>${panel}</details>`;
   }).join("");
-  const summary = quiet
-    ? `<summary class="activity-summary">${icon("spark")}<b>Agent 协作</b><span> · ${completed}/${session.subagents.length} 已完成</span></summary>`
-    : `<summary class="activity-summary">${icon("spark")}<b>Agent 协作</b><span>${completed}/${session.subagents.length} 已完成${review === 0 ? "" : ` · ${review} 需要复核`}${failed === 0 ? "" : ` · ${failed} 需要处理`}</span></summary>`;
-  return changes + `<details class="activity-card${quiet ? " activity-card--quiet" : ""}" data-disclosure="agents"${open}>${summary}<div class="agent-list">${rows}</div></details>`;
+  const heading = review > 0 ? "需要你确认" : failed > 0 ? "需要处理" : "任务详情";
+  const facts = [];
+  if (review > 0) facts.push(`${review} 项等待确认`);
+  if (failed > 0) facts.push(`${failed} 项没有完成`);
+  if (facts.length === 0) facts.push("已打开");
+  const summary = `<summary class="activity-summary">${icon("spark")}<b>${heading}</b><span> · ${facts.join(" · ")}</span></summary>`;
+  return changes + `<details class="activity-card" data-disclosure="agents"${open}>${summary}<div class="agent-list">${rows}</div></details>`;
 }
 function approvalMarkup(session) {
   const approvals = session?.approvals || [];
@@ -5957,11 +6194,12 @@ function questionMarkup() {
   const questions = state.dashboard?.questions || [];
   if (questions.length === 0) return "";
   return questions.map((question) => {
-    const choices = (question.choices || []).map((choice) => `<button class="question-choice" type="button" data-answer-question="${escape(question.id)}" data-question-choice="${escape(choice.id)}"><b>${escape(choice.label)}</b>${choice.description ? `<span>${escape(choice.description)}</span>` : ""}</button>`).join("");
+    const choiceItems = Array.isArray(question.choices) ? question.choices : [];
+    const choices = choiceItems.map((choice) => `<button class="question-choice" type="button" data-answer-question="${escape(question.id)}" data-question-choice="${escape(choice.id)}"><b>${escape(choice.label)}</b>${choice.description ? `<span>${escape(choice.description)}</span>` : ""}</button>`).join("");
     const other = question.allowOther
       ? `<button class="question-other-toggle" type="button" data-question-other="${escape(question.id)}">其他答案…</button><div class="question-other" data-question-other-box="${escape(question.id)}" hidden><input type="text" data-question-other-input="${escape(question.id)}" placeholder="输入你的答案" aria-label="输入你的答案"/><button class="secondary" type="button" data-question-other-submit="${escape(question.id)}">发送</button></div>`
       : "";
-    return `<section class="question-card" data-question="${escape(question.id)}"><div class="question-kicker">需要你选择 · 回答后继续</div><h2>${escape(question.question)}</h2><div class="question-choices">${choices}</div>${other}</section>`;
+    return `<section class="question-card" data-question="${escape(question.id)}"><div class="question-kicker">需要你选择 · 回答后继续</div><h2>${escape(question.question)}</h2><div class="question-choices" data-count="${choiceItems.length}">${choices}</div>${other}</section>`;
   }).join("");
 }
 
@@ -6096,6 +6334,7 @@ function parentTitleOf(session) {
 }
 function setTopbar(session) {
   let kind, title, statusText, statusClass, statusHidden;
+  let editable = false;
   if (!session) {
     kind = t("session-kind-new");
     title = t("new-conversation");
@@ -6104,6 +6343,7 @@ function setTopbar(session) {
     statusHidden = false;
   } else {
     const status = statusMeta(session.status);
+    editable = session.kind === "conversation";
     if (session.kind === "conversation") {
       kind = t("session-kind-conversation");
     } else {
@@ -6120,11 +6360,21 @@ function setTopbar(session) {
   // renderSession runs after every 3-second session fetch; writing identical
   // text into these header nodes each time is a needless DOM mutation.
   // renderSession 在每次 3 秒会话拉取后运行；每次把这些相同文本写进头部节点是多余的 DOM 变更。
-  const signature = JSON.stringify([kind, title, statusText, statusClass, statusHidden]);
+  const signature = JSON.stringify([kind, title, statusText, statusClass, statusHidden, editable, state.locale]);
   if (state.signatures.topbar === signature) return;
   state.signatures.topbar = signature;
   $("session-kind").textContent = kind;
   $("session-title").textContent = title;
+  const titleButton = $("session-title-button");
+  if (titleButton) {
+    titleButton.disabled = !editable;
+    titleButton.classList.toggle("is-editable", editable);
+    titleButton.setAttribute("aria-label", editable ? t("session-rename") : title);
+    if (editable) titleButton.setAttribute("title", t("session-rename-hint"));
+    else titleButton.removeAttribute("title");
+  }
+  const titleInput = $("session-title-input");
+  if (titleInput) titleInput.setAttribute("aria-label", t("session-title-label"));
   const subtitle = $("session-subtitle");
   if (subtitle) {
     subtitle.textContent = "";
@@ -6248,6 +6498,22 @@ function decisionDock(session) {
   const cards = `${questionMarkup()}${approvalMarkup(session)}${globalApprovalMarkup(session)}${reviewMarkup(session)}${globalReviewMarkup(session)}`;
   return cards.length === 0 ? "" : `<div class="decision-dock">${cards}</div>`;
 }
+function renderDecisionDock(session) {
+  const content = $("conversation-inner");
+  if (!content) return;
+  const markup = decisionDock(session ?? null);
+  const existing = content.querySelector(".decision-dock");
+  if (markup.length === 0) {
+    existing?.remove();
+    return;
+  }
+  const holder = document.createElement("div");
+  holder.innerHTML = markup;
+  const next = holder.firstElementChild;
+  if (!next) return;
+  if (existing) existing.replaceWith(next);
+  else content.prepend(next);
+}
 function dispatchSourceMarkup(session) {
   // A task record names the conversation it belongs to. The label shows the
   // parent's title (or a short id when the parent row is not in the payload),
@@ -6352,26 +6618,196 @@ function scheduleConversationOutlineCurrent() {
     if (state.outlineOpen) markConversationOutlineCurrent();
   });
 }
-function renderSession(session) { state.currentSession = session; setTopbar(session); document.body.classList.toggle("empty-conversation", !session || !sessionHasContent(session)); const globalDecisions = JSON.stringify([(state.dashboard?.approvals || []).map((approval) => [approval.runId, approval.title, approval.reason, (approval.scopes || []).length]), (state.dashboard?.reviews || []).map((review) => [review.runId, review.title, review.result, review.verification?.summary, (review.verification?.unverifiedCriteria || []).length]), (state.dashboard?.questions || []).map((question) => [question.id, question.question, (question.choices || []).length])]); const signature = session ? JSON.stringify([session, globalDecisions]) : JSON.stringify(["welcome", globalDecisions]); if (state.signatures.conversation === signature) return; state.signatures.conversation = signature; const content = $("conversation-inner"); if (!session) { content.innerHTML = `${decisionDock(null)}${welcomeMarkup()}`; if (typeof renderWelcomeStarters === "function") renderWelcomeStarters(); $("conversation").scrollTop = 0; renderConversationOutline(); return; } const conversation = session.kind === "conversation"; const conversationLog = conversation ? turnLogMarkup(session) : ""; const showWelcome = conversation && conversationLog.length === 0; content.innerHTML = showWelcome ? `${decisionDock(session)}${welcomeMarkup()}` : `<div class="day-divider">${day(session.updatedAt)}</div>${dispatchSourceMarkup(session)}${decisionDock(session)}${conversation ? conversationLog : session.messages.filter((message) => String(message.text ?? "").trim()).map(messageMarkup).join("")}${recalledMemoryMarkup(session)}${planMarkup(session)}${agentsMarkup(session)}${evidenceMarkup(session)}${verificationMarkup(session)}${traceMarkup(session)}`; if (showWelcome && typeof renderWelcomeStarters === "function") renderWelcomeStarters(); restoreDisclosureScrolls(session.id); revealAgentFocus(session.id); renderConversationOutline(); requestAnimationFrame(updateScrollBottom); }
-async function selectSession(id, { quiet = false, scrollToBottom = false, epoch = state.sessionEpoch } = {}) { if (voiceInput.state !== "idle" && state.selectedId !== id) cancelVoiceInput({ restore: false }); if (!quiet) { epoch = ++state.sessionEpoch; closeComposerChoice({ focus: false }); } setConversationOutline(false); state.composingNew = false; state.newConversationId = null; if (!quiet) notifyDesktopNavigation("conversation"); if (state.selectedId !== id) { if (state.selectedId) state.drafts.set(state.selectedId, $("query").value); $("query").value = state.drafts.get(id) || ""; resizeComposer(); rememberCurrentScroll(); rememberDisclosureScrolls(); state.contextLedger = null; state.contextLedgerConversation = ""; closeContextPopover({ focus: false }); renderContextTrigger(); } state.selectedId = id; localStorage.setItem("clone-ai:selected-session", id); syncComposer(); renderSessions(state.dashboard?.sessions || []); try { const session = await api(`/api/sessions/${encodeURIComponent(id)}`); if (epoch !== state.sessionEpoch) return; renderSession(session); void hydrateTurnChoice(activeConversationId()); void loadContextLedger(); restoreSessionScroll(id, { scrollToBottom }); } catch (error) { if (epoch !== state.sessionEpoch) return; if (!quiet) announce(error.message, true); state.selectedId = null; localStorage.removeItem("clone-ai:selected-session"); renderSession(null); renderContextTrigger(); } }
+function conversationTailMarkup(session, conversation) {
+  if (conversation) return outcomeCards(session);
+  return `${recalledMemoryMarkup(session)}${planMarkup(session)}${agentsMarkup(session)}${evidenceMarkup(session)}${verificationMarkup(session)}${traceMarkup(session)}`;
+}
+function renderSession(session) {
+  state.currentSession = session;
+  setTopbar(session);
+  const liveView = typeof liveViewForSession === "function" ? liveViewForSession(session) : null;
+  const mountedLive = typeof mountedLiveView === "function" ? mountedLiveView() : null;
+  if (liveView && mountedLive === liveView) {
+    if (typeof renderDecisionDock === "function") renderDecisionDock(session);
+    document.body.classList.remove("empty-conversation");
+    return;
+  }
+  if (mountedLive) {
+    if (typeof captureMountedLiveView === "function") captureMountedLiveView();
+    state.signatures.conversation = null;
+  }
+  if (liveView && typeof restoreLiveViewSession === "function" && restoreLiveViewSession(liveView, session)) {
+    document.body.classList.remove("empty-conversation");
+    if (typeof renderConversationOutline === "function") renderConversationOutline();
+    requestAnimationFrame(updateScrollBottom);
+    return;
+  }
+  document.body.classList.toggle("empty-conversation", !session || !sessionHasContent(session));
+  const globalDecisions = JSON.stringify([(state.dashboard?.approvals || []).map((approval) => [approval.runId, approval.title, approval.reason, (approval.scopes || []).length]), (state.dashboard?.reviews || []).map((review) => [review.runId, review.title, review.result, review.verification?.summary, (review.verification?.unverifiedCriteria || []).length]), (state.dashboard?.questions || []).map((question) => [question.id, question.question, (question.choices || []).length])]);
+  const signature = session ? JSON.stringify([session, globalDecisions]) : JSON.stringify(["welcome", globalDecisions]);
+  if (state.signatures.conversation === signature) return;
+  state.signatures.conversation = signature;
+  const content = $("conversation-inner");
+  if (!session) {
+    content.innerHTML = `${decisionDock(null)}${welcomeMarkup()}`;
+    if (typeof renderWelcomeStarters === "function") renderWelcomeStarters();
+    $("conversation").scrollTop = 0;
+    renderConversationOutline();
+    return;
+  }
+  const conversation = session.kind === "conversation";
+  const conversationLog = conversation ? turnLogMarkup(session) : "";
+  const showWelcome = conversation && conversationLog.length === 0;
+  content.innerHTML = showWelcome ? `${decisionDock(session)}${welcomeMarkup()}` : `<div class="day-divider">${day(session.updatedAt)}</div>${dispatchSourceMarkup(session)}${decisionDock(session)}${conversation ? conversationLog : session.messages.filter((message) => String(message.text ?? "").trim()).map(messageMarkup).join("")}${conversationTailMarkup(session, conversation)}`;
+  if (showWelcome && typeof renderWelcomeStarters === "function") renderWelcomeStarters();
+  if (typeof hydrateOutcomePreviews === "function") void hydrateOutcomePreviews(session);
+  restoreDisclosureScrolls(session.id);
+  revealAgentFocus(session.id);
+  renderConversationOutline();
+  requestAnimationFrame(updateScrollBottom);
+}
+async function selectSession(id, { quiet = false, scrollToBottom = false, epoch = state.sessionEpoch } = {}) {
+  if (state.sessionTitleEditor && state.sessionTitleEditor.id !== id) void finishSessionTitleEdit(false);
+  if (!quiet) setSessionUnread(id, false, { announceChange: false });
+  if (voiceInput.state !== "idle" && state.selectedId !== id) cancelVoiceInput({ restore: false });
+  const currentLive = typeof mountedLiveView === "function" ? mountedLiveView() : null;
+  if (state.selectedId === id && currentLive) {
+    if (!quiet) {
+      epoch = ++state.sessionEpoch;
+      closeComposerChoice({ focus: false });
+      notifyDesktopNavigation("conversation");
+    }
+    syncComposer();
+    renderSessions(state.dashboard?.sessions || []);
+    return;
+  }
+  if (!quiet) { epoch = ++state.sessionEpoch; closeComposerChoice({ focus: false }); }
+  if (state.selectedId !== id && typeof captureMountedLiveView === "function") captureMountedLiveView();
+  setConversationOutline(false);
+  state.composingNew = false;
+  state.newConversationId = null;
+  if (!quiet) notifyDesktopNavigation("conversation");
+  if (state.selectedId !== id) {
+    if (state.selectedId) state.drafts.set(state.selectedId, $("query").value);
+    $("query").value = state.drafts.get(id) || "";
+    resizeComposer();
+    rememberCurrentScroll();
+    rememberDisclosureScrolls();
+    state.contextLedger = null;
+    state.contextLedgerConversation = "";
+    closeContextPopover({ focus: false });
+    renderContextTrigger();
+  }
+  state.selectedId = id;
+  localStorage.setItem("clone-ai:selected-session", id);
+  syncComposer();
+  renderSessions(state.dashboard?.sessions || []);
+  try {
+    const session = await api(`/api/sessions/${encodeURIComponent(id)}`);
+    if (epoch !== state.sessionEpoch) return;
+    renderSession(session);
+    void hydrateTurnChoice(activeConversationId());
+    void loadContextLedger();
+    restoreSessionScroll(id, { scrollToBottom });
+  } catch (error) {
+    if (epoch !== state.sessionEpoch) return;
+    if (!quiet) announce(error.message, true);
+    state.selectedId = null;
+    localStorage.removeItem("clone-ai:selected-session");
+    renderSession(null);
+    renderContextTrigger();
+  }
+}
+function liveViewIsActive(liveView) {
+  if (!liveView) return false;
+  if (liveView.conversationId) {
+    return Boolean(state.streams && typeof state.streams.has === "function" && state.streams.has(liveView.conversationId));
+  }
+  return state.routing === true;
+}
+function liveViewForSession(session) {
+  if (!state.liveViews || typeof state.liveViews.values !== "function" || state.liveViews.size === 0) return null;
+  const sessionId = session?.id ?? null;
+  for (const liveView of state.liveViews.values()) {
+    if (!liveViewIsActive(liveView)) continue;
+    if (sessionId === null) {
+      if (!state.composingNew || liveView.viewId !== null) continue;
+      if (liveView.conversationId && state.newConversationId !== liveView.conversationId) continue;
+      return liveView;
+    }
+    if (liveView.viewId === sessionId) return liveView;
+    if (sessionId !== null && liveView.conversationId === sessionId) return liveView;
+  }
+  return null;
+}
+function mountedLiveView() {
+  if (!state.liveViews || typeof state.liveViews.values !== "function" || state.liveViews.size === 0) return null;
+  const content = $("conversation-inner");
+  if (!content || typeof content.contains !== "function") return null;
+  for (const liveView of state.liveViews.values()) {
+    const nodes = Array.isArray(liveView?.nodes) ? liveView.nodes : [];
+    if (nodes.length > 0 && nodes.every((node) => node && content.contains(node))) return liveView;
+  }
+  return null;
+}
+function captureMountedLiveView() {
+  const liveView = mountedLiveView();
+  if (!liveView) return null;
+  const content = $("conversation-inner");
+  if (content) liveView.snapshot = Array.from(content.childNodes);
+  return liveView;
+}
+function restoreLiveViewSession(liveView, session) {
+  const content = $("conversation-inner");
+  if (!content || !liveView) return false;
+  const snapshot = Array.isArray(liveView.snapshot) ? liveView.snapshot.filter(Boolean) : [];
+  if (snapshot.length > 0 && typeof content.replaceChildren === "function") {
+    content.replaceChildren(...snapshot);
+    liveView.snapshot = null;
+  } else {
+    const nodes = Array.isArray(liveView.nodes) ? liveView.nodes.filter(Boolean) : [];
+    if (nodes.length === 0) return false;
+    for (const node of nodes) content.appendChild(node);
+  }
+  if (typeof renderDecisionDock === "function") renderDecisionDock(session ?? null);
+  state.signatures.conversation = null;
+  return true;
+}
+function unregisterLiveView(liveView) {
+  if (!liveView || !state.liveViews || typeof state.liveViews.entries !== "function") return;
+  for (const [key, candidate] of [...state.liveViews.entries()]) {
+    if (candidate === liveView) state.liveViews.delete(key);
+  }
+}
 function computerUseLabel(tool) {
   const action = String(tool).replace(/^computer-use\./, "");
   return t(`skydive-${action.replaceAll("_", "-")}`) || t("skydive-activity");
 }
+async function stopComputerUseItem(item) {
+  const activeItem = item || state.hudActiveItem || {};
+  if (activeItem.runId) await api(`/api/runs/${encodeURIComponent(activeItem.runId)}/cancel`, { method: "POST" });
+  const targetConversation = activeItem.conversationId || (activeItem.conversationId === "" ? MAIN_CONVERSATION_ID : null) || state.selectedId || MAIN_CONVERSATION_ID;
+  await api("/api/main-agent/stop", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ conversationId: targetConversation }),
+  });
+  state.hudActiveItem = null;
+}
 function renderComputerUseHudItems(items) {
+  const active = items.slice().sort((left, right) => String(right.currentToolAt || "").localeCompare(String(left.currentToolAt || "")));
+  const entry = active[0] || null;
+  if (entry) state.hudActiveItem = entry;
+  else state.hudActiveItem = null;
   const hud = $("computer-use-hud");
   if (!hud) return;
-  const active = items.slice().sort((left, right) => String(right.currentToolAt || "").localeCompare(String(left.currentToolAt || "")));
-  const entry = active[0];
   if (!entry) {
     if (hud.hidden && hud.innerHTML === "") return;
     hud.hidden = true;
     hud.innerHTML = "";
     state.signatures.computerUseHud = "";
-    state.hudActiveItem = null;
     return;
   }
-  state.hudActiveItem = entry;
   const signature = `${entry.kind}|${entry.conversationId || entry.runId}|${entry.currentTool}|${entry.currentToolAt || ""}`;
   if (state.signatures.computerUseHud === signature) return;
   state.signatures.computerUseHud = signature;
@@ -6414,25 +6850,150 @@ function startComputerUseHudPolling() {
   setTimeout(tick, 600);
 }
 
+function streamingConversationId() {
+  const streams = state.streams && typeof state.streams.has === "function" ? state.streams : null;
+  if (state.selectedId && streams?.has(state.selectedId)) return state.selectedId;
+  if (!state.selectedId && state.newConversationId && streams?.has(state.newConversationId)) return state.newConversationId;
+  if (state.selectedId && streams) {
+    const selected = (state.dashboard?.sessions || []).find((session) => session.id === state.selectedId);
+    const parentId = selected && selected.kind !== "conversation"
+      ? selected.conversationId ?? selected.parentId
+      : undefined;
+    if (parentId && streams.has(parentId)) return parentId;
+    if (state.liveViews && typeof state.liveViews.values === "function") {
+      for (const liveView of state.liveViews.values()) {
+        if (liveView?.viewId === state.selectedId && liveView.conversationId && streams.has(liveView.conversationId)) {
+          return liveView.conversationId;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+async function refreshSidebarOnly(epoch = state.sessionEpoch) {
+  if (state.refreshing) return;
+  state.refreshing = true;
+  try {
+    // While a turn streams, the live card owns only the conversation view.
+    // Every other surface — sidebar, schedules, settings, memory, decisions,
+    // context, opportunities, mobile status) still needs the same three-second
+    // refresh it gets when idle; only selectSession/renderSession are skipped.
+    // 回合流式输出时，实时卡片只拥有对话视图。侧栏、定时、设置、记忆、决定、上下文、
+    // 机会与移动端状态仍需要和空闲时一样的 3 秒刷新；只跳过 selectSession/renderSession。
+    const [dashboard, schedules, settings, candidates, situation, config, library, context, opportunities, mobile] = await Promise.all([api("/api/dashboard"), api("/api/schedules"), api("/api/settings"), api("/api/memory/candidates"), api("/api/situation"), api("/api/config"), api("/api/memory/governed"), api("/api/context"), api("/api/opportunities"), api("/api/mobile/whatsapp")]);
+    if (epoch !== state.sessionEpoch) return;
+    state.dashboard = dashboard;
+    const servedChoices = {};
+    for (const session of dashboard.sessions || []) {
+      const choiceId = session.kind === "conversation" ? session.id : (session.conversationId || session.parentId);
+      if (choiceId && session.turnChoice) servedChoices[choiceId] = session.turnChoice;
+    }
+    state.turnChoices = servedChoices;
+    applyChrome(config.ui?.locale || config.config?.locale || "zh-CN", config.ui?.strings);
+    renderComputerUseHud();
+    renderSchedules(schedules.schedules || [], schedules.occurrences || [], schedules.reportDeliveries || [], schedules.reportError === true);
+    renderSettings(settings);
+    renderAudit(dashboard.sessions || []);
+    renderLibrary(library);
+    renderOpportunities(opportunities.opportunities || []);
+    renderContext(context);
+    renderMemoryCandidates(candidates.candidates || []);
+    renderSituation(situation, config);
+    renderWhatsApp(mobile.status);
+    if (!state.modelOptionsLoaded && !state.modelOptionsLoading) void loadModelOptions();
+    if (!state.gateways?.length && !state.gatewayLoading) void refreshGateways();
+    renderSessions(dashboard.sessions || []);
+    if (typeof renderDecisionDock === "function") {
+      renderDecisionDock(state.selectedId ? state.currentSession ?? null : null);
+    }
+  } catch {
+    // A background list refresh must never break the answer that is streaming.
+    // 后台列表刷新失败不得打断正在流式输出的回答。
+  } finally {
+    state.refreshing = false;
+    const pending = state.refreshPending;
+    state.refreshPending = null;
+    if (pending?.kind === "full") void refresh(pending.options || {});
+  }
+}
+
 async function refresh({ preserveScroll = true, scrollToBottom = false } = {}) {
-  if (state.routing) return;
+  if (state.routing) {
+    await refreshSidebarOnly(state.sessionEpoch);
+    return;
+  }
+  if (streamingConversationId() !== null) {
+    await refreshSidebarOnly(state.sessionEpoch);
+    return;
+  }
   // A selection is being read; its chips and the next paint matter more than a
   // background dashboard refresh. The five-second bound keeps a stuck file from
   // stopping every future refresh.
   // 正在读取选中的文件；chip 与下一次绘制比后台 Dashboard 刷新更重要。五秒上限
   // 避免一个卡住的文件让之后的刷新全部停止。
   if (state.attachmentsPreparing > 0 && performance.now() - state.attachmentsPreparingSince < 5000) return;
-  // A live stream owns only the selected conversation's view; a background
-  // turn in another task must not stop the sidebar from updating.
-  // 运行中的流只拥有所选对话的视图；另一个任务的后台回合不应阻止侧栏更新。
-  if (state.selectedId && state.streams.has(state.selectedId)) return;
-  if (!state.selectedId && state.composingNew && state.newConversationId && state.streams.has(state.newConversationId)) return;
   // A slow tick must not overlap the next one: two refresh chains duplicate
   // twelve requests and their renders on the same main thread.
   // 慢的一次刷新不能与下一次重叠：两条刷新链会在同一主线程上重复十二个请求及其渲染。
-  if (state.refreshing) return;
+  if (state.refreshing) {
+    state.refreshPending = { kind: "full", options: { preserveScroll, scrollToBottom } };
+    return;
+  }
   state.refreshing = true;
-  const epoch = state.sessionEpoch; if (preserveScroll) { rememberCurrentScroll(); rememberDisclosureScrolls(); } try { const [dashboard, schedules, settings, candidates, situation, config, library, context, opportunities, mobile] = await Promise.all([api("/api/dashboard"), api("/api/schedules"), api("/api/settings"), api("/api/memory/candidates"), api("/api/situation"), api("/api/config"), api("/api/memory/governed"), api("/api/context"), api("/api/opportunities"), api("/api/mobile/whatsapp")]); if (epoch !== state.sessionEpoch) return; state.dashboard = dashboard; const servedChoices = {}; for (const session of dashboard.sessions || []) { const choiceId = session.kind === "conversation" ? session.id : (session.conversationId || session.parentId); if (choiceId && session.turnChoice) servedChoices[choiceId] = session.turnChoice; } state.turnChoices = servedChoices; applyChrome(config.ui?.locale || config.config?.locale || "zh-CN", config.ui?.strings); renderComputerUseHud(); renderSchedules(schedules.schedules || [], schedules.occurrences || [], schedules.reportDeliveries || [], schedules.reportError === true); renderSettings(settings); renderAudit(dashboard.sessions || []); renderLibrary(library); renderOpportunities(opportunities.opportunities || []); renderContext(context); renderMemoryCandidates(candidates.candidates || []); renderSituation(situation, config); renderWhatsApp(mobile.status); if (!state.modelOptionsLoaded && !state.modelOptionsLoading) void loadModelOptions(); if (!state.gateways.length && !state.gatewayLoading) void refreshGateways(); const sessions = state.dashboard.sessions || []; const selectedIsConversation = state.selectedId === MAIN_CONVERSATION_ID || (state.selectedId?.startsWith("conversation-") ?? false) || (state.selectedId?.startsWith("whatsapp:") ?? false); if (!state.composingNew && (!state.selectedId || (!sessions.some((session) => session.id === state.selectedId) && !selectedIsConversation))) state.selectedId = sessions[0]?.id ?? null; renderSessions(sessions); if (state.composingNew) { state.selectedId = null; renderSession(null); } else if (state.selectedId) await selectSession(state.selectedId, { quiet: true, scrollToBottom, epoch }); else renderSession(null); requestAnimationFrame(() => { $("startup-screen").classList.add("ready"); document.querySelector(".app-shell").classList.add("ready"); }); } catch (error) { announce(error.message, true); const startupTip = document.querySelector("#startup-screen .startup-card span"); if (startupTip && !$("startup-screen").classList.contains("ready")) startupTip.textContent = `连接本地运行时失败：${error.message}（自动重试中…）`; } finally { state.refreshing = false; } }
+  const epoch = state.sessionEpoch;
+  if (preserveScroll) { rememberCurrentScroll(); rememberDisclosureScrolls(); }
+  try {
+    const [dashboard, schedules, settings, candidates, situation, config, library, context, opportunities, mobile] = await Promise.all([api("/api/dashboard"), api("/api/schedules"), api("/api/settings"), api("/api/memory/candidates"), api("/api/situation"), api("/api/config"), api("/api/memory/governed"), api("/api/context"), api("/api/opportunities"), api("/api/mobile/whatsapp")]);
+    if (epoch !== state.sessionEpoch) return;
+    if (state.routing || streamingConversationId() !== null) return;
+    state.dashboard = dashboard;
+    const servedChoices = {};
+    for (const session of dashboard.sessions || []) {
+      const choiceId = session.kind === "conversation" ? session.id : (session.conversationId || session.parentId);
+      if (choiceId && session.turnChoice) servedChoices[choiceId] = session.turnChoice;
+    }
+    state.turnChoices = servedChoices;
+    applyChrome(config.ui?.locale || config.config?.locale || "zh-CN", config.ui?.strings);
+    renderComputerUseHud();
+    renderSchedules(schedules.schedules || [], schedules.occurrences || [], schedules.reportDeliveries || [], schedules.reportError === true);
+    renderSettings(settings);
+    renderAudit(dashboard.sessions || []);
+    renderLibrary(library);
+    renderOpportunities(opportunities.opportunities || []);
+    renderContext(context);
+    renderMemoryCandidates(candidates.candidates || []);
+    renderSituation(situation, config);
+    renderWhatsApp(mobile.status);
+    if (!state.modelOptionsLoaded && !state.modelOptionsLoading) void loadModelOptions();
+    if (!state.gateways.length && !state.gatewayLoading) void refreshGateways();
+    const sessions = state.dashboard.sessions || [];
+    const selectedIsConversation = state.selectedId === MAIN_CONVERSATION_ID || (state.selectedId?.startsWith("conversation-") ?? false) || (state.selectedId?.startsWith("whatsapp:") ?? false);
+    if (!state.composingNew && (!state.selectedId || (!sessions.some((session) => session.id === state.selectedId) && !selectedIsConversation))) state.selectedId = sessions[0]?.id ?? null;
+    renderSessions(sessions);
+    if (state.composingNew) {
+      state.selectedId = null;
+      renderSession(null);
+    } else if (state.selectedId) {
+      await selectSession(state.selectedId, { quiet: true, scrollToBottom, epoch });
+    } else {
+      renderSession(null);
+    }
+    requestAnimationFrame(() => {
+      $("startup-screen").classList.add("ready");
+      document.querySelector(".app-shell").classList.add("ready");
+    });
+  } catch (error) {
+    announce(error.message, true);
+    const startupTip = document.querySelector("#startup-screen .startup-card span");
+    if (startupTip && !$("startup-screen").classList.contains("ready")) startupTip.textContent = `连接本地运行时失败：${error.message}（自动重试中…）`;
+  } finally {
+    state.refreshing = false;
+    const pending = state.refreshPending;
+    state.refreshPending = null;
+    if (pending?.kind === "full") void refresh(pending.options || {});
+  }
+}
 function currentStream() {
   // The stream is keyed by the conversation, not by a task record opened from
   // it, so a child task and its parent share one send slot.
@@ -6609,7 +7170,11 @@ function slashCommands() {
     {
       command: "/effort", label: "推理强度", detail: "为当前对话选择推理强度", icon: "cpu",
       argument: {
-        options: () => EFFORT_LEVELS.map((level) => ({ value: level, label: effortLevelLabel(level), detail: "推理强度", match: level })),
+        options: () => {
+          const current = effectiveComposerChoice(readTurnChoice(activeConversationId()));
+          return declaredReasoningLevelsFor(current.model)
+            .map((level) => ({ value: level, label: effortLevelLabel(level), detail: "推理强度", match: level }));
+        },
         apply: (value) => {
           if (!String(value || "").trim()) return;
           applyComposerChoice({ effort: value });
@@ -7104,13 +7669,26 @@ function syncComposerSendState() {
   const submit = $("submit");
   if (!submit) return;
   const running = currentStream() !== undefined;
+  const stopping = running && !composerDraftHasContent();
   submit.hidden = false;
-  submit.disabled = state.routing === true || (running && !composerDraftHasContent());
+  submit.classList.toggle("stop", stopping);
+  submit.classList.toggle("send", !stopping);
+  submit.type = stopping ? "button" : "submit";
+  submit.dataset.action = stopping ? "stop" : "send";
+  const labelKey = stopping ? "stop-turn" : "send";
+  if (submit.getAttribute("data-i18n") !== labelKey) {
+    submit.setAttribute("data-i18n", labelKey);
+    submit.setAttribute("aria-label", t(labelKey));
+  }
+  submit.disabled = state.routing === true;
+}
+function handleComposerActionClick(event) {
+  const button = event.currentTarget;
+  if (!button?.dataset || button.dataset.action !== "stop") return;
+  event.preventDefault();
+  stopActiveTurn();
 }
 function syncComposer() {
-  const stream = currentStream();
-  const stop = $("stop-turn");
-  if (stop) stop.hidden = stream === undefined;
   const voiceButton = $("voice-input");
   if (voiceButton) {
     const unsupported = typeof window === "undefined" || typeof window.CloneNative?.startVoiceInput !== "function";
@@ -7122,6 +7700,11 @@ function syncComposer() {
 }
 function stallTimerSleepGap(armedAt, now, timeoutMs) {
   return now - armedAt > timeoutMs + Math.max(60_000, Math.floor(timeoutMs / 2));
+}
+function queuedInputFromStreamEvent(event, payload, current = null) {
+  if (event === "queued-input") return payload ?? {};
+  if (event === "done" && payload?.queued === true) return current ?? payload;
+  return current;
 }
 async function createSession(query) { const button = $("submit"); button.disabled = true; rememberCurrentScroll();
   // Each task is its own Main Agent conversation: it carries its own history and
@@ -7137,15 +7720,25 @@ async function createSession(query) { const button = $("submit"); button.disable
     && selectedSession.kind !== "conversation"
     && selectedSession.conversationId === undefined
     && selectedSession.parentId === undefined;
+  // The first screen can be a bare welcome page (no selectedId and no
+  // composingNew flag). Treat a send there as a new request so it gets a
+  // newConversationId and a live-view owner just like "新请求".
+  // 首屏可能是没有 selectedId、也没有 composingNew 的纯欢迎页；从这里直接发送同样属于
+  // 新请求，需要 newConversationId 与实时视图归属。
+  const startedFromWelcome = !state.selectedId && selectedSession === undefined;
+  if (startedFromWelcome) state.composingNew = true;
   // A new request has no Main Agent yet: the router chooses one below. A
   // message sent inside a conversation (or under a child task) goes to that
   // conversation.
   // 新请求还没有 Main Agent：路由器在下方选择。在对话里（或子任务下）发送则进入该对话。
-  let conversationId = state.composingNew || standaloneTask
+  const pendingComposingConversation = state.composingNew && typeof state.newConversationId === "string"
+    ? state.newConversationId
+    : "";
+  let conversationId = pendingComposingConversation || (state.composingNew || standaloneTask
     ? ""
     : selectedSession?.kind === "conversation"
       ? selectedSession.id
-      : selectedSession?.conversationId ?? selectedSession?.parentId ?? "";
+      : selectedSession?.conversationId ?? selectedSession?.parentId ?? "");
   if (conversationId && state.streams.has(conversationId)) {
     if (state.attachments.length > 0) {
       announce("当前回合仍在处理中；附件请等它结束后再发送。", true);
@@ -7222,15 +7815,20 @@ async function createSession(query) { const button = $("submit"); button.disable
   const queryCard = document.createElement("article");
   queryCard.className = "turn-query";
   queryCard.setAttribute("aria-label", "你的请求");
-  queryCard.innerHTML = `<div class="turn-query-bubble"><span class="turn-query-who">你</span><div class="turn-query-text">${richText(query || "（已发送附件）")}</div>${attachmentMarkup ? `<div class="message-attachments">${attachmentMarkup}</div>` : ""}</div>`;
+  queryCard.innerHTML = `<div class="turn-query-bubble"><span class="turn-query-who">你</span><div class="turn-query-text">${richText(query || "（已发送附件）")}</div>${attachmentMarkup ? `<div class="message-attachments">${attachmentMarkup}</div>` : ""}</div><button class="copy-message-button turn-query-copy" type="button" data-copy-live-query aria-label="复制你的请求">复制</button>`;
+  const queryCopyButton = queryCard.querySelector("[data-copy-live-query]");
+  if (queryCopyButton) liveCopySources.set(queryCopyButton, () => query);
   inner.appendChild(queryCard);
   const card = document.createElement("article"); card.className = "log-entry log-entry--live";
   card.dataset.logStatus = "started";
-  card.innerHTML = `<div class="log-entry-head"><span class="log-entry-kicker">clone-ai</span><span class="log-badge log-badge--info" data-live-status>运行中</span><small>${time(new Date().toISOString())}</small></div><div class="log-entry-body"><div class="log-step"><div class="log-step-body"><div class="clone-card"><div class="response-pending" data-response-pending role="status" aria-live="polite"><span class="response-pending__pulse" aria-hidden="true"><i></i><i></i><i></i></span><div class="response-pending__copy"><strong data-pending-title>${escape(t("pending-connect-title"))}</strong><p data-pending-detail>${escape(t("pending-connect-detail"))}</p><div class="response-pending__track" aria-hidden="true"></div></div><span class="response-pending__time" data-pending-elapsed>${escape(t("pending-elapsed").replace("{seconds}", "0"))}</span></div><details class="tool-timeline" data-tool-timeline hidden><summary class="tool-timeline-summary"><b class="tool-timeline-title">${escape(t("tool-timeline-title"))}</b><span class="tool-timeline-count" data-tool-timeline-count></span><span class="tool-timeline-activity" data-tool-timeline-activity></span></summary><div class="tool-timeline-list" data-tool-timeline-list></div></details><span class="sr-only" role="status" aria-live="polite" data-tool-timeline-live></span><div class="clone-text" data-streaming="1" hidden></div></div></div></div></div>`;
+  card.innerHTML = `<div class="log-entry-head"><span class="log-entry-kicker">clone-ai</span><span class="log-badge log-badge--info" data-live-status>运行中</span><small>${time(new Date().toISOString())}</small><button class="copy-message-button" type="button" data-copy-live-reply aria-label="复制回复" hidden>复制</button></div><div class="log-entry-body"><div class="log-step"><div class="log-step-body"><div class="clone-card"><div class="response-pending" data-response-pending role="status" aria-live="polite"><span class="response-pending__pulse" aria-hidden="true"><i></i><i></i><i></i></span><div class="response-pending__copy"><strong data-pending-title>${escape(t("pending-connect-title"))}</strong><p data-pending-detail>${escape(t("pending-connect-detail"))}</p><div class="response-pending__track" aria-hidden="true"></div></div><span class="response-pending__time" data-pending-elapsed>${escape(t("pending-elapsed").replace("{seconds}", "0"))}</span></div><div class="clone-text" data-streaming="1" hidden></div></div></div></div></div>`;
   inner.appendChild(card);
+  state.sessionEpoch = (state.sessionEpoch || 0) + 1;
+  state.signatures.conversation = null;
   $("conversation").setAttribute("aria-busy", "true");
   const target = card.querySelector(".clone-text");
   const liveStatus = card.querySelector("[data-live-status]");
+  const liveCopyButton = card.querySelector("[data-copy-live-reply]");
   const pending = card.querySelector("[data-response-pending]");
   const pendingTitle = card.querySelector("[data-pending-title]");
   const pendingDetail = card.querySelector("[data-pending-detail]");
@@ -7256,51 +7854,7 @@ async function createSession(query) { const button = $("submit"); button.disable
     }
     pendingElapsed.textContent = t("pending-elapsed").replace("{seconds}", String(seconds));
   };
-  // A live tool timeline: the owner sees which tool ran, whether it was
-  // refused, and how long it took, while the answer is still streaming.
-  // 实时工具时间线：回答仍在流式输出时，所有者就能看到跑了哪个工具、是否被拒绝、耗时多少。
-  const timeline = card.querySelector("[data-tool-timeline]");
-  const timelineList = card.querySelector("[data-tool-timeline-list]");
-  const timelineCount = card.querySelector("[data-tool-timeline-count]");
-  const timelineActivity = card.querySelector("[data-tool-timeline-activity]");
-  const timelineLive = card.querySelector("[data-tool-timeline-live]");
-  const timelineRows = new Map();
-  const timelineNodes = new Map();
-  const renderTimeline = () => {
-    if (!timeline || !timelineList || timelineRows.size === 0) return;
-    timeline.hidden = false;
-    for (const [key, row] of timelineRows) {
-      let node = timelineNodes.get(key);
-      if (node === undefined) {
-        node = document.createElement("div");
-        node.dataset.toolCallId = key;
-        timelineList.appendChild(node);
-        timelineNodes.set(key, node);
-      }
-      const state = toolTimelineRowState(row);
-      const detail = row.durationMs === undefined ? "" : `${(row.durationMs / 1000).toFixed(1)}s`;
-      node.className = "tool-row";
-      node.dataset.state = state;
-      node.innerHTML = `<span class="tool-dot" aria-hidden="true"></span><b>${escape(row.tool)}</b><span class="tool-state">${escape(t(`tool-state-${state}`))}</span><span class="tool-time">${escape(detail)}</span>`;
-    }
-    const summary = toolTimelineSummary([...timelineRows.values()]);
-    timeline.dataset.state = summary.tone;
-    if (timelineCount) timelineCount.textContent = summary.countLabel;
-    if (timelineActivity) timelineActivity.textContent = summary.activityLabel;
-    if (timelineLive) {
-      timelineLive.textContent = `${t("tool-timeline-title")}：${summary.countLabel}${summary.activityLabel ? `，${summary.activityLabel}` : ""}`;
-    }
-  };
   const noteTool = (payload) => {
-    // A turn may call the same tool twice concurrently. The call id is the
-    // only stable identity; keying by tool name merged those rows and made the
-    // timeline lie about completion order.
-    // 一个回合可能并发调用同一工具两次。调用 id 才是唯一稳定身份；按工具名合并行会让
-    // 时间线谎报完成顺序。
-    const key = payload.toolCallId || `${payload.tool}-${timelineRows.size}`;
-    const previous = timelineRows.get(key) ?? { tool: payload.tool, phase: "started" };
-    timelineRows.set(key, { ...previous, ...payload });
-    renderTimeline();
     // The question blocks the turn; pull the dashboard now so the buttons
     // appear without waiting for the next three-second poll. The broker records
     // the question inside the tool call, just after this started event.
@@ -7318,6 +7872,7 @@ async function createSession(query) { const button = $("submit"); button.disable
     if (pending && !pending.hidden) pending.hidden = true;
     target.hidden = false;
     target.classList.add("is-streaming");
+    if (liveCopyButton) liveCopyButton.hidden = false;
   };
   updatePending();
   pendingTimer = window.setInterval(updatePending, 1000);
@@ -7325,7 +7880,12 @@ async function createSession(query) { const button = $("submit"); button.disable
 
   const turnId = globalThis.crypto?.randomUUID?.() || `turn-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const turnStartedAt = new Date().toISOString();
-  let reply = ""; let result = null; let failed = false; let failure = ""; let failureSummary = ""; let failureGuidance = ""; let stillOurs = false;
+  const liveView = { conversationId: null, viewId: state.selectedId ?? null, nodes: [queryCard, card], snapshot: null };
+  if (state.liveViews && typeof state.liveViews.set === "function") state.liveViews.set(turnId, liveView);
+  let streamRegistered = false;
+  let queuedInput = null;
+  let reply = ""; let result = null; let failed = false; let failure = ""; let failureSummary = ""; let failureGuidance = ""; let failureCancelled = false; let stillOurs = false;
+  if (liveCopyButton) liveCopySources.set(liveCopyButton, () => reply);
   let replyFrame = null;
   const viewport = $("conversation");
   const cancelReplyFrame = () => {
@@ -7371,7 +7931,7 @@ async function createSession(query) { const button = $("submit"); button.disable
   try {
     const headers = { "content-type": "application/json" };
     if (window.CLONE_AI_TOKEN) headers["x-clone-ai-token"] = window.CLONE_AI_TOKEN;
-    if (wasComposing) {
+    if (wasComposing && !conversationId) {
       // The owner typed a new request; Clone AI decides whether it continues a
       // conversation or starts a new Main Agent. The pending card is already
       // visible, so a model tie-break shows as normal thinking time.
@@ -7398,6 +7958,7 @@ async function createSession(query) { const button = $("submit"); button.disable
       }
     }
     if (!conversationId) conversationId = mintConversationId();
+    if (wasComposing && !state.newConversationId) state.newConversationId = conversationId;
     // A conversation keeps its saved choice; an explicit pick in this composer
     // wins and becomes that conversation's choice. A new request without an
     // explicit pick adopts the choice of the conversation the router continued.
@@ -7420,6 +7981,15 @@ async function createSession(query) { const button = $("submit"); button.disable
     if (turnModel || turnEffort) writeTurnChoice(conversationId, { model: turnModel, effort: turnEffort });
     if (state.streams.has(conversationId)) {
       if (outgoingAttachments.length > 0) {
+        card.remove();
+        queryCard.remove();
+        $("query").value = query;
+        resizeComposer();
+        const restored = mergeRestoredAttachments(outgoingAttachments, state.attachments);
+        if (restored !== state.attachments) {
+          state.attachments = restored;
+          renderAttachments();
+        }
         announce("当前回合仍在处理中；附件请等它结束后再发送。", true);
         syncComposer();
         return;
@@ -7430,7 +8000,13 @@ async function createSession(query) { const button = $("submit"); button.disable
       syncComposer();
       return;
     }
+    liveView.conversationId = conversationId;
+    if (state.liveViews && typeof state.liveViews.set === "function") {
+      state.liveViews.delete(turnId);
+      state.liveViews.set(conversationId, liveView);
+    }
     state.streams.set(conversationId, { stop: stopTurn });
+    streamRegistered = true;
     syncComposer();
     const preparedAttachments = await attachmentRequest;
     if (!preparedAttachments.ok) throw new Error(preparedAttachments.error);
@@ -7470,7 +8046,15 @@ async function createSession(query) { const button = $("submit"); button.disable
           armStallTimer();
           if (pendingDetail) pendingDetail.textContent = `正在等待空闲的云舟槽位（上限 ${payload.limit ?? "?"}）…`;
         }
+        else if (event === "queued-input") {
+          // A late send raced an already-running turn. It was queued into that
+          // turn; this stream carries no assistant reply and is not a failure.
+          // 迟到的发送撞上了正在运行的回合，已排入该回合；此流不会返回回复，也不是失败。
+          queuedInput = queuedInputFromStreamEvent(event, payload, queuedInput);
+          armStallTimer();
+        }
         else if (event === "done") {
+          queuedInput = queuedInputFromStreamEvent(event, payload, queuedInput);
           result = payload;
           if (payload.stopped === true) stoppedByOwner = true;
           for (const report of payload.attachmentReports ?? []) {
@@ -7481,53 +8065,74 @@ async function createSession(query) { const button = $("submit"); button.disable
           failure = payload.error || "云舟调用失败。";
           failureSummary = payload.errorSummary || "";
           failureGuidance = payload.errorGuidance || "";
+          failureCancelled = payload.errorCancelled === true || cancellationText(failure);
           throw new Error(failure);
         }
       }
     }
-    if (!result && !stoppedByOwner) throw new Error("连接在回复完成前中断。");
-    if (!result && stoppedByOwner) throw Object.assign(new Error("stopped"), { name: "AbortError" });
+    if (!result && queuedInput === null && !stoppedByOwner) throw new Error("连接在回复完成前中断。");
+    if (stoppedByOwner) throw Object.assign(new Error("stopped"), { name: "AbortError" });
     cancelReplyFrame();
-    state.drafts.delete(state.selectedId);
-    // Render the finished reply once more so the final Markdown (including any
-    // fence or table completed by the last tokens) is exact; partial frames use
-    // the same safe pass through streamingRichText.
-    // 回复完成后用最终文本再渲染一次，确保最后 token 补齐的围栏或表格精确成形；流式帧
-    // 已通过 streamingRichText 走同一套安全渲染。
-    const firstRun = result.newRuns?.[0];
-    revealResponse();
-    target.classList.remove("is-streaming");
-    target.parentElement?.querySelector("[data-response-error]")?.remove();
-    // Add the settled card only after its state is known. A transient error
-    // or empty return must not leave a permanent composer inside the chat.
-    // 状态确定后才显示最终卡片；异常或空返回绝不会在聊天里留下永久占位。
-    target.hidden = false;
-    target.innerHTML = reply.trim().length > 0
-      ? richText(reply)
-      : `<span class="response-fallback">${escape(t(firstRun ? "empty-model-reply-with-run" : "empty-model-reply"))}</span>`;
-    if (liveStatus) { liveStatus.textContent = "完成"; liveStatus.className = "log-badge log-badge--ok"; }
-    card.dataset.logStatus = "completed";
-    // The turn lands in the conversation it was sent from; a plan it proposed
-    // becomes a task under that conversation in the sidebar. A background
-    // completion must not steal the conversation the owner is reading.
-    // 回合落在它被发出的对话里；它提案的计划成为该对话下的侧栏任务。后台完成不得夺走所有者在
-    // 读的对话。
-    stillOurs = ownedSelection();
-    if (stillOurs) {
-      state.composingNew = false;
-      state.newConversationId = null;
-      state.selectedId = conversationId;
-      state.drafts.delete(conversationId);
-      localStorage.setItem("clone-ai:selected-session", conversationId);
+    state.drafts.delete(conversationId);
+    if (queuedInput !== null) {
+      revealResponse();
+      target.classList.remove("is-streaming");
+      target.parentElement?.querySelector("[data-response-error]")?.remove();
+      target.hidden = false;
+      target.innerHTML = `<span class="response-fallback">${escape("已排入当前回合；下一次模型调用前会看到。")}</span>`;
+      if (liveStatus) { liveStatus.textContent = "已排队"; liveStatus.className = "log-badge log-badge--info"; }
+      card.dataset.logStatus = "queued";
+      stillOurs = ownedSelection();
+      if (stillOurs) {
+        state.composingNew = false;
+        state.newConversationId = null;
+        state.selectedId = conversationId;
+        state.drafts.delete(conversationId);
+        localStorage.setItem("clone-ai:selected-session", conversationId);
+      }
+      announce("已排入当前回合；下一次模型调用前会看到。");
+    } else {
+      // Render the finished reply once more so the final Markdown (including any
+      // fence or table completed by the last tokens) is exact; partial frames use
+      // the same safe pass through streamingRichText.
+      // 回复完成后用最终文本再渲染一次，确保最后 token 补齐的围栏或表格精确成形；流式帧
+      // 已通过 streamingRichText 走同一套安全渲染。
+      const firstRun = result.newRuns?.[0];
+      revealResponse();
+      target.classList.remove("is-streaming");
+      target.parentElement?.querySelector("[data-response-error]")?.remove();
+      // Add the settled card only after its state is known. A transient error
+      // or empty return must not leave a permanent composer inside the chat.
+      // 状态确定后才显示最终卡片；异常或空返回绝不会在聊天里留下永久占位。
+      target.hidden = false;
+      target.innerHTML = reply.trim().length > 0
+        ? richText(reply)
+        : `<span class="response-fallback">${escape(t(firstRun ? "empty-model-reply-with-run" : "empty-model-reply"))}</span>`;
+      if (liveStatus) { liveStatus.textContent = "完成"; liveStatus.className = "log-badge log-badge--ok"; }
+      card.dataset.logStatus = "completed";
+      // The turn lands in the conversation it was sent from; a plan it proposed
+      // becomes a task under that conversation in the sidebar. A background
+      // completion must not steal the conversation the owner is reading.
+      // 回合落在它被发出的对话里；它提案的计划成为该对话下的侧栏任务。后台完成不得夺走所有者在
+      // 读的对话。
+      stillOurs = ownedSelection();
+      if (stillOurs) {
+        state.composingNew = false;
+        state.newConversationId = null;
+        state.selectedId = conversationId;
+        state.drafts.delete(conversationId);
+        localStorage.setItem("clone-ai:selected-session", conversationId);
+      }
+      if (firstRun) state.scrollPositions.set(firstRun.id, { top: 0, anchor: "bottom" });
+      announce(firstRun ? "云舟已提交计划，正在推进。" : "云舟已回复（未创建任务）。");
     }
-    if (firstRun) state.scrollPositions.set(firstRun.id, { top: 0, anchor: "bottom" });
-    announce(firstRun ? "云舟已提交计划，正在推进。" : "云舟已回复（未创建任务）。");
   } catch (error) {
     cancelReplyFrame();
     failed = true;
     failure = error instanceof Error && error.name === "AbortError"
       ? stoppedByOwner ? t("turn-stopped") : "云舟在 3 分钟内没有返回任何内容，已停止等待。"
       : error instanceof Error ? error.message : String(error);
+    const cancelled = stoppedByOwner || failureCancelled || cancellationText(failure);
     // The typed text is restored so a failed send never loses what was written.
     // 恢复已输入的文本，使一次失败的发送绝不丢失所写内容。
     if (!reply) {
@@ -7535,16 +8140,23 @@ async function createSession(query) { const button = $("submit"); button.disable
       target.classList.remove("is-streaming");
       target.hidden = true;
       target.innerHTML = "";
-      target.insertAdjacentHTML("afterend", failureSummary
+      if (cancelled) {
+        target.insertAdjacentHTML("afterend", `<p class="log-paused response-paused" data-response-error>${escape(pausedTurnNotice())}</p>`);
+      } else if (failureSummary) {
         // The server sends the owner-facing summary with the failure; the raw
         // error stays available for diagnosis. Without a summary, keep the old
         // interrupted card.
         // 服务端随失败发送所有者可读的摘要；原始错误仍可用于诊断。没有摘要时保留旧的
         // 中断卡片。
-        ? `<div class="log-error" data-response-error><b>错误</b><p>${escape(failureSummary)}</p>${failureGuidance ? `<p class="log-error-guidance">下一步：${escape(failureGuidance)}</p>` : ""}<details class="log-detail"><summary>原始错误</summary><pre>${escape(failure)}</pre></details></div>`
-        : `<div class="response-error" data-response-error>${escape(t("response-interrupted-detail").replace("{message}", failure))}</div>`);
-      if (liveStatus) { liveStatus.textContent = "失败"; liveStatus.className = "log-badge log-badge--bad"; }
-      card.dataset.logStatus = "failed";
+        target.insertAdjacentHTML("afterend", `<div class="log-error" data-response-error><b>错误</b><p>${escape(failureSummary)}</p>${failureGuidance ? `<p class="log-error-guidance">下一步：${escape(failureGuidance)}</p>` : ""}<details class="log-detail"><summary>原始错误</summary><pre>${escape(failure)}</pre></details></div>`);
+      } else {
+        target.insertAdjacentHTML("afterend", `<div class="response-error" data-response-error>${escape(t("response-interrupted-detail").replace("{message}", failure))}</div>`);
+      }
+      if (liveStatus) {
+        liveStatus.textContent = cancelled ? t("paused") : "失败";
+        liveStatus.className = cancelled ? "log-badge log-badge--mute" : "log-badge log-badge--bad";
+      }
+      card.dataset.logStatus = cancelled ? "cancelled" : "failed";
       // Restore into the composer only if the owner is still looking at this
       // conversation; otherwise keep the text as that task's draft.
       // 只有所有者仍看着这个对话时才把文本还回输入框；否则把它留作该任务的草稿。
@@ -7569,11 +8181,17 @@ async function createSession(query) { const button = $("submit"); button.disable
       revealResponse();
       target.classList.remove("is-streaming");
       target.innerHTML = richText(reply);
+      if (cancelled) {
+        target.insertAdjacentHTML("afterend", `<p class="log-paused response-paused" data-response-error>${escape(pausedTurnNotice())}</p>`);
+        if (liveStatus) { liveStatus.textContent = t("paused"); liveStatus.className = "log-badge log-badge--mute"; }
+        card.dataset.logStatus = "cancelled";
+      }
     }
-    announce(failureSummary || failure, true);
+    announce(cancelled ? pausedTurnNotice() : (failureSummary || failure), !cancelled);
   } finally {
     cancelReplyFrame();
-    state.streams.delete(conversationId);
+    if (streamRegistered) state.streams.delete(conversationId);
+    if (typeof unregisterLiveView === "function") unregisterLiveView(liveView);
     syncComposer();
     void loadContextLedger({ force: true });
     if (stallTimer !== null) clearTimeout(stallTimer);
@@ -7678,6 +8296,7 @@ function openSchedules() {
   notifyDesktopNavigation("schedules");
   $("schedule-modal").setAttribute("aria-hidden", "false");
   setModalInert(true);
+  if (typeof refreshSidebarNav === "function") refreshSidebarNav();
   renderScheduleOptions();
   $("schedule-query").focus();
 }
@@ -7751,7 +8370,10 @@ function selectSettingsSection(section, forceReset = false, options = {}) {
     void loadModelAccounts({ force: true });
     if (!state.gatewayLoading) void refreshGateways();
   }
-  if (section === "tools") void refreshToolsCatalog();
+  if (section === "tools") {
+    void refreshToolsCatalog();
+    void loadEmailConnector();
+  }
   if (section === "safety" && state.authority === null && !state.authorityLoading) void refreshAuthority();
   const selectedTab = document.querySelector(`[data-settings-section="${CSS.escape(section)}"]`);
   if (selectedTab instanceof HTMLElement && $("settings-modal")?.getAttribute("aria-hidden") === "false" && !selectedTab.contains(document.activeElement)) selectedTab.focus();
@@ -8170,6 +8792,7 @@ function openSettings() {
   selectSettingsSection(state.settingsSection);
   $("settings-modal").setAttribute("aria-hidden", "false");
   setModalInert(true);
+  if (typeof refreshSidebarNav === "function") refreshSidebarNav();
   const dialog = document.querySelector(".settings-dialog");
   const activeTab = [...document.querySelectorAll("[data-settings-section]")]
     .find((button) => button.dataset.settingsSection === state.settingsSection);
@@ -8226,8 +8849,336 @@ function confirmDialog(message, okLabel) {
     cancel.focus();
   });
 }
+function validateSessionTitleInput(raw) {
+  const title = String(raw ?? "")
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!title) return { error: t("session-title-empty") };
+  if (Array.from(title).length > 80) return { error: t("session-title-too-long") };
+  return { title };
+}
+function sessionById(id) {
+  return (state.dashboard?.sessions || []).find((session) => session.id === id);
+}
+function isSessionUnread(id) {
+  return typeof state.unreadSessions?.has === "function" && state.unreadSessions.has(id);
+}
+function persistUnreadSessions() {
+  try {
+    localStorage.setItem(UNREAD_SESSIONS_STORAGE_KEY, JSON.stringify(Array.from(state.unreadSessions || []).slice(-200)));
+  } catch {
+    // A storage quota or privacy failure keeps the in-memory mark for this run.
+    // 存储配额或隐私模式失败时，只在本次运行内保留未读标记。
+  }
+}
+function setSessionUnread(id, unread, { announceChange = true } = {}) {
+  if (!state.unreadSessions || typeof state.unreadSessions.has !== "function") state.unreadSessions = new Set();
+  const had = state.unreadSessions.has(id);
+  const changed = unread ? !had : had;
+  if (unread) state.unreadSessions.add(id);
+  else state.unreadSessions.delete(id);
+  if (!changed) return false;
+  persistUnreadSessions();
+  state.signatures.sessions = null;
+  if (state.dashboard) renderSessions(state.dashboard.sessions || []);
+  if (announceChange) announce(t(unread ? "session-marked-unread" : "session-marked-read"));
+  return true;
+}
+async function loadSessionDetail(id) {
+  const current = state.currentSession;
+  if (current?.id === id && (Array.isArray(current.turns) || Array.isArray(current.messages))) return current;
+  return api(`/api/sessions/${encodeURIComponent(id)}`);
+}
+function sessionTranscriptMarkdown(session) {
+  const title = plainPreview(session?.title) || String(session?.id || "");
+  const lines = [`# ${title}`, ""];
+  const append = (heading, text) => {
+    const value = String(text ?? "").trim();
+    if (!value) return;
+    lines.push(`## ${heading}`, "", value, "");
+  };
+  const turns = Array.isArray(session?.turns) ? session.turns : [];
+  for (const entry of turns) {
+    const parsed = splitTurnAttachments(entry?.input ?? "");
+    const request = parsed.text.trim();
+    append("用户", request || (parsed.attachments.length ? `（附件：${parsed.attachments.map((item) => item.name).join("、")}）` : ""));
+    if (typeof entry?.reply === "string") append("Clone AI", entry.reply);
+    else if (entry?.errorSummary || entry?.error) append("错误", entry.errorSummary || entry.error);
+  }
+  if (turns.length === 0 && Array.isArray(session?.messages)) {
+    for (const message of session.messages) {
+      append(message?.role === "person" ? "用户" : "Clone AI", message?.text);
+    }
+  }
+  return `${lines.join("\n").replace(/\n{3,}/g, "\n\n").trim()}\n`;
+}
+function sessionLastReply(session) {
+  const turns = Array.isArray(session?.turns) ? session.turns : [];
+  for (let index = turns.length - 1; index >= 0; index -= 1) {
+    const reply = turns[index]?.reply;
+    if (typeof reply === "string" && reply.trim()) return reply.trim();
+  }
+  const messages = Array.isArray(session?.messages) ? session.messages : [];
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index]?.role !== "clone") continue;
+    const text = messages[index]?.text;
+    if (typeof text === "string" && text.trim()) return text.trim();
+  }
+  return "";
+}
+async function copySessionMenuValue(id, action) {
+  if (action === "copy-id") {
+    await copyText(id, t("session-copied-id"));
+    return;
+  }
+  try {
+    const session = await loadSessionDetail(id);
+    if (action === "copy-markdown") {
+      await copyText(sessionTranscriptMarkdown(session), t("session-copied-markdown"));
+      return;
+    }
+    if (action === "copy-last-reply") {
+      const reply = sessionLastReply(session);
+      if (!reply.trim()) {
+        announce(t("session-copy-empty"), true);
+        return;
+      }
+      await copyText(reply, t("session-copied-last-reply"));
+    }
+  } catch (error) {
+    announce(error.message, true);
+  }
+}
+async function forkSessionFromMenu(id, position) {
+  try {
+    const session = await loadSessionDetail(id);
+    const turns = Array.isArray(session?.turns) ? session.turns : [];
+    const forkable = turns.filter((entry) => entry?.status === "completed" && typeof entry?.reply === "string" && entry.reply.trim().length > 0);
+    const target = position === "first" ? forkable[0] : forkable.at(-1);
+    if (target === undefined) {
+      announce(t("session-fork-empty"), true);
+      return;
+    }
+    await forkConversationAtTurn(id, target.id);
+  } catch (error) {
+    announce(error.message, true);
+  }
+}
+async function patchSession(id, patch) {
+  const result = await api(`/api/sessions/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  const session = sessionById(id);
+  if (session) {
+    if (typeof result?.title === "string") session.title = result.title;
+    if (typeof result?.pinned === "boolean") session.pinned = result.pinned;
+  }
+  if (state.currentSession?.id === id) {
+    const next = { ...state.currentSession };
+    if (typeof result?.title === "string") next.title = result.title;
+    if (typeof result?.pinned === "boolean") next.pinned = result.pinned;
+    state.currentSession = next;
+    if (typeof setTopbar === "function") setTopbar(next);
+  }
+  state.signatures.sessions = null;
+  renderSessions(state.dashboard?.sessions || []);
+  return result;
+}
+async function renameSession(id, rawTitle) {
+  const validated = validateSessionTitleInput(rawTitle);
+  if (!validated.title) {
+    announce(validated.error, true);
+    return false;
+  }
+  try {
+    await patchSession(id, { title: validated.title });
+    announce(t("session-title-saved"));
+    return true;
+  } catch (error) {
+    announce(error.message, true);
+    return false;
+  }
+}
+async function setSessionPinned(id, pinned) {
+  try {
+    await patchSession(id, { pinned });
+    announce(t(pinned ? "session-pinned-notice" : "session-unpinned-notice"));
+  } catch (error) {
+    announce(error.message, true);
+  }
+}
+function sessionMenuItemMarkup(item) {
+  const submenu = Array.isArray(item.submenu) ? item.submenu : [];
+  const key = item.key ? `<kbd class="session-context-menu-key">${escape(item.key)}</kbd>` : "";
+  const chevron = submenu.length ? `<span class="session-context-menu-chevron" aria-hidden="true">${icon("chevronright")}</span>` : "";
+  const button = `<button class="session-context-menu-item${item.danger ? " is-danger" : ""}" type="button" role="menuitem" data-session-menu-action="${escape(item.action)}"${item.key ? ` data-session-menu-key="${escape(item.key)}"` : ""} aria-label="${escape(item.label)}"${item.key ? ` aria-keyshortcuts="${escape(item.key)}"` : ""}${submenu.length ? ' aria-haspopup="menu" aria-expanded="false"' : ""}><span class="session-context-menu-icon" aria-hidden="true">${icon(item.icon)}</span><span class="session-context-menu-label">${escape(item.label)}</span><span class="session-context-menu-meta">${key}${chevron}</span></button>`;
+  if (submenu.length === 0) return `<div class="session-context-menu-entry" role="none">${button}</div>`;
+  return `<div class="session-context-menu-entry has-submenu" role="none" data-session-menu-entry="${escape(item.action)}">${button}<div class="session-context-submenu" role="menu" aria-label="${escape(item.label)}" hidden>${submenu.map(sessionMenuItemMarkup).join("")}</div></div>`;
+}
+function sessionMenuMarkup(session) {
+  return sessionMenuGroups(session, isSessionUnread(session.id))
+    .map((group, index) => `${index > 0 ? '<div class="session-context-menu-divider" role="separator"></div>' : ""}${group.map(sessionMenuItemMarkup).join("")}`)
+    .join("");
+}
+function sessionSubmenuForEntry(entry) {
+  return [...entry.children].find((child) => child instanceof HTMLElement && child.classList.contains("session-context-submenu")) ?? null;
+}
+function sessionTriggerForEntry(entry) {
+  return [...entry.children].find((child) => child instanceof HTMLElement && child.classList.contains("session-context-menu-item")) ?? null;
+}
+function closeSessionSubmenus(menu = $("session-context-menu")) {
+  if (!(menu instanceof HTMLElement)) return;
+  for (const entry of menu.querySelectorAll(".session-context-menu-entry.has-submenu")) {
+    if (!(entry instanceof HTMLElement)) continue;
+    entry.classList.remove("is-submenu-open", "is-left");
+    const trigger = sessionTriggerForEntry(entry);
+    if (trigger instanceof HTMLElement) trigger.setAttribute("aria-expanded", "false");
+    const submenu = sessionSubmenuForEntry(entry);
+    if (submenu instanceof HTMLElement) {
+      submenu.hidden = true;
+      submenu.style.top = "0px";
+    }
+  }
+}
+function openSessionSubmenu(entry, { focusFirst = false } = {}) {
+  const menu = $("session-context-menu");
+  if (!(menu instanceof HTMLElement) || !(entry instanceof HTMLElement)) return;
+  const submenu = sessionSubmenuForEntry(entry);
+  if (!(submenu instanceof HTMLElement)) return;
+  if (entry.classList.contains("is-submenu-open") && !submenu.hidden) {
+    if (focusFirst) {
+      const first = [...submenu.querySelectorAll("[data-session-menu-action]")].find((item) => item instanceof HTMLElement);
+      if (first instanceof HTMLElement) first.focus({ preventScroll: true });
+    }
+    return;
+  }
+  closeSessionSubmenus(menu);
+  entry.classList.add("is-submenu-open");
+  const trigger = sessionTriggerForEntry(entry);
+  if (trigger instanceof HTMLElement) trigger.setAttribute("aria-expanded", "true");
+  submenu.hidden = false;
+  const entryRect = entry.getBoundingClientRect();
+  const submenuRect = submenu.getBoundingClientRect();
+  const margin = 8;
+  const viewportWidth = window.innerWidth || document.documentElement.clientWidth || 1024;
+  const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 768;
+  const openLeft = entryRect.right + 6 + submenuRect.width > viewportWidth - margin
+    && entryRect.left - 6 - submenuRect.width >= margin;
+  entry.classList.toggle("is-left", openLeft);
+  let topOffset = 0;
+  if (entryRect.top + submenuRect.height > viewportHeight - margin) {
+    topOffset = Math.min(0, viewportHeight - margin - (entryRect.top + submenuRect.height));
+  }
+  if (entryRect.top + topOffset < margin) topOffset += margin - (entryRect.top + topOffset);
+  submenu.style.top = `${topOffset}px`;
+  if (focusFirst) {
+    const first = [...submenu.querySelectorAll("[data-session-menu-action]")].find((item) => item instanceof HTMLElement);
+    if (first instanceof HTMLElement) first.focus({ preventScroll: true });
+  }
+}
+function closeSessionContextMenu({ restoreFocus = false } = {}) {
+  const menu = $("session-context-menu");
+  if (!(menu instanceof HTMLElement)) return;
+  const wasOpen = !menu.hidden;
+  closeSessionSubmenus(menu);
+  menu.hidden = true;
+  menu.innerHTML = "";
+  const returnFocus = state.sessionContextMenuReturnFocus;
+  state.sessionContextMenuId = null;
+  state.sessionContextMenuReturnFocus = null;
+  if (restoreFocus && wasOpen && returnFocus instanceof HTMLElement && document.contains(returnFocus)) returnFocus.focus();
+}
+function openSessionContextMenu(id, { x, y, returnFocus } = {}) {
+  const session = sessionById(id);
+  const menu = $("session-context-menu");
+  if (!session || !(menu instanceof HTMLElement)) return;
+  closeSessionContextMenu({ restoreFocus: false });
+  state.sessionContextMenuId = id;
+  state.sessionContextMenuReturnFocus = returnFocus instanceof HTMLElement
+    ? returnFocus
+    : (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  menu.setAttribute("aria-label", t("session-menu-label"));
+  menu.innerHTML = sessionMenuMarkup(session);
+  menu.style.left = "0px";
+  menu.style.top = "0px";
+  menu.hidden = false;
+  const rect = menu.getBoundingClientRect();
+  const margin = 8;
+  const viewportWidth = window.innerWidth || document.documentElement.clientWidth || 1024;
+  const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 768;
+  const rawX = Number.isFinite(x) ? x : margin;
+  const rawY = Number.isFinite(y) ? y : margin;
+  menu.style.left = `${Math.max(margin, Math.min(rawX, viewportWidth - rect.width - margin))}px`;
+  menu.style.top = `${Math.max(margin, Math.min(rawY, viewportHeight - rect.height - margin))}px`;
+  const first = menu.querySelector('[role="menuitem"]');
+  if (first instanceof HTMLElement) first.focus({ preventScroll: true });
+}
+function startSessionTitleEdit(id, origin = "topbar") {
+  const session = sessionById(id) ?? (state.currentSession?.id === id ? state.currentSession : null);
+  if (!session || session.kind !== "conversation") return;
+  closeSessionContextMenu({ restoreFocus: false });
+  if (state.sessionTitleEditor && (state.sessionTitleEditor.id !== id || state.sessionTitleEditor.origin !== origin)) {
+    void finishSessionTitleEdit(false);
+  }
+  state.sessionTitleEditor = { id, origin };
+  if (origin === "topbar") {
+    const button = $("session-title-button");
+    const input = $("session-title-input");
+    if (!(button instanceof HTMLElement) || !(input instanceof HTMLInputElement)) return;
+    input.value = plainPreview(session.title) || t("new-conversation");
+    button.hidden = true;
+    input.hidden = false;
+    input.focus();
+    input.select();
+    return;
+  }
+  state.signatures.sessions = null;
+  renderSessions(state.dashboard?.sessions || []);
+}
+async function finishSessionTitleEdit(save) {
+  const editor = state.sessionTitleEditor;
+  if (!editor) return false;
+  let raw = "";
+  if (editor.origin === "topbar") {
+    const input = $("session-title-input");
+    raw = input instanceof HTMLInputElement ? input.value : "";
+  } else {
+    const input = [...document.querySelectorAll("[data-session-title-input]")]
+      .find((node) => node.dataset.sessionTitleInput === editor.id);
+    raw = input instanceof HTMLInputElement ? input.value : "";
+  }
+  state.sessionTitleEditor = null;
+  const topButton = $("session-title-button");
+  const topInput = $("session-title-input");
+  if (topInput instanceof HTMLElement) topInput.hidden = true;
+  if (topButton instanceof HTMLElement) topButton.hidden = false;
+  state.signatures.sessions = null;
+  renderSessions(state.dashboard?.sessions || []);
+  if (!save) {
+    if (editor.origin === "topbar" && topButton instanceof HTMLElement && !topButton.disabled) topButton.focus();
+    else {
+      const row = [...document.querySelectorAll("[data-session-row]")]
+        .find((node) => node.getAttribute("data-session-row") === editor.id);
+      const target = row?.querySelector(".session");
+      if (target instanceof HTMLElement) target.focus();
+    }
+    return false;
+  }
+  const validated = validateSessionTitleInput(raw);
+  if (!validated.title) {
+    announce(validated.error, true);
+    return false;
+  }
+  const current = plainPreview(sessionById(editor.id)?.title ?? state.currentSession?.title) || "";
+  if (validated.title === current) return true;
+  return renameSession(editor.id, validated.title);
+}
 async function deleteSession(id) {
-  const session = (state.dashboard?.sessions || []).find((item) => item.id === id); const message = session?.kind === "conversation" ? `从列表删除这个对话？它的 ${session?.childCount || 0} 个任务会一起从列表移除。审计记录、记忆和备份会保留，但列表里不再显示。` : session?.parentId ? "从列表删除这条任务？审计记录会保留。" : "从列表删除这条任务？这不会删除本机审计日志、记忆或备份。"; if (!(await confirmDialog(message, "删除"))) return; try { await api(`/api/sessions/${encodeURIComponent(id)}`, { method: "DELETE" }); state.scrollPositions.delete(id); state.openDisclosures.delete(id); state.disclosureScrollPositions.delete(id); if (state.selectedId === id) { state.selectedId = null; localStorage.removeItem("clone-ai:selected-session"); } await refresh({ preserveScroll: false }); announce("会话已从列表删除；审计记录仍然保留。"); } catch (error) { announce(error.message, true); } }
+  if (state.sessionTitleEditor?.id === id) void finishSessionTitleEdit(false);
+  const session = (state.dashboard?.sessions || []).find((item) => item.id === id); const message = session?.kind === "conversation" ? `从列表删除这个对话？它的 ${session?.childCount || 0} 个任务会一起从列表移除。审计记录、记忆和备份会保留，但列表里不再显示。` : session?.parentId ? "从列表删除这条任务？审计记录会保留。" : "从列表删除这条任务？这不会删除本机审计日志、记忆或备份。"; if (!(await confirmDialog(message, "删除"))) return; try { await api(`/api/sessions/${encodeURIComponent(id)}`, { method: "DELETE" }); state.scrollPositions.delete(id); state.openDisclosures.delete(id); state.disclosureScrollPositions.delete(id); if (isSessionUnread(id)) { state.unreadSessions.delete(id); persistUnreadSessions(); } if (state.selectedId === id) { state.selectedId = null; localStorage.removeItem("clone-ai:selected-session"); } await refresh({ preserveScroll: false }); announce("会话已从列表删除；审计记录仍然保留。"); } catch (error) { announce(error.message, true); } }
 async function forkConversationAtTurn(conversationId, turnId) {
   if (!conversationId || !turnId) return;
   try {
@@ -8243,8 +9194,206 @@ async function forkConversationAtTurn(conversationId, turnId) {
     announce(error.message, true);
   }
 }
-$("session-list").addEventListener("click", (event) => { const newSession = event.target.closest("[data-new-session]"); if (newSession) { $("new-session").click(); return; } const remove = event.target.closest("[data-delete-session]"); if (remove) { void deleteSession(remove.dataset.deleteSession); return; } const button = event.target.closest("[data-session]"); if (button) { closeWorkbench(); closeSchedules(); closeSettings(); setSidebarOpen(false); void selectSession(button.dataset.session); } });
-$("conversation-inner").addEventListener("click", (event) => { const outcome = event.target.closest("[data-open-outcome]"); if (outcome) { void openOutcome(outcome.dataset.openOutcome); return; } const suggestion = event.target.closest("[data-suggestion]"); if (suggestion) { $("query").value = suggestion.dataset.suggestion; resizeComposer(); $("query").focus(); } const agentSettings = event.target.closest("[data-open-agent-settings]"); if (agentSettings) { notifyDesktopNavigation("agents"); openSettings(); selectSettingsSection("agents"); return; } const fork = event.target.closest("[data-fork-turn]"); if (fork) { void forkConversationAtTurn(fork.dataset.forkConversation || "", fork.dataset.forkTurn || ""); return; } const turnAudit = event.target.closest("[data-open-turn-audit]"); if (turnAudit) { openSettings(); selectSettingsSection("audit"); window.CloneAudit?.showTurns?.(turnAudit.dataset.openTurnAudit || "", turnAudit.dataset.openTurnConversation || ""); return; } const agentRun = event.target.closest("[data-open-agent-run]"); if (agentRun) { state.agentFocus = { runId: agentRun.dataset.openAgentRun, agentId: agentRun.dataset.agentId }; void selectSession(agentRun.dataset.openAgentRun); return; } const openConversation = event.target.closest("[data-open-conversation]"); if (openConversation) { void selectSession(openConversation.dataset.openConversation, { scrollToBottom: true }); return; } const answerQuestion = event.target.closest("[data-answer-question]"); if (answerQuestion) { void answerOwnerQuestion(answerQuestion.dataset.answerQuestion, { choiceId: answerQuestion.dataset.questionChoice }); return; } const questionOther = event.target.closest("[data-question-other]"); if (questionOther) { const box = document.querySelector(`[data-question-other-box="${CSS.escape(questionOther.dataset.questionOther)}"]`); if (box) { box.hidden = !box.hidden; if (!box.hidden) box.querySelector("input")?.focus(); } return; } const questionOtherSubmit = event.target.closest("[data-question-other-submit]"); if (questionOtherSubmit) { const input = document.querySelector(`[data-question-other-input="${CSS.escape(questionOtherSubmit.dataset.questionOtherSubmit)}"]`); void answerOwnerQuestion(questionOtherSubmit.dataset.questionOtherSubmit, { text: input?.value ?? "" }); return; } const approval = event.target.closest("[data-approve]"); if (approval) void approve(approval.dataset.approve); const rejection = event.target.closest("[data-reject]"); if (rejection) void reject(rejection.dataset.reject); const review = event.target.closest("[data-review]"); if (review) void reviewResult(review.dataset.review, review.dataset.reviewDecision); const tableExport = event.target.closest("[data-export-table]"); if (tableExport) { exportMarkdownTable(tableExport.dataset.exportCsv || ""); return; } const copyButton = event.target.closest("[data-copy-code]"); if (copyButton) { const code = copyButton.parentElement?.querySelector("code, .md-diff__body"); if (code) void navigator.clipboard.writeText(code.textContent || "").then(() => { copyButton.textContent = "已复制"; setTimeout(() => { copyButton.textContent = "复制"; }, 1500); }).catch(() => announce("复制失败，请手动选中代码复制。", true)); } const expand = event.target.closest("[data-expand]"); if (expand) { const text = expand.parentElement?.querySelector(".clone-text"); if (text) { const collapsed = text.classList.toggle("collapsed"); expand.textContent = collapsed ? "展开全部" : "收起"; } } });
+function runSessionMenuAction(id, action) {
+  const session = sessionById(id);
+  if (action === "rename") startSessionTitleEdit(id, "sidebar");
+  else if (action === "pin") void setSessionPinned(id, session?.pinned !== true);
+  else if (action === "unread") setSessionUnread(id, !isSessionUnread(id));
+  else if (action === "copy-markdown" || action === "copy-last-reply" || action === "copy-id") void copySessionMenuValue(id, action);
+  else if (action === "fork-latest") void forkSessionFromMenu(id, "latest");
+  else if (action === "fork-first") void forkSessionFromMenu(id, "first");
+  else if (action === "delete") void deleteSession(id);
+}
+$("session-list").addEventListener("click", (event) => { if (event.target instanceof Element && event.target.closest("[data-session-title-input]")) return; closeSessionContextMenu({ restoreFocus: false }); const newSession = event.target.closest("[data-new-session]"); if (newSession) { $("new-session").click(); return; } const remove = event.target.closest("[data-delete-session]"); if (remove) { void deleteSession(remove.dataset.deleteSession); return; } const button = event.target.closest("[data-session]"); if (button) { closeWorkbench(); closeSchedules(); closeSettings(); setSidebarOpen(false); void selectSession(button.dataset.session); } });
+$("session-list").addEventListener("contextmenu", (event) => {
+  if (event.target instanceof Element && event.target.closest("input, textarea")) return;
+  const row = event.target instanceof Element ? event.target.closest("[data-session-row]") : null;
+  if (!(row instanceof HTMLElement)) return;
+  const id = row.getAttribute("data-session-row");
+  if (!id) return;
+  event.preventDefault();
+  const returnFocus = row.querySelector(".session");
+  openSessionContextMenu(id, {
+    x: event.clientX,
+    y: event.clientY,
+    returnFocus: returnFocus instanceof HTMLElement ? returnFocus : document.activeElement,
+  });
+});
+$("session-list").addEventListener("keydown", (event) => {
+  const target = event.target;
+  if (target instanceof HTMLInputElement && target.matches("[data-session-title-input]")) {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void finishSessionTitleEdit(true);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      void finishSessionTitleEdit(false);
+    }
+    return;
+  }
+  if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+  const row = target instanceof Element ? target.closest("[data-session-row]") : null;
+  if (!(row instanceof HTMLElement)) return;
+  const id = row.getAttribute("data-session-row");
+  if (!id) return;
+  event.preventDefault();
+  const rect = row.getBoundingClientRect();
+  openSessionContextMenu(id, { x: rect.left + 16, y: rect.bottom - 4, returnFocus: target instanceof HTMLElement ? target : row });
+});
+$("session-list").addEventListener("focusout", (event) => {
+  if (event.target instanceof HTMLElement && event.target.matches("[data-session-title-input]")) void finishSessionTitleEdit(true);
+});
+$("session-title-button").addEventListener("click", () => {
+  if (state.selectedId) startSessionTitleEdit(state.selectedId, "topbar");
+});
+$("session-title-input").addEventListener("keydown", (event) => {
+  if (event.isComposing || event.keyCode === 229) return;
+  if (event.key === "Enter") {
+    event.preventDefault();
+    void finishSessionTitleEdit(true);
+  } else if (event.key === "Escape") {
+    event.preventDefault();
+    void finishSessionTitleEdit(false);
+  }
+});
+$("session-title-input").addEventListener("blur", () => {
+  if (state.sessionTitleEditor?.origin === "topbar") void finishSessionTitleEdit(true);
+});
+$("session-context-menu").addEventListener("click", (event) => {
+  const item = event.target instanceof Element ? event.target.closest("[data-session-menu-action]") : null;
+  if (!(item instanceof HTMLElement)) return;
+  const entry = item.closest(".session-context-menu-entry.has-submenu");
+  if (item.hasAttribute("aria-haspopup") && entry instanceof HTMLElement) {
+    openSessionSubmenu(entry, { focusFirst: true });
+    return;
+  }
+  const id = state.sessionContextMenuId;
+  if (!id) return;
+  const action = item.dataset.sessionMenuAction;
+  closeSessionContextMenu({ restoreFocus: false });
+  runSessionMenuAction(id, action);
+});
+$("session-context-menu").addEventListener("mouseover", (event) => {
+  const menu = $("session-context-menu");
+  if (!(menu instanceof HTMLElement) || menu.hidden || !(event.target instanceof Element)) return;
+  const submenuEntry = event.target.closest(".session-context-menu-entry.has-submenu");
+  if (submenuEntry instanceof HTMLElement) openSessionSubmenu(submenuEntry);
+  else if (event.target.closest(".session-context-menu-item")) closeSessionSubmenus(menu);
+});
+document.addEventListener("pointerdown", (event) => {
+  if (!state.sessionContextMenuId) return;
+  const menu = $("session-context-menu");
+  if (menu instanceof HTMLElement && event.target instanceof Node && menu.contains(event.target)) return;
+  closeSessionContextMenu({ restoreFocus: false });
+}, true);
+document.addEventListener("keydown", (event) => {
+  if (!state.sessionContextMenuId) return;
+  const menu = $("session-context-menu");
+  if (!(menu instanceof HTMLElement)) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    const openEntry = menu.querySelector(".session-context-menu-entry.is-submenu-open");
+    if (openEntry instanceof HTMLElement) {
+      closeSessionSubmenus(menu);
+      const trigger = sessionTriggerForEntry(openEntry);
+      if (trigger instanceof HTMLElement) trigger.focus({ preventScroll: true });
+      return;
+    }
+    closeSessionContextMenu({ restoreFocus: true });
+    return;
+  }
+  if (event.key === "Tab") {
+    closeSessionContextMenu({ restoreFocus: false });
+    return;
+  }
+  const active = document.activeElement;
+  const activeSubmenu = active instanceof Element ? active.closest(".session-context-submenu") : null;
+  const scope = activeSubmenu instanceof HTMLElement ? activeSubmenu : menu;
+  const items = [...scope.querySelectorAll(":scope > .session-context-menu-entry > .session-context-menu-item")]
+    .filter((item) => item instanceof HTMLElement);
+  if (!items.length) return;
+  if (event.key === "ArrowRight") {
+    const trigger = active instanceof HTMLElement && active.hasAttribute("aria-haspopup")
+      ? active.closest(".session-context-menu-entry.has-submenu")
+      : null;
+    if (trigger instanceof HTMLElement) {
+      event.preventDefault();
+      openSessionSubmenu(trigger, { focusFirst: true });
+      return;
+    }
+  }
+  if (event.key === "ArrowLeft" && activeSubmenu instanceof HTMLElement) {
+    const entry = activeSubmenu.closest(".session-context-menu-entry.has-submenu");
+    event.preventDefault();
+    closeSessionSubmenus(menu);
+    if (entry instanceof HTMLElement) {
+      const trigger = sessionTriggerForEntry(entry);
+      if (trigger instanceof HTMLElement) trigger.focus({ preventScroll: true });
+    }
+    return;
+  }
+  if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    const shortcut = items.find((item) => item.dataset.sessionMenuKey === event.key.toUpperCase());
+    if (shortcut instanceof HTMLElement) {
+      event.preventDefault();
+      shortcut.click();
+    }
+    return;
+  }
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp" && event.key !== "Home" && event.key !== "End") return;
+  event.preventDefault();
+  const current = items.indexOf(document.activeElement);
+  let next = 0;
+  if (event.key === "ArrowDown") next = (current + 1 + items.length) % items.length;
+  else if (event.key === "ArrowUp") next = (current - 1 + items.length) % items.length;
+  else if (event.key === "End") next = items.length - 1;
+  items[next].focus({ preventScroll: true });
+}, true);
+window.addEventListener("resize", () => {
+  if (state.sessionContextMenuId) closeSessionContextMenu({ restoreFocus: false });
+});
+document.addEventListener("scroll", (event) => {
+  if (!state.sessionContextMenuId) return;
+  const menu = $("session-context-menu");
+  if (menu instanceof HTMLElement && event.target instanceof Node && menu.contains(event.target)) return;
+  closeSessionContextMenu({ restoreFocus: false });
+}, true);
+$("conversation-inner").addEventListener("click", (event) => { const outcomeLoad = event.target.closest("[data-outcome-load]"); if (outcomeLoad) { const id = outcomeLoad.dataset.outcomeLoad || ""; const item = visibleOutcomes(state.currentSession).map((entry) => entry.item).find((candidate) => candidate.id === id) ?? knownDeliverable(id); if (item !== undefined) { outcomeLoad.disabled = true; void loadOutcomePreview(item); } return; } const outcomeReveal = event.target.closest("[data-outcome-reveal]"); if (outcomeReveal) { void revealDeliverable(outcomeReveal.dataset.outcomeReveal || ""); return; } const suggestion = event.target.closest("[data-suggestion]"); if (suggestion) { $("query").value = suggestion.dataset.suggestion; resizeComposer(); $("query").focus(); } const agentSettings = event.target.closest("[data-open-agent-settings]"); if (agentSettings) { notifyDesktopNavigation("agents"); openSettings(); selectSettingsSection("agents"); return; } const fork = event.target.closest("[data-fork-turn]"); if (fork) { void forkConversationAtTurn(fork.dataset.forkConversation || "", fork.dataset.forkTurn || ""); return; } const turnAudit = event.target.closest("[data-open-turn-audit]"); if (turnAudit) { openSettings(); selectSettingsSection("audit"); window.CloneAudit?.showTurns?.(turnAudit.dataset.openTurnAudit || "", turnAudit.dataset.openTurnConversation || ""); return; } const agentRun = event.target.closest("[data-open-agent-run]"); if (agentRun) { state.agentFocus = { runId: agentRun.dataset.openAgentRun, agentId: agentRun.dataset.agentId }; void selectSession(agentRun.dataset.openAgentRun); return; } const openConversation = event.target.closest("[data-open-conversation]"); if (openConversation) { void selectSession(openConversation.dataset.openConversation, { scrollToBottom: true }); return; } const answerQuestion = event.target.closest("[data-answer-question]"); if (answerQuestion) { void answerOwnerQuestion(answerQuestion.dataset.answerQuestion, { choiceId: answerQuestion.dataset.questionChoice }); return; } const questionOther = event.target.closest("[data-question-other]"); if (questionOther) { const box = document.querySelector(`[data-question-other-box="${CSS.escape(questionOther.dataset.questionOther)}"]`); if (box) { box.hidden = !box.hidden; if (!box.hidden) box.querySelector("input")?.focus(); } return; } const questionOtherSubmit = event.target.closest("[data-question-other-submit]"); if (questionOtherSubmit) { const input = document.querySelector(`[data-question-other-input="${CSS.escape(questionOtherSubmit.dataset.questionOtherSubmit)}"]`); void answerOwnerQuestion(questionOtherSubmit.dataset.questionOtherSubmit, { text: input?.value ?? "" }); return; } const approval = event.target.closest("[data-approve]"); if (approval) void approve(approval.dataset.approve); const rejection = event.target.closest("[data-reject]"); if (rejection) void reject(rejection.dataset.reject); const review = event.target.closest("[data-review]"); if (review) void reviewResult(review.dataset.review, review.dataset.reviewDecision); const tableExport = event.target.closest("[data-export-table]"); if (tableExport) { exportMarkdownTable(tableExport.dataset.exportCsv || ""); return; } const copyButton = event.target.closest("[data-copy-code]"); if (copyButton) { void copyMarkdownCode(copyButton); return; } const expand = event.target.closest("[data-expand]"); if (expand) { const text = expand.parentElement?.querySelector(".clone-text"); if (text) { const collapsed = text.classList.toggle("collapsed"); expand.textContent = collapsed ? "展开全部" : "收起"; } } });
+$("conversation-inner").addEventListener("click", (event) => {
+  const button = event.target instanceof Element
+    ? event.target.closest("[data-copy-turn], [data-copy-message], [data-copy-live-query], [data-copy-live-reply]")
+    : null;
+  if (!(button instanceof HTMLElement)) return;
+  if (button.dataset.copying === "true") return;
+  let value = "";
+  if (button.hasAttribute("data-copy-live-query") || button.hasAttribute("data-copy-live-reply")) {
+    const resolver = liveCopySources.get(button);
+    value = typeof resolver === "function" ? String(resolver() ?? "") : "";
+  } else if (button.dataset.copyTurn !== undefined) {
+    const entry = (state.currentSession?.turns || []).find((candidate) => String(candidate?.id ?? "") === String(button.dataset.copyTurn || ""));
+    if (entry !== undefined) {
+      const role = button.dataset.copyRole || "reply";
+      value = role === "query"
+        ? splitTurnAttachments(entry.input || "").text.trim()
+        : role === "error"
+          ? String(entry.errorSummary || entry.error || "")
+          : String(entry.reply || "");
+    }
+  } else if (button.dataset.copyMessage !== undefined) {
+    const message = (state.currentSession?.messages || []).find((candidate) => String(candidate?.id ?? "") === String(button.dataset.copyMessage || ""));
+    value = String(message?.text || "");
+  }
+  if (!value.trim()) {
+    const host = button.closest(".turn-query, .log-entry, .message");
+    const body = button.hasAttribute("data-copy-live-query") || button.dataset.copyRole === "query"
+      ? host?.querySelector(".turn-query-text")
+      : host?.querySelector(".log-reply, .clone-text, .message-copy, .log-error p");
+    value = body?.textContent || "";
+  }
+  void copyMessageText(value, button);
+});
 $("conversation-inner").addEventListener("toggle", rememberDisclosure, true);
 $("conversation-inner").addEventListener("scroll", rememberDisclosureScroll, true);
 document.querySelector(".settings-nav")?.addEventListener("keydown", (event) => {
@@ -8260,6 +9409,17 @@ document.querySelector(".settings-nav")?.addEventListener("click", (event) => {
   if (tab) tab.focus();
 });
 $("settings-panel-tools")?.addEventListener("click", (event) => {
+  const emailProvider = event.target.closest("[data-email-provider]");
+  if (emailProvider) {
+    state.emailConnectorProvider = emailProvider.dataset.emailProvider || "gmail";
+    renderEmailConnector();
+    return;
+  }
+  const emailOpen = event.target.closest("[data-email-open-url]");
+  if (emailOpen) {
+    openExternalUrl(emailOpen.dataset.emailOpenUrl || "");
+    return;
+  }
   const toggle = event.target.closest("[data-tool-toggle]");
   if (toggle) {
     void toggleMcpServer(toggle.dataset.toolToggle, toggle.dataset.toolEnabled === "true");
@@ -8341,8 +9501,15 @@ $("settings-panel-tools")?.addEventListener("click", (event) => {
   }
   if (event.target.closest("[data-tools-refresh]")) {
     void refreshToolsCatalog();
+    void loadEmailConnector({ force: true });
     if (state.toolsMarketLoaded) void refreshToolsMarket();
     if (state.skillsMarketLoaded) void refreshSkillMarket();
+  }
+});
+$("settings-panel-tools")?.addEventListener("submit", (event) => {
+  if (event.target instanceof HTMLFormElement && event.target.id === "email-connector-form") {
+    event.preventDefault();
+    void saveEmailConnector();
   }
 });
 let toolsMarketSearchTimer;
@@ -8383,6 +9550,9 @@ $("data-export-choose").addEventListener("click", () => void exportOwnerDataFrom
 $("data-export-reveal").addEventListener("click", revealExport);
 $("config-locale")?.addEventListener("change", () => void saveLocale());
 $("schedule-open").addEventListener("click", openSchedules);
+$("nav-agent")?.addEventListener("click", () => { closeWorkbench(); closeSchedules(); openSettings(); selectSettingsSection("agents"); });
+$("nav-memory")?.addEventListener("click", () => { closeWorkbench(); closeSchedules(); openSettings(); selectSettingsSection("memory"); });
+$("nav-settings")?.addEventListener("click", () => { closeWorkbench(); closeSchedules(); openSettings(); selectSettingsSection("situation"); });
 $("mobile-open")?.addEventListener("click", openMobileBinding);
 $("schedule-close").addEventListener("click", closeSchedules);
 function setSidebarOpen(open) {
@@ -8490,8 +9660,6 @@ $("schedule-form").addEventListener("submit", (event) => { event.preventDefault(
 $("schedule-kind").addEventListener("change", renderScheduleOptions);
 $("schedule-list").addEventListener("click", (event) => { const report = event.target.closest("[data-report-day]"); if (report) { void resolveReportDelivery(report.dataset.reportDay, report.dataset.resolution); return; } const occurrence = event.target.closest("[data-schedule-occurrence]"); if (occurrence) { void resolveScheduleOccurrence(occurrence.dataset.scheduleOccurrence, occurrence.dataset.resolution); return; } const button = event.target.closest("[data-schedule-toggle]"); if (button) void setScheduleEnabled(button.dataset.scheduleToggle, button.dataset.scheduleEnabled === "true"); });
 $("agent-page").addEventListener("click", (event) => {
-  const openModels = event.target.closest("[data-open-models-settings]");
-  if (openModels) { selectSettingsSection("models"); return; }
   const refresh = event.target.closest("[data-settings-refresh], [data-gateway-refresh]");
   if (refresh) { void refreshGateways({ announceFailure: true }); return; }
   const applyGateway = event.target.closest("[data-gateway-apply]");
@@ -8580,6 +9748,13 @@ $("models-page")?.addEventListener("input", (event) => {
   if (target.id === "magpie-api-url") state.modelMagpieEndpoint = target.value;
   if (target.id === "magpie-api-key") state.modelMagpieKey = target.value;
 });
+$("models-page")?.addEventListener("change", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLSelectElement) || target.id !== "models-magpie-select") return;
+  state.modelMagpiePick = target.value;
+  state.signatures.modelsPage = "";
+  renderModelsPage();
+});
 $("audit-session-list").addEventListener("click", (event) => { const button = event.target.closest("[data-open-audit-run]"); if (button) { closeSettings(); void selectSession(button.dataset.openAuditRun); } });
 $("memory-candidates").addEventListener("click", (event) => { const promote = event.target.closest("[data-promote-candidate]"); if (promote) { void decideCandidate(promote.dataset.promoteCandidate, "promote"); return; } const reject = event.target.closest("[data-reject-candidate]"); if (reject) void decideCandidate(reject.dataset.rejectCandidate, "reject"); });
 $("library-list").addEventListener("click", (event) => { const conflict = event.target.closest("[data-memory-conflict]"); if (conflict) { void keepMemoryFile(conflict.dataset.memoryConflict); return; } const save = event.target.closest("[data-save-library]"); if (save) { void saveLibraryMemory(save.dataset.saveLibrary); return; } const source = event.target.closest("[data-open-memory-source]"); if (source) { closeSettings(); void selectSession(source.dataset.openMemorySource); } });
@@ -8603,8 +9778,8 @@ document.addEventListener("click", (event) => {
   selectSettingsSection("context");
 });
 $("memory-search-form").addEventListener("submit", (event) => { event.preventDefault(); const query = $("memory-search-query").value.trim(); if (query.length === 0) { announce("请输入内容来测试检索。", true); return; } void searchMemories(query); });
-$("new-session").addEventListener("click", () => { if (voiceInput.state !== "idle") cancelVoiceInput({ restore: false }); closeSlashMenu(); closeComposerChoice({ focus: false }); closeContextPopover({ focus: false }); state.sessionEpoch += 1; notifyDesktopNavigation("conversation"); closeWorkbench(); closeSchedules(); closeSettings(); setSidebarOpen(false); rememberCurrentScroll(); const selected = (state.dashboard?.sessions || []).find((session) => session.id === state.selectedId); const selectedConversation = state.selectedId === MAIN_CONVERSATION_ID || (state.selectedId?.startsWith("conversation-") ?? false) || (state.selectedId?.startsWith("whatsapp:") ?? false) ? state.selectedId : selected?.conversationId ?? selected?.parentId; state.routeContext = selectedConversation ? { kind: "conversation", id: selectedConversation } : null; state.routing = false; if (state.selectedId) state.drafts.set(state.selectedId, $("query").value); state.composingNew = true; state.newConversationId = null; $("query").value = ""; resizeComposer(); state.selectedId = null; state.contextLedger = null; state.contextLedgerConversation = ""; renderContextTrigger(); localStorage.removeItem("clone-ai:selected-session"); syncComposer(); renderSessions(state.dashboard?.sessions || []); renderSession(null); $("query").focus(); });
-$("stop-turn").addEventListener("click", () => stopActiveTurn());
+$("new-session").addEventListener("click", () => { if (state.sessionTitleEditor) void finishSessionTitleEdit(false); if (voiceInput.state !== "idle") cancelVoiceInput({ restore: false }); closeSlashMenu(); closeComposerChoice({ focus: false }); closeContextPopover({ focus: false }); state.sessionEpoch += 1; notifyDesktopNavigation("conversation"); closeWorkbench(); closeSchedules(); closeSettings(); setSidebarOpen(false); rememberCurrentScroll(); const selected = (state.dashboard?.sessions || []).find((session) => session.id === state.selectedId); const selectedConversation = state.selectedId === MAIN_CONVERSATION_ID || (state.selectedId?.startsWith("conversation-") ?? false) || (state.selectedId?.startsWith("whatsapp:") ?? false) ? state.selectedId : selected?.conversationId ?? selected?.parentId; state.routeContext = selectedConversation ? { kind: "conversation", id: selectedConversation } : null; state.routing = false; if (state.selectedId) state.drafts.set(state.selectedId, $("query").value); state.composingNew = true; state.newConversationId = null; $("query").value = ""; resizeComposer(); state.selectedId = null; state.contextLedger = null; state.contextLedgerConversation = ""; renderContextTrigger(); localStorage.removeItem("clone-ai:selected-session"); syncComposer(); renderSessions(state.dashboard?.sessions || []); renderSession(null); $("query").focus(); });
+$("submit").addEventListener("click", handleComposerActionClick);
 startComputerUseHudPolling();
 document.addEventListener("click", async (event) => {
   const button = event.target instanceof Element ? event.target.closest("[data-cancel-run]") : null;
@@ -8614,10 +9789,7 @@ document.addEventListener("click", async (event) => {
   if (!runId && !item.conversationId) return;
   button.disabled = true;
   try {
-    const activeItem = state.hudActiveItem || {};
-    if (runId) await api(`/api/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" });
-    const targetConversation = activeItem.conversationId || (activeItem.conversationId === "" ? MAIN_CONVERSATION_ID : null) || state.selectedId || MAIN_CONVERSATION_ID;
-    await api("/api/main-agent/stop", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId: targetConversation }) });
+    await stopComputerUseItem({ ...item, ...(runId ? { runId } : {}) });
     announce(t("skydive-stopped"));
     await refresh({ preserveScroll: true });
   } catch (error) {
@@ -8814,7 +9986,11 @@ $("query").addEventListener("keydown", (event) => {
   if (event.metaKey || event.ctrlKey) void refreshClipboardFilePaths();
 }, true);
 window.addEventListener("focus", () => { void refreshClipboardFilePaths(); });
-document.addEventListener("visibilitychange", () => { if (!document.hidden) void refreshClipboardFilePaths(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  void refreshClipboardFilePaths();
+  void refresh();
+});
 $("attach").addEventListener("click", () => $("attachments").click());
 $("attachments").addEventListener("change", (event) => { const input = event.target; const files = Array.from(input.files || []); input.value = ""; void addAttachmentFiles(files); });
 $("attachment-preview").addEventListener("click", (event) => { const remove = event.target.closest("[data-remove-attachment]"); if (!remove) return; const [item] = state.attachments.splice(Number(remove.dataset.removeAttachment), 1); if (item?.livePreview !== true) releaseAttachmentPreview(item); renderAttachments(); });
@@ -8985,63 +10161,8 @@ $("sidebar-resizer").addEventListener("pointerup", (event) => { sidebarResizeAct
 $("sidebar-resizer").addEventListener("keydown", (event) => { if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return; event.preventDefault(); const current = Number($("sidebar-resizer").getAttribute("aria-valuenow")); applySidebarWidth(current + (event.key === "ArrowRight" ? 16 : -16)); });
 window.addEventListener("resize", () => applySidebarWidth(Number($("sidebar-resizer").getAttribute("aria-valuenow")), false));
 restoreSidebarWidth();
-$("workbench-open").addEventListener("click", () => { closeSettings(); closeSchedules(); openWorkbench("deliverables"); });
+$("workbench-open").addEventListener("click", () => { closeSettings(); closeSchedules(); openWorkbench(); });
 $("workbench-close").addEventListener("click", closeWorkbench);
-$("workbench-refresh").addEventListener("click", () => void loadWorkbench());
-$("workbench-search").addEventListener("input", (event) => {
-  state.workbenchQuery = event.target.value;
-  renderWorkbenchDeliverables();
-});
-$("workbench-kind").addEventListener("change", (event) => {
-  state.workbenchKind = event.target.value;
-  renderWorkbenchDeliverables();
-});
-const workbenchTabs = [...document.querySelectorAll("[data-workbench-tab]")];
-workbenchTabs.forEach((button) => {
-  button.addEventListener("click", () => setWorkbenchTab(button.dataset.workbenchTab || "deliverables"));
-});
-const workbenchModalTabList = $("workbench-modal")?.querySelector(".workbench-tabs");
-workbenchModalTabList?.addEventListener("keydown", (event) => {
-  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-  if (event.target.getAttribute("role") !== "tab") return;
-  const tabs = [...workbenchModalTabList.querySelectorAll("[data-workbench-tab]")];
-  const index = tabs.indexOf(event.target);
-  if (index < 0) return;
-  event.preventDefault();
-  const nextIndex = event.key === "Home"
-    ? 0
-    : event.key === "End"
-      ? tabs.length - 1
-      : event.key === "ArrowRight"
-        ? (index + 1) % tabs.length
-        : event.key === "ArrowLeft"
-          ? (index - 1 + tabs.length) % tabs.length
-          : index;
-  const tab = tabs[nextIndex];
-  if (!tab) return;
-  tab.focus();
-  setWorkbenchTab(tab.dataset.workbenchTab || "deliverables");
-});
-$("workbench-deliverable-list").addEventListener("click", (event) => {
-  const row = event.target.closest("[data-deliverable-id]");
-  if (row) void previewDeliverable(row.dataset.deliverableId);
-});
-$("workbench-preview").addEventListener("click", (event) => {
-  if (event.target.closest("[data-workbench-close-preview]")) {
-    state.workbenchOutcomeFocus = false;
-    syncWorkbenchOutcomeFocus();
-    state.workbenchSelectedId = null;
-    state.workbenchPreview = null;
-    renderWorkbenchDeliverables();
-    return;
-  }
-  const action = event.target.closest("[data-workbench-action]");
-  if (!action) return;
-  const id = action.dataset.deliverableId;
-  if (action.dataset.workbenchAction === "reveal") revealDeliverable(id);
-  else if (action.dataset.workbenchAction === "copy") copyDeliverablePath(id);
-  else if (action.dataset.workbenchAction === "open-task") openDeliverableTask(id);
-});
 $("workbench-starter-grid").addEventListener("click", (event) => {
   const attention = event.target.closest("[data-workbench-attention]");
   if (attention) {
@@ -9052,26 +10173,6 @@ $("workbench-starter-grid").addEventListener("click", (event) => {
   }
   const button = event.target.closest("[data-starter-id]");
   if (button) useStarter(button.dataset.starterId);
-});
-$("workbench-health-attention").addEventListener("click", (event) => {
-  const button = event.target.closest("[data-workbench-attention]");
-  if (!button) return;
-  const action = button.dataset.workbenchAttention;
-  closeWorkbench();
-  if (action === "settings") {
-    openSettings();
-    selectSettingsSection(button.dataset.workbenchSection || "audit");
-  } else if (action === "schedules") {
-    openSchedules();
-  } else if (action === "main") {
-    const questionConversation = state.dashboard?.questions?.[0]?.conversationId;
-    if (typeof questionConversation === "string" && questionConversation.length > 0) {
-      state.composingNew = false;
-      void selectSession(questionConversation);
-    } else {
-      void $("new-session").click();
-    }
-  }
 });
 $("conversation-inner").addEventListener("click", (event) => {
   const button = event.target.closest("[data-starter-id]");
@@ -9090,6 +10191,7 @@ window.openMobileBinding = openMobileBinding;
 window.selectSettingsSection = selectSettingsSection;
 window.setSidebarOpen = setSidebarOpen;
 window.cloneMarkdownForPreview = richText;
+window.copyMarkdownCode = copyMarkdownCode;
 window.setSimpleExperiencePreferences = (preferences = {}) => {
   for (const key of Object.keys(DEFAULT_SIMPLE_EXPERIENCE)) {
     if (typeof preferences[key] === "boolean") state.simpleExperience[key] = preferences[key];

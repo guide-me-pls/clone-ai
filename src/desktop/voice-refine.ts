@@ -22,6 +22,7 @@ import { appendFile, mkdir, readFile, rename, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import { readNativeMainAgentEndpoint, readPersistedMainAgentEndpoint } from "../main-agent/native-runtime.ts";
+import { redactSecretsInText } from "../core/secret-redaction.ts";
 
 export const VOICE_DIRECTORY = "voice";
 export const VOICE_TRANSCRIPTS_FILE = "transcripts.jsonl";
@@ -181,7 +182,7 @@ async function completeWithEndpoint(
       },
       body: JSON.stringify({
         model: endpoint.model,
-        messages: [{ role: "user", content: prompt }],
+        messages: [{ role: "user", content: redactSecretsInText(prompt) }],
         stream: false,
         reasoning_effort: VOICE_REFINE_EFFORT,
       }),

@@ -483,6 +483,38 @@ test("a failed task, an aborted turn and a finished conversation each read as th
   assert.doesNotMatch(rowOf("conversation-failed").preview, /仍在执行/, "no task is running for it");
 });
 
+test("a cancelled turn reads as a pause in the dashboard and conversation ledger", async (t) => {
+  // The turn ledger keeps the raw cancellation for audit, while the owner sees
+  // a paused conversation that can continue by saying “继续”.
+  // 台账为审计保留原始取消信息，所有者看到的是可以直接说“继续”的暂停对话。
+  const { url, token, dataDirectory } = await companion(t);
+  await appendMainAgentTurnRecord(dataDirectory, {
+    id: "cancel-1",
+    conversationId: "conversation-cancelled",
+    text: "修复标题过长的问题",
+    status: "interrupted",
+    startedAt: "2026-11-01T00:03:00.000Z",
+    completedAt: "2026-11-01T00:03:05.000Z",
+    error: "The turn was cancelled.",
+  });
+
+  const dashboard = await get<{ sessions: Array<{ id: string; status: string; preview: string }> }>(url, token, "/api/dashboard");
+  const row = dashboard.body.sessions.find((session) => session.id === "conversation-cancelled");
+  assert.ok(row, "the dashboard lists the cancelled conversation");
+  assert.equal(row.status, "cancelled");
+  assert.match(row.preview, /直接说“继续”/);
+  assert.doesNotMatch(row.preview, /异常中断|The turn was cancelled|Worker 执行失败/);
+
+  const session = await get<{ turns: Array<{ error?: string; errorSummary?: string; errorCancelled?: boolean }> }>(
+    url,
+    token,
+    "/api/sessions/conversation-cancelled",
+  );
+  assert.equal(session.body.turns[0]?.error, "The turn was cancelled.");
+  assert.equal(session.body.turns[0]?.errorCancelled, true);
+  assert.match(session.body.turns[0]?.errorSummary ?? "", /先停/);
+});
+
 test("a hidden conversation keeps its name in the list of hidden conversations", async (t) => {
   // The list of hidden conversations is how the owner restores one. Its
   // title is the last thing said there; "hidden conversation" is only the
@@ -572,6 +604,36 @@ test("an approval carries the reason of the step that waits, and a failed run wi
   const unexplained = await get<{ status: string; messages: Array<{ text: string }> }>(url, token, `/api/sessions/${bare.id}`);
   assert.equal(unexplained.body.status, "failed");
   assert.match(unexplained.body.messages.at(-1)?.text ?? "", /没有记录具体失败原因/);
+});
+
+test("a failed run's preview and task record show the concrete failure detail, not the runtime wrapper", async (t) => {
+  // The owner reads why a run stopped in the sidebar and in the task record;
+  // the runtime's "Agent execution failed:" wrapper belongs in the trace.
+  // 所有者在侧栏与任务记录里读到 Run 为什么停下；运行时的 "Agent execution failed:"
+  // 包装只留在轨迹里。
+  const { url, token, dataDirectory } = await companion(t);
+  const run = await queuedRun(dataDirectory, "在本地完成请求");
+  const detail = "Autonomy budget exceeded: unattended mode auto-disabled (Token 用量达到预算上限（实时已用 5,065,513 / 上限 5,000,000）)";
+  const raw = `Agent execution failed: ${detail}`;
+  await journalEvents(dataDirectory, [
+    {
+      type: "execution.failed",
+      runId: run.id,
+      payload: {
+        stepId: "draft",
+        message: raw,
+        report: { providerId: "native", agentId: "worker", category: "budget_exceeded", signature: "autonomy-budget-exceeded", detail },
+      },
+    },
+    { type: "run.status_changed", runId: run.id, payload: { status: "failed", activeStepId: "draft", reason: raw } },
+  ]);
+
+  const session = await get<{ preview: string; messages: Array<{ text: string }> }>(url, token, `/api/sessions/${run.id}`);
+  assert.match(session.body.preview, /Token 用量达到预算上限/);
+  assert.doesNotMatch(session.body.preview, /Agent execution failed|Autonomy budget exceeded/);
+  const failureMessage = session.body.messages.at(-1)?.text ?? "";
+  assert.match(failureMessage, /Token 用量达到预算上限/);
+  assert.doesNotMatch(failureMessage, /Agent execution failed|Autonomy budget exceeded|重试预算/);
 });
 
 test("the trace names the category of a failure, the tool of a tool event and the reason of a decision", async (t) => {

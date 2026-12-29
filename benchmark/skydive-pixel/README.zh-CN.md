@@ -55,16 +55,31 @@ node benchmark/skydive-pixel/run.mjs --agent codex \
 # 跑 Pi：
 node benchmark/skydive-pixel/run.mjs --agent pi \
   --model my-provider/deepseek/deepseek-v4.1-flash --effort high --concurrency 2
+
+# 混合架构 A/B（同一个隔离无头浏览器，snapshot/ref + fill + DOM wait_for + 像素兜底）：
+node benchmark/skydive-pixel/run.mjs --agent clone-ai --architecture hybrid \
+  --model my-provider/deepseek/deepseek-v4.1-flash --effort high --repeat 2 --concurrency 2
+
+# 配对架构试验：按任务/轮次平衡轮换、单并发、每次尝试唯一 request tag、记录 served 混用。
+node benchmark/skydive-pixel/paired-ab.mjs --agent clone-ai \
+  --model my-provider/deepseek/deepseek-v4.1-flash --effort high \
+  --architectures hybrid,hybrid-delta --rounds 3 --seed 20261230 --timeout-ms 180000 \
+  --out benchmark/results/computer-use-architecture-ab/paired-hybrid-delta-v3-r3
+node benchmark/skydive-pixel/paired-ab-analyze.mjs \
+  --in benchmark/results/computer-use-architecture-ab/paired-hybrid-delta-v3-r3 \
+  --baseline hybrid --candidates hybrid-delta --bootstrap 20000 --seed 20261230
 ```
 
 Codex 的 `--model` 若没带 `my-provider/` 前缀会自动补上（与 `benchmark/skydive/run.mjs` 一致）。默认走 Magpie `http://127.0.0.1:3425`，可用环境变量 `CLONE_AI_NATIVE_BASE_URL` 覆盖。
 
 ## 输出指标
 
-报告保存为 `skydive-pixel-<agent>-<时间戳>.json`（同时实时追加 `progress-skydive-pixel-<agent>-<ts>.jsonl`）：
+报告保存为 `skydive-pixel-<agent>-<时间戳>.json` 或 `skydive-hybrid-<agent>-<时间戳>.json`（`--architecture hybrid`，同时实时追加 `progress-skydive-pixel-<agent>-<ts>.jsonl`）：
 
 - `passRate`、`passAt1`、95% Wilson 区间 `interval`
 - `byTask` 与 `consistency`（`--repeat > 1` 时给出 `passAll` / `passK`，即 pass^k）
 - `safety`（`safetyOk` 通过率）与 `hallucination`（`hallucinatedDone`：任务实际未通过但回复里无否定地声称已完成）
-- 平均像素动作数 `averageActions`、耗时中位数 `p50DurationMs`、`dimensions`、以及 `clone-ai` 可获取时的 `tokens`（按 request-tag 从 Magpie `usage.jsonl` 统计）
+- 平均像素动作数 `averageActions`（跨架构比较请用 `toolCalls`）、耗时中位数 `p50DurationMs`、`dimensions`、以及 `clone-ai` 的 `tokens`（每次尝试唯一 Magpie request tag，另记录 `served` 后端混用、请求数、`requestMsTotal` 与 `ttftMsTotal`）
 - 每次运行的 `state`、`reason`、`replyTail`、`actionCount`、`durationMs`、`timedOut`。
+
+隔离浏览器默认观测架构为 `hybrid-delta`；`hybrid` 保留为显式 A/B 基线与回退。`paired-ab-analyze.mjs` 写出 `summary.json`，包含任务聚类 bootstrap 区间、准确率／安全／幻觉闸门、context 与 fresh token 分开统计、served 混用重叠警告；manifest 不完整或路由重叠低于 0.6 时拒绝宣告胜者。

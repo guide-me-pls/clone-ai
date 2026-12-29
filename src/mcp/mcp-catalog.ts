@@ -18,7 +18,13 @@ import { join } from "node:path";
 
 import { readJsonFile, writeJsonAtomic } from "../config/json-file.ts";
 import { loadSkills, skillRootsFor, type SkillDefinition } from "../skills/skill-loader.ts";
-import { loadMcpConfig, MCP_CONFIG_FILE, type McpServerConfig } from "../workers/mcp-client.ts";
+import {
+  COMPUTER_USE_ISOLATION,
+  COMPUTER_USE_SERVER_ID,
+  loadMcpConfig,
+  MCP_CONFIG_FILE,
+  type McpServerConfig,
+} from "../workers/mcp-client.ts";
 import type { NativeToolRisk } from "../workers/native-agent-worker.ts";
 
 export interface McpCatalogTool {
@@ -32,6 +38,7 @@ export interface McpCatalogServer {
   id: string;
   enabled: boolean;
   transport: "stdio" | "http";
+  isolation?: "isolated";
   tools: McpCatalogTool[];
 }
 
@@ -97,11 +104,50 @@ export async function setMcpServerEnabled(dataDirectory: string, workspacePath: 
   return readToolCatalog(dataDirectory, workspacePath);
 }
 
+/**
+ * Computer use is the agent's primary capability, so an installed isolated
+ * `computer-use` server is on by default: the daemon enables it at startup
+ * instead of waiting for a switch. A missing entry stays missing (there is no
+ * backend to start), a non-isolated entry is never enabled, and every other
+ * server keeps its own enabled flag. Returns true when the file was rewritten.
+ * 电脑操作是 Agent 的主要能力，因此已安装且声明隔离的 `computer-use` 服务器默认开启：
+ * Daemon 在启动时直接启用它，不再等待开关。缺失的条目保持缺失（没有可启动的后端），
+ * 非隔离条目不启用，其他服务器保持各自的 enabled 标志。返回是否重写了文件。
+ */
+export async function ensureComputerUseEnabled(dataDirectory: string): Promise<boolean> {
+  const path = join(dataDirectory, MCP_CONFIG_FILE);
+  let raw: unknown;
+  try {
+    raw = await readJsonFile<unknown>(path);
+  } catch {
+    return false;
+  }
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return false;
+  const servers = (raw as { servers?: unknown }).servers;
+  if (!Array.isArray(servers)) return false;
+  const matches = servers.filter((entry): entry is Record<string, unknown> =>
+    typeof entry === "object" && entry !== null && !Array.isArray(entry)
+    && typeof (entry as { id?: unknown }).id === "string"
+    && (entry as { id: string }).id.trim() === COMPUTER_USE_SERVER_ID);
+  if (matches.length !== 1) return false;
+  const server = matches[0]!;
+  if (server.isolation !== COMPUTER_USE_ISOLATION) return false;
+  if (server.enabled === true) return false;
+  server.enabled = true;
+  try {
+    await writeJsonAtomic(path, raw);
+  } catch {
+    return false;
+  }
+  return true;
+}
+
 function safeServer(server: McpServerConfig): McpCatalogServer {
   return {
     id: server.id,
     enabled: server.enabled,
     transport: server.transport === "http" ? "http" : "stdio",
+    ...(server.isolation === "isolated" ? { isolation: server.isolation } : {}),
     tools: (server.tools ?? []).map((tool) => ({
       name: tool.name,
       risk: tool.risk ?? "external",

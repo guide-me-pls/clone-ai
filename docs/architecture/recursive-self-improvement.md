@@ -13,7 +13,7 @@ time, with every improvement visible, reversible and approved by the owner.
 
 **Non-goals** (each with its reason):
 
-- *No self-modification of code, prompts, authority policy or sandbox rules.*
+- *No self-modification of code, prompts, authority policy or execution boundaries.*
   The Kernel's guarantees (approval, path gateway, verification) are only
   trustworthy because the thing being improved cannot edit them. A loop that
   could would let one bad lesson widen its own permissions.
@@ -130,7 +130,7 @@ pattern; revisit it with real data.
 ## 8. Phasing
 
 1. **Attribution (read-only).** Projection of §4, surfaced in the desktop
-   **审计与评估 → 改进建议** view.
+   **审计与轨迹 → 改进建议** view.
    Value: shows whether the idea is worth continuing before anything else is
    built. Needs no new events.
 2. **Lifecycle suggestions.** §5 rules surfaced in the memory UI as owner
@@ -165,7 +165,7 @@ src/improvement/improvement-service.ts
    dismiss()  -> improvement.dismissed
    ^
    |  background maintenance loop (companion-server), before the idle sweep
-   |  Desktop: 设置 → 审计与评估 → 改进建议 (approve / dismiss)
+   |  Desktop: 设置 → 审计与轨迹 → 改进建议 (approve / dismiss)
    |  API: GET /api/improvement, POST /api/improvement/suggestions/:id/(approve|dismiss)
 ```
 
@@ -181,8 +181,8 @@ Decisions and reasons:
 - **The loop only changes memories**, via the governed path, so archive/restore
   keep every change reversible. It has no route to code, prompts or policy.
 - **Kill switch:** `CLONE_AI_IMPROVEMENT=0` stops sweeps; approved memories still work.
-- **Not built:** a desktop UI for suggestions (use the CLI or API for now),
-  supersession of overlapping memories, and the automated benchmark gate.
+- **Not built:** supersession of overlapping memories and the automated
+  benchmark gate.
 
 ## 11. What changed after the first loop shipped
 
@@ -194,10 +194,10 @@ the analysis depends on:
   journals a `memory.conversation.requested` event plus the owner's text as
   evidence; the maintenance loop drains them oldest-first into ordinary review
   candidates. Assistant text is never cited. It has its own worker and pipeline.
-  The native loop currently does not call `record()`, so this path is not yet fed
-  in production; restoring that call is a repair-lane task. Mining costs a model
-  call per turn, so it runs only for turns carrying a durable-statement signal
-  under `filtered`, and every turn under `all`.
+  The native loop calls `recordConversationTurn` from
+  `src/application/run-main-query.ts`, so owner turns feed this path. Mining
+  costs a model call per turn, so it runs only for turns carrying a
+  durable-statement signal under `filtered`, and every turn under `all`.
 - **Memory push** (`src/main-agent/memory-push.ts`). Reviewed memories matching
   the owner's message are compiled into the Main Agent's system prompt for that
   turn (same boundary as worker dispatch: summaries only, bounded, secrets
@@ -257,8 +257,8 @@ CLONE_AI_NATIVE_BASE_URL=<http://host:port>
 CLONE_AI_NATIVE_API_KEY=<optional>
 ```
 
-With no model configured the factory returns nothing and the registry keeps
-using the sandboxed CLI workers. Verified end to end against a local
+With no model configured the native worker is unavailable; configure a model
+account in 设置 → 模型与账号. Verified end to end against a local
 OpenAI-compatible gateway: the worker listed the empty workspace, wrote
 `out/hello.txt`, read it back, and stopped — every call passing the scope gate.
 
@@ -271,11 +271,13 @@ OpenAI-compatible gateway: the worker listed the empty workspace, wrote
   (`dedupeContext`). Token overlap does not catch changed values; the trade-off
   log records that limit.
 - **Conversation learning on by default** — `CLONE_AI_MEMORY_MINING`: unset
-  (`filtered`) mines conversation turns carrying a durable-statement signal
-  (once `record()` is wired) and leaves task mining silent; `off` silences both
-  paths; `all` mines every task and conversation turn.
+  (`filtered`) mines conversation turns carrying a durable-statement signal and
+  leaves task mining silent; `off` silences both paths; `all` mines every task
+  and conversation turn.
 - **Connectors** — calendar (ICS file or https URL) and email (IMAP, read-only),
-  both reporting why they cannot run instead of appearing empty.
+  both reporting why they cannot run instead of appearing empty; governed
+  action connectors add a SMTP email send action behind exact approval and a
+  Kernel receipt.
 - **Chat attachments** — images validated by signature, passed to the session
   prompt, never written to the workspace.
 - **Attention list** — `GET /api/attention` composes commitments, review items,

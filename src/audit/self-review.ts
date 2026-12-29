@@ -26,6 +26,7 @@ import { recordUsage } from "../observability/usage.ts";
 import { readNativeMainAgentEndpoint, readPersistedMainAgentEndpoint } from "../main-agent/native-runtime.ts";
 import { parseUsage } from "../workers/openai-compatible-client.ts";
 import { chatCompletionsUrl } from "../workers/api-endpoint.ts";
+import { redactSecretsInText } from "../core/secret-redaction.ts";
 import { CloneConfigStore } from "../config/clone-config.ts";
 import { resolveClonePaths } from "../config/clone-home.ts";
 import { isEffortLevel } from "../workers/effort.ts";
@@ -169,7 +170,7 @@ async function askModel(system: string, prompt: string, dataDirectory: string): 
       model: endpoint.model,
       messages: [
         { role: "system", content: system },
-        { role: "user", content: prompt },
+        { role: "user", content: redactSecretsInText(prompt) },
       ],
       stream: false,
     }),

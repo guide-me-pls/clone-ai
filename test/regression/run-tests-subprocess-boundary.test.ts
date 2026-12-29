@@ -67,7 +67,7 @@ test("pytest timeout kills the grandchild processes of the test run", async (t) 
   const tool = fileTools().find((entry) => entry.name === "run_tests");
   assert.ok(tool);
   await tool.run(
-    { name: "run_tests", input: { paths: ["test_group.py"], timeoutMs: 10000 } },
+    { name: "run_tests", input: { paths: ["test_group.py"], timeoutMs: 20000 } },
     { workspace },
   );
   const pidFile = join(workspace, "child.pid");

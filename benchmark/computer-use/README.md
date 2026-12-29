@@ -33,6 +33,24 @@ Qualify references (requires Chrome, no model):
 node benchmark/computer-use/verify.mjs
 ```
 
+Provider-free isolated-browser speed microbenchmark (real Chrome and a local loopback fixture; compares the old single-action path with `act`/`wait_for`):
+```sh
+node --experimental-strip-types benchmark/computer-use/isolated-browser-speed.ts
+```
+
+Provider-free causal timeline benchmark (checks per-action transitions, no-op detection, semantic/visual classification, raw state recall and local overhead):
+```sh
+node --experimental-strip-types benchmark/computer-use/isolated-browser-timeline.ts
+```
+
+Paired real-model A/B on the same production isolated-browser executor (run for each tier and each `--timeline off|on`, then aggregate):
+```sh
+node benchmark/computer-use/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --backend isolated-browser --timeline off --tier dev --timeout-ms 240000 --out benchmark/results/computer-use-timeline-ab
+node benchmark/computer-use/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --backend isolated-browser --timeline on --tier dev --timeout-ms 240000 --out benchmark/results/computer-use-timeline-ab
+node benchmark/computer-use/compare-timeline-ab.mjs benchmark/results/computer-use-timeline-ab
+```
+The aggregation writes `summary.json` with paired pass counts, wall-time deltas, bootstrap 95% CI, sign test, calls and actions.
+
 Run an agent:
 ```sh
 MODEL="my-provider/deepseek/deepseek-v4.1-flash"

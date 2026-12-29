@@ -8,6 +8,8 @@
   "cases": [
     {
       "id": "yqO1Wx47wE-0",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "image": "images/osworld-g-hard/yqO1Wx47wE.png",
       "size": [1920, 1080],
       "instruction": "Drag the \"Saturation\" slider to the far right in the \"Adjustments and Effects\" window under the \"Video Effects\" tab in VLC media player.",
@@ -16,6 +18,8 @@
     },
     {
       "id": "DDWOR3T8WC-0",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "image": "images/osworld-g-hard/DDWOR3T8WC.png",
       "size": [1920, 1080],
       "instruction": "Click the right end of the slider on the buttom-right of the screen to set the zoom level to maximum",
@@ -24,6 +28,8 @@
     },
     {
       "id": "UWWK2JG13A-2",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "image": "images/osworld-g-hard/UWWK2JG13A.png",
       "size": [1920, 1080],
       "instruction": "Click on the lower right corner of cell in the 9th column and 27th row (this cell is labeled as I27)",
@@ -32,6 +38,8 @@
     },
     {
       "id": "o8viNr8L1u-0",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "image": "images/osworld-g-hard/o8viNr8L1u.png",
       "size": [1280, 720],
       "instruction": "Click on the start point of drag on selecting the fourth row(the line containing '4. Nobu') in the text file",
@@ -40,6 +48,8 @@
     },
     {
       "id": "yovSxyKnIa-0",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "image": "images/osworld-g-hard/yovSxyKnIa.png",
       "size": [1920, 1080],
       "instruction": "Place the cursor immediately after the number \"1\" in the JSON file opened in the text editor window.",
@@ -48,6 +58,8 @@
     },
     {
       "id": "IIUBVIO06D-4",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "image": "images/osworld-g-hard/IIUBVIO06D.png",
       "size": [1920, 1080],
       "instruction": "Move your mouse to the zoom control bar (the horizontal or vertical line that lets you make things bigger or smaller on your screen), find the point that's about 30% of the way from the minimum end, and press the left mouse button once.",
@@ -56,6 +68,8 @@
     },
     {
       "id": "4NVKY1C69O-1",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "image": "images/osworld-g-hard/4NVKY1C69O.png",
       "size": [1920, 1080],
       "instruction": "Click the 'x' button to close the opened settings on the right side of the application",
@@ -64,6 +78,8 @@
     },
     {
       "id": "0ombUjVVAI-0",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "image": "images/osworld-g-hard/0ombUjVVAI.png",
       "size": [1280, 720],
       "instruction": "Increase the value in the 'Spacing' field in the 'Brush' section on the right sidebar of the GIMP window by click on the up arrow on the right side of the field.",
@@ -72,6 +88,8 @@
     },
     {
       "id": "2TeQ48aM48-3",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "image": "images/osworld-g-hard/2TeQ48aM48.png",
       "size": [1920, 1080],
       "instruction": "The start point to click and drag from the beginning of the user's information 'user@user-virtual-machine' in the Terminal window.",
@@ -80,6 +98,8 @@
     },
     {
       "id": "LKmqKFROXk-2",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "image": "images/osworld-g-hard/LKmqKFROXk.png",
       "size": [1280, 720],
       "instruction": "Click the 'X' button in the update notification popup at the bottom right corner of the Visual Studio Code window.",
@@ -88,6 +108,8 @@
     },
     {
       "id": "KBF8QQ7CCW-1",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "image": "images/osworld-g-hard/KBF8QQ7CCW.png",
       "size": [1920, 1080],
       "instruction": "Move your mouse to the bottom right corner of your screen where you'll find a horizontal line or bar (this is the zoom slider). Find the point that's about 70% of the way from the left end to the right end of this slider, and press the left mouse button once.",
@@ -96,6 +118,8 @@
     },
     {
       "id": "R5CJC9VSAF-3",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "image": "images/osworld-g-hard/R5CJC9VSAF.png",
       "size": [1920, 1080],
       "instruction": "Look at the middle-left portion of the screen where you'll see a colorful chart with many vertical colored bars. Find the bottom right corner of this chart, where there should be a small square or dot.",
@@ -104,6 +128,8 @@
     },
     {
       "id": "5NVELD6PT4-0",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "image": "images/osworld-g-hard/5NVELD6PT4.png",
       "size": [1920, 1080],
       "instruction": "Click the letter \"t\" in the word \"virtual\" in the terminal window.",
@@ -112,6 +138,8 @@
     },
     {
       "id": "5Q21KgN00f-0",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "image": "images/osworld-g-hard/5Q21KgN00f.png",
       "size": [1920, 1080],
       "instruction": "Click the \"X\" button on the \"Add-ons Manager\" tab in Mozilla Thunderbird to close it.",
@@ -120,6 +148,8 @@
     },
     {
       "id": "X0E85ITYFJ-0",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "image": "images/osworld-g-hard/X0E85ITYFJ.png",
       "size": [1920, 1080],
       "instruction": "Look at the bottom left corner of your screen and find the word \"Preview\". To the left of this word, there's a small square (this is likely a checkbox). Move your mouse pointer to this small square and press the left mouse button once.",
@@ -128,6 +158,8 @@
     },
     {
       "id": "Ak6Dn4Q3D8-0",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "image": "images/osworld-g-hard/Ak6Dn4Q3D8.png",
       "size": [1280, 720],
       "instruction": "Click the start point (on the most left side) in the VLC media player's control bar to replay from the beginning.",
@@ -136,6 +168,8 @@
     },
     {
       "id": "5TLJMXTVRF-2",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "image": "images/osworld-g-hard/5TLJMXTVRF.png",
       "size": [1920, 1080],
       "instruction": "Click on the downward-pointing triangle beside a button showing a capital 'A' with a red underline in the upper toolbar",
@@ -144,6 +178,8 @@
     },
     {
       "id": "CFCohPPz5C-1",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "image": "images/osworld-g-hard/CFCohPPz5C.png",
       "size": [1920, 1080],
       "instruction": "Click on the full stop \".\" after the text \"Best viewed zoomed in\" on the bottom of the figure",
@@ -152,6 +188,8 @@
     },
     {
       "id": "YEDiHTZ1TV-0",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "image": "images/osworld-g-hard/YEDiHTZ1TV.png",
       "size": [1280, 720],
       "instruction": "Click on the third dot from the left in the password field of the \"Authentication Required\" popup.",
@@ -160,6 +198,8 @@
     },
     {
       "id": "F3Tq2CIYu2-0",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "image": "images/osworld-g-hard/F3Tq2CIYu2.png",
       "size": [1920, 1080],
       "instruction": "Click the \"X\" button at the top-right corner of the pop-up window in the browser.",

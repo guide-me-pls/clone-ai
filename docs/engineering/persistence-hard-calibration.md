@@ -105,7 +105,7 @@ node benchmark/persistence-hard/run.mjs --regrade benchmark/results/persistence-
 - Worktree `/private/tmp/clone-ai-hard-calib`, branch
   `codex/persistence-hard-calibration`, starting commit `8e9a6ee` (origin/main
   including PR #95, #97, #98).
-- Ran `node benchmark/ui-hard/verify.mjs` outside sandbox (headless Chrome):
+- Ran `node benchmark/ui-hard/verify.mjs` with host permissions (headless Chrome):
   `Qualified: 18/18` on manifest `2026-12-28.hard-holdout.18.5`.
 - Audited all 8 failing entries (4 Clone AI + 4 Pi) in the saved JSONs; ran each
   candidate grader against both positive controls (manifest `calibration.positive`

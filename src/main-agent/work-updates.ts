@@ -17,6 +17,8 @@
 import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { failureDetailForOwner } from "../core/failure-display.ts";
+
 export interface WorkUpdate {
   id: string;
   runId: string;
@@ -75,5 +77,6 @@ export async function readWorkUpdates(dataDirectory: string, limit = 50): Promis
 export function describeWorkUpdate(update: WorkUpdate): string {
   const label = { completed: "已完成", failed: "失败", cancelled: "已取消", waiting_review: "等待你复核" }[update.status];
   const evidence = update.evidenceCount > 0 ? `，${update.evidenceCount} 条证据` : "";
-  return `任务「${update.title}」${label}${update.summary ? `：${update.summary}` : ""}${evidence}。`;
+  const summary = update.status === "failed" ? failureDetailForOwner(update.summary) : update.summary;
+  return `任务「${update.title}」${label}${summary ? `：${summary}` : ""}${evidence}。`;
 }

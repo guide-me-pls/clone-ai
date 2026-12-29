@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import type { JournalEvent, MemoryCandidate, MemorySensitivity, MemoryType, OwnerDecisionNotifier, Run, Task, VerificationResult } from "./core/contracts.ts";
 import type { Scope } from "./authority/scope.ts";
 import { EFFORT_LEVELS, MAX_EFFORT_LENGTH, normalizeEffort } from "./workers/effort.ts";
-import { describeFailureForOwner } from "./core/failure-display.ts";
+import { describeFailureForOwner, failureDetailForOwner } from "./core/failure-display.ts";
 import { appendWorkUpdate, describeWorkUpdate, readWorkUpdates } from "./main-agent/work-updates.ts";
 import { createJournalStore } from "./core/sqlite-journal.ts";
 import { replay } from "./core/run-state.ts";
@@ -30,7 +30,14 @@ import { MAIN_AGENT_HISTORY_TURNS } from "./main-agent/native-runtime.ts";
 import { MainAgentBusyError } from "./main-agent/prompt-lock.ts";
 import { MainAgentCapacityError } from "./main-agent/main-agent-slots.ts";
 import { conversationIdOf, MAIN_AGENT_DEFAULT_CONVERSATION_ID, parseConversationId } from "./main-agent/conversation.ts";
-import { readConversationTitles, refreshConversationTitle, scheduleConversationTitle, type ConversationTitleRecord } from "./main-agent/conversation-title.ts";
+import {
+  cleanManualConversationTitle,
+  readConversationTitles,
+  refreshConversationTitle,
+  renameConversationTitle,
+  scheduleConversationTitle,
+  type ConversationTitleRecord,
+} from "./main-agent/conversation-title.ts";
 import { abortActiveTurn, enqueueActiveTurnInput, listActiveDesktopTurns } from "./main-agent/active-turn-input.ts";
 import { forkConversation } from "./main-agent/conversation-fork.ts";
 import { compactMainAgentConversation, readManualCompaction } from "./main-agent/manual-compaction.ts";
@@ -106,7 +113,9 @@ import { uiStrings } from "./desktop/ui-locale.ts";
 import { MAX_VOICE_REFINE_INPUT_CHARS, readVoiceTranscriptLog, refineVoiceTranscript } from "./desktop/voice-refine.ts";
 import { createIdleSleepGuard, type IdleSleepGuard } from "./desktop/idle-sleep-guard.ts";
 import { readConnectorSettings, writeConnectorSettings } from "./connectors/connector-registry.ts";
-import { readToolCatalog, setMcpServerEnabled } from "./mcp/mcp-catalog.ts";
+import { readActionConnectorSettings, writeActionConnectorSettings } from "./connectors/action-connector-registry.ts";
+import { readEmailConnectorStatus, saveEmailConnector } from "./connectors/email-connector-setup.ts";
+import { ensureComputerUseEnabled, readToolCatalog, setMcpServerEnabled } from "./mcp/mcp-catalog.ts";
 import { installMcpServer, probeNpmPackage, removeMcpServer } from "./mcp/mcp-installer.ts";
 import { MCP_REGISTRY, resolveRegistryServer, searchMcpRegistry } from "./mcp/mcp-registry.ts";
 import {
@@ -359,11 +368,18 @@ async function recordWorkUpdate(
   const title = (typeof rawTitle === "string" ? rawTitle : steps[0]?.title) ?? "未命名任务";
   const evidenceCount = events.filter((event) => event.type === "evidence.recorded").length;
   const failure = events.find((event) => event.type === "execution.failed");
-  const reason = failure === undefined ? run.failureReason : String(asRecord(failure.payload).message ?? "");
+  const failurePayload = asRecord(failure?.payload);
+  const report = asRecord(failurePayload.report);
+  const detail = typeof report.detail === "string" && report.detail.trim().length > 0
+    ? report.detail
+    : typeof failurePayload.message === "string" && failurePayload.message.trim().length > 0
+      ? failurePayload.message
+      : run.failureReason;
+  const reason = failureDetailForOwner(detail);
   const summary = status === "completed"
     ? `完成 ${steps.length || 1} 个步骤`
-    : reason !== undefined && reason.length > 0
-      ? reason.split("\n")[0]!.slice(0, 160)
+    : reason.length > 0
+      ? reason.slice(0, 160)
       : "";
   await appendWorkUpdate(dataDirectory, {
     id: `${runId}:${status}`,
@@ -486,6 +502,10 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
   });
   const dataDirectory = paths.dataDirectory;
   const workspacePath = paths.workspacePath;
+  // Computer use is on by default: an installed isolated backend is enabled
+  // when the daemon starts, without waiting for a switch.
+  // 电脑操作默认开启：已安装的隔离后端在 Daemon 启动时启用，不等待开关。
+  await ensureComputerUseEnabled(dataDirectory);
   // A previous desktop crash may have left a turn in `started`; record that
   // outcome before a new daemon accepts more work.
   // 上一次桌面崩溃可能留下 `started` 回合；新 Daemon 接活前先把这次结果记下来。
@@ -958,6 +978,7 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
         agents: [
           { id: "native", title: "Native worker", command: "in-process", installed: true, installable: false },
         ],
+        activeProviders: providers.ids(),
         memoryGovernance,
         improvement,
         reportRunner,
@@ -1369,6 +1390,7 @@ async function handleRequest(
     sessions: SessionStore;
     agentSettings: WorkerSettingsStore;
     agents: Array<{ id: string; title: string; command: string; installed: boolean; installable: boolean }>;
+    activeProviders: string[];
     memoryGovernance: MemoryGovernance;
     improvement: ImprovementService;
     reportRunner?: DailyReportRunner;
@@ -2647,24 +2669,32 @@ async function handleRequest(
         });
         return;
       }
-      // Applying a gateway model also pins the endpoint: the model id alone was
-      // not enough for an app whose environment is empty.
-      // 应用网关模型时同时固定端点：对一台环境为空的 App，只有模型 id 是不够的。
+      // Applying a gateway model also pins the endpoint and the profile: the
+      // model id alone was not enough for an app whose environment is empty,
+      // and the runtime resolves the first main-capable profile — writing only
+      // the legacy mainAgentModel would leave another profile (for example a
+      // Codex config that points at Magpie) as the next turn's model.
+      // 应用网关模型时同时固定端点与 Profile：对一台环境为空的 App，只有模型 id 是不够的；
+      // 运行时解析的是第一个可承担 main 的 Profile，只写 legacy mainAgentModel 会让别的
+      // Profile（例如指向 Magpie 的 Codex 配置）继续作为下一回合的模型。
       const current = await context.config.get();
       const existing = (current.modelProfiles ?? []).find((entry) => entry.id === "magpie" && entry.enabled !== false);
-      const updatedProfiles = existing === undefined
-        ? undefined
-        : [
-          { ...existing, model: reference },
-          ...(current.modelProfiles ?? []).filter((entry) => entry.id !== "magpie"),
-        ];
-      const legacyFields = updatedProfiles === undefined
-        ? { mainAgentModel: reference, mainAgentBaseUrl: gateway.endpoint }
-        : profileLegacyFields(updatedProfiles[0]!);
+      const profile: ModelProfile = existing === undefined
+        ? {
+          id: "magpie",
+          label: "Magpie",
+          baseUrl: gateway.endpoint,
+          model: reference,
+          models: gateway.models.map((model) => model.id),
+          uses: ["main", "worker"],
+          enabled: true,
+        }
+        : { ...existing, model: reference };
+      const profiles = [profile, ...(current.modelProfiles ?? []).filter((entry) => entry.id !== "magpie")];
       sendJson(response, 200, {
         config: publicConfig(await context.config.update({
-          ...(updatedProfiles === undefined ? {} : { modelProfiles: updatedProfiles }),
-          ...legacyFields,
+          modelProfiles: profiles,
+          ...profileLegacyFields(profile),
         })),
         gateway: await inspectMagpieGateway(),
       });
@@ -2855,7 +2885,11 @@ async function handleRequest(
       }
       if (method === "GET" && url.pathname === "/api/audit") {
         const records = await audit.loadAudits(context.journal, { gateway, deletedRunIds });
-        sendJson(response, 200, { summary: audit.summarizeAudits(records), records: records.slice(-200).reverse() });
+        sendJson(response, 200, {
+          summary: audit.summarizeAudits(records),
+          records: records.slice(-200).reverse(),
+          activeProviders: context.activeProviders,
+        });
         return;
       }
       const one = /^\/api\/audit\/([^/]+)$/.exec(url.pathname);
@@ -3008,21 +3042,61 @@ async function handleRequest(
     // Declarations only. A connector's target is a path the owner chose; the
     // env list holds variable names, so nothing here can carry a credential.
     // 只返回声明。target 是所有者选定的路径；env 只有变量名，因此这里不可能携带凭据。
-    sendJson(response, 200, { connectors: await readConnectorSettings(context.dataDirectory) });
+    sendJson(response, 200, {
+      connectors: await readConnectorSettings(context.dataDirectory),
+      actions: await readActionConnectorSettings(context.dataDirectory),
+    });
     return;
   }
 
   if (request.method === "PUT" && url.pathname === "/api/connectors") {
     const body = await readJsonBody(request);
     const entries = Array.isArray(body.connectors) ? body.connectors : undefined;
-    if (entries === undefined) {
-      sendJson(response, 400, { error: "Provide a connectors array." });
+    const actions = Array.isArray(body.actions) ? body.actions : undefined;
+    if (body.connectors !== undefined && entries === undefined) {
+      sendJson(response, 400, { error: "connectors must be an array." });
+      return;
+    }
+    if (body.actions !== undefined && actions === undefined) {
+      sendJson(response, 400, { error: "actions must be an array." });
+      return;
+    }
+    if (entries === undefined && actions === undefined) {
+      sendJson(response, 400, { error: "Provide a connectors or actions array." });
       return;
     }
     try {
-      sendJson(response, 200, { connectors: await writeConnectorSettings(context.dataDirectory, entries) });
+      if (entries !== undefined) await writeConnectorSettings(context.dataDirectory, entries);
+      if (actions !== undefined) await writeActionConnectorSettings(context.dataDirectory, actions);
+      sendJson(response, 200, {
+        connectors: await readConnectorSettings(context.dataDirectory),
+        actions: await readActionConnectorSettings(context.dataDirectory),
+      });
     } catch (error: unknown) {
       sendJson(response, 400, { error: error instanceof Error ? error.message : "Invalid connector declaration." });
+    }
+    return;
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/connectors/email") {
+    sendJson(response, 200, await readEmailConnectorStatus(context.dataDirectory));
+    return;
+  }
+
+  if (request.method === "POST" && url.pathname === "/api/connectors/email") {
+    const body = await readJsonBody(request);
+    try {
+      sendJson(response, 200, await saveEmailConnector(context.dataDirectory, {
+        ...(typeof body.provider === "string" ? { provider: body.provider } : {}),
+        email: typeof body.email === "string" ? body.email : "",
+        ...(typeof body.password === "string" ? { password: body.password } : {}),
+        ...(typeof body.host === "string" ? { host: body.host } : {}),
+        ...(typeof body.port === "number" ? { port: body.port } : {}),
+        ...(typeof body.secure === "boolean" ? { secure: body.secure } : {}),
+        ...(typeof body.startTls === "boolean" ? { startTls: body.startTls } : {}),
+      }));
+    } catch (error: unknown) {
+      sendJson(response, 400, { error: error instanceof Error ? error.message : "Invalid email connector configuration." });
     }
     return;
   }
@@ -4128,6 +4202,7 @@ async function handleRequest(
         error: message,
         errorSummary: display.summary,
         errorGuidance: display.guidance,
+        errorCancelled: display.cancelled,
       });
     } finally {
       if (keepaliveTimer !== undefined) clearInterval(keepaliveTimer);
@@ -4257,7 +4332,50 @@ async function handleRequest(
       sendJson(response, 404, { error: "This session was removed from the local conversation list." });
       return;
     }
+    const { events } = await context.runtimeView.get();
+    const parentConversationId = mainAgentRunConversations(events).get(runId);
+    if (parentConversationId !== undefined && await context.sessions.isConversationDeleted(parentConversationId)) {
+      sendJson(response, 404, { error: "This conversation was hidden together with its tasks." });
+      return;
+    }
     sendJson(response, 200, await buildSession(context.dataDirectory, runId, await context.agentSettings.get(), () => context.runtimeView.get(), context.workspacePath));
+    return;
+  }
+  if (request.method === "PATCH" && sessionMatch?.[1] !== undefined) {
+    const runId = decodeURIComponent(sessionMatch[1]);
+    if (!(await isKnownConversation(context.dataDirectory, runId))) {
+      sendJson(response, 400, { error: "Only conversations can be renamed or pinned." });
+      return;
+    }
+    if (await context.sessions.isConversationDeleted(runId)) {
+      sendJson(response, 404, { error: "This conversation was hidden together with its tasks." });
+      return;
+    }
+    const body = await readJsonBody(request);
+    const hasTitle = Object.prototype.hasOwnProperty.call(body, "title");
+    const hasPinned = Object.prototype.hasOwnProperty.call(body, "pinned");
+    if (!hasTitle && !hasPinned) {
+      sendJson(response, 400, { error: "Provide a title or pinned setting." });
+      return;
+    }
+    if (hasPinned && typeof body.pinned !== "boolean") {
+      sendJson(response, 400, { error: "pinned must be a boolean." });
+      return;
+    }
+    if (hasTitle) {
+      if (typeof body.title !== "string" || cleanManualConversationTitle(body.title) === undefined) {
+        sendJson(response, 400, { error: "The title must be non-empty and at most 80 characters." });
+        return;
+      }
+      await renameConversationTitle(context.dataDirectory, runId, body.title);
+    }
+    if (hasPinned) await context.sessions.setConversationPinned(runId, body.pinned as boolean);
+    const stored = hasTitle ? (await readConversationTitles(context.dataDirectory))[runId]?.title : undefined;
+    sendJson(response, 200, {
+      id: runId,
+      ...(stored === undefined ? {} : { title: stored }),
+      ...(hasPinned ? { pinned: body.pinned as boolean } : {}),
+    });
     return;
   }
   if (request.method === "DELETE" && sessionMatch?.[1] !== undefined) {
@@ -4285,8 +4403,22 @@ async function handleRequest(
   const restoreMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/restore$/);
   if (request.method === "POST" && restoreMatch?.[1] !== undefined) {
     const target = decodeURIComponent(restoreMatch[1]);
-    if (await isKnownConversation(context.dataDirectory, target)) await context.sessions.restoreConversation(target);
-    else await context.sessions.restore(target);
+    if (await isKnownConversation(context.dataDirectory, target)) {
+      await context.sessions.restoreConversation(target);
+    } else {
+      const { events } = await context.runtimeView.get();
+      const parentConversationId = mainAgentRunConversations(events).get(target);
+      if (parentConversationId !== undefined && await context.sessions.isConversationDeleted(parentConversationId)) {
+        // Restoring a child task of a hidden conversation restores its parent
+        // first; the selected child itself is also restored if it had been
+        // hidden separately before the parent.
+        // 恢复隐藏对话的子任务时先恢复父对话；若该子任务此前也被单独隐藏，一并恢复它。
+        await context.sessions.restoreConversation(parentConversationId);
+        await context.sessions.restore(target);
+      } else {
+        await context.sessions.restore(target);
+      }
+    }
     sendJson(response, 204, undefined);
     return;
   }
@@ -4582,7 +4714,7 @@ async function buildDashboard(
     const conversationId = derived.get(run.id);
     return {
       ...toSessionSummary(run, tasks, describeRunFailure(run, eventsByRun.get(run.id) ?? []).reason),
-      updatedAtMs: Date.parse(run.updatedAt),
+      updatedAtMs: finiteTimestampMs(run.updatedAt) ?? 0,
       ...(conversationId === undefined ? {} : { conversationId, parentId: conversationId }),
     };
   });
@@ -4600,17 +4732,21 @@ async function buildDashboard(
   const mainChildren = childrenByConversation.get(MAIN_AGENT_SESSION_ID) ?? [];
   const showMainRow = !deletedConversationIds.has(MAIN_AGENT_SESSION_ID)
     && (mainRecords.length > 0 || mainChildren.length > 0 || await hasStoredMainConversation(dataDirectory));
+  const mainFallbackUpdatedAt = showMainRow && mainRecords.length === 0 && mainChildren.length === 0
+    ? (await readConversation(dataDirectory, 1, MAIN_AGENT_SESSION_ID)).at(-1)?.at
+    : undefined;
   const mainRows = showMainRow
-    ? [conversationRow(MAIN_AGENT_SESSION_ID, mainRecords, mainChildren, storedTitles[MAIN_AGENT_SESSION_ID]?.title)]
+    ? [conversationRow(MAIN_AGENT_SESSION_ID, mainRecords, mainChildren, storedTitles[MAIN_AGENT_SESSION_ID]?.title, mainFallbackUpdatedAt)]
     : [];
-  const conversationSessions = [
+  const pinnedConversationIds = await sessions.pinnedConversationIds();
+  const conversationSessions = ([
     ...conversationRowsFromTurns(turns, {
       excludeConversationIds: deletedConversationIds,
       childrenByConversation,
       storedTitles,
     }),
     ...mainRows,
-  ];
+  ]).map((session) => pinnedConversationIds.has(session.id) ? { ...session, pinned: true } : session);
   // Ask the model for short titles for conversations that have none yet, or
   // whose title has not covered the last few turns. Fire-and-forget: this poll
   // never waits on a model call, and the next poll shows the written title.
@@ -4738,7 +4874,7 @@ async function buildDashboard(
       .map((entry) => {
         const latest = turns
           .filter((turn) => conversationIdOf(turn.conversationId) === entry.id)
-          .sort((left, right) => Date.parse(right.completedAt ?? right.startedAt) - Date.parse(left.completedAt ?? left.startedAt))
+          .sort((left, right) => turnTimestampMs(right) - turnTimestampMs(left))
           .at(0);
         return {
           id: entry.id,
@@ -4833,7 +4969,6 @@ function summarizeOwnerConversation(
   return {
     id: conversationId,
     title: stripAttachmentManifest(latestUser?.text ?? "").replace(/\s+/g, " ").trim().slice(0, 80) || "Main Agent 对话",
-    status: terminalAfterReply ? latestTurn.status === "started" ? "running" : "failed" : "completed",
     updatedAt: latestTurn !== undefined && Date.parse(latestTurn.completedAt ?? latestTurn.startedAt) > Date.parse(latestAt)
       ? latestTurn.completedAt ?? latestTurn.startedAt
       : latestAt,
@@ -4841,29 +4976,65 @@ function summarizeOwnerConversation(
       Date.parse(latestAt),
       latestTurn === undefined ? 0 : Date.parse(latestTurn.completedAt ?? latestTurn.startedAt),
     ),
+    status: terminalAfterReply
+      ? latestTurn.status === "started"
+        ? "running"
+        : display?.cancelled === true
+          ? "cancelled"
+          : "failed"
+      : "completed",
     preview: terminalAfterReply
       ? latestTurn.status === "started"
         ? "这轮对话仍在本地运行时中推进。"
-        : `异常中断：${display?.summary ?? "本轮没有完成"}`
+        : display?.cancelled === true
+          ? `${display.summary}${display.guidance}`
+          : `异常中断：${display?.summary ?? "本轮没有完成"}`
       : latestAssistant?.text.replace(/\s+/g, " ").trim().slice(0, 80) || "这轮对话没有返回文字",
   };
+}
+
+/** Parse a timestamp only when it is usable; malformed ledger rows fall back to epoch. 仅在时间戳可用时解析；损坏的台账行回退到 epoch。 */
+function finiteTimestampMs(value: string | undefined): number | undefined {
+  if (value === undefined || value.length === 0) return undefined;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+/** One turn's ordering timestamp, preferring a finite completedAt over startedAt. 单个回合的排序时间，优先使用有限的 completedAt，再回退 startedAt。 */
+function turnTimestampMs(turn: Pick<MainAgentTurnRecord, "startedAt" | "completedAt">): number {
+  return finiteTimestampMs(turn.completedAt) ?? finiteTimestampMs(turn.startedAt) ?? 0;
+}
+
+/** One conversation title rule shared by the sidebar row and the session header. 侧栏行与会话顶部共用的标题规则。 */
+function conversationTitle(storedTitle: string | undefined, fallback: string): string {
+  return storedTitle !== undefined && storedTitle.trim().length > 0 ? storedTitle : fallback;
 }
 
 function toMainAgentTurnSummary(
   turn: MainAgentTurnRecord,
   conversationId: string = MAIN_AGENT_SESSION_ID,
-): SessionSummary & { updatedAtMs: number } {  const updatedAt = turn.completedAt ?? turn.startedAt;
+): SessionSummary & { updatedAtMs: number } {
+  const updatedAtMs = turnTimestampMs(turn);
+  const updatedAt = new Date(updatedAtMs).toISOString();
   const display = turn.status === "failed" || turn.status === "interrupted"
     ? describeFailureForOwner(turn.error)
     : undefined;
   return {
     id: conversationId,
     title: plainText(stripAttachmentManifest(turn.text)).slice(0, 80) || (stripAttachmentManifest(turn.text).length < turn.text.length ? "附件对话" : "Main Agent conversation"),
-    status: turn.status === "completed" ? "completed" : turn.status === "started" ? "running" : "failed",
+    status: turn.status === "completed"
+      ? "completed"
+      : turn.status === "started"
+        ? "running"
+        : display?.cancelled === true
+          ? "cancelled"
+          : "failed",
     updatedAt,
-    updatedAtMs: Date.parse(updatedAt),
+    updatedAtMs,
     preview: turn.status === "failed" || turn.status === "interrupted"
-      ? `异常中断：${display?.summary ?? "本轮没有完成"}`
+      ? display?.cancelled === true
+        ? `${display.summary}${display.guidance}`
+        : `异常中断：${display?.summary ?? "本轮没有完成"}`
       : turn.reply?.trim()
         ? plainText(turn.reply).slice(0, 120)
         : "本轮没有返回文字",
@@ -4918,9 +5089,10 @@ function conversationRow(
   records: readonly MainAgentTurnRecord[],
   children: readonly DashboardSession[],
   storedTitle?: string,
+  fallbackUpdatedAt?: string,
 ): DashboardSession {
   const ordered = [...records]
-    .sort((left, right) => Date.parse(left.completedAt ?? left.startedAt) - Date.parse(right.completedAt ?? right.startedAt));
+    .sort((left, right) => turnTimestampMs(left) - turnTimestampMs(right));
   const first = ordered[0];
   const latest = ordered.at(-1);
   const sortedChildren = [...children]
@@ -4929,15 +5101,14 @@ function conversationRow(
   // a thread that has runs but no turn ledger row.
   // 子行按最新在前排序，最早的一条在末尾；没有回合台账行的线程用它命名。
   const firstChild = sortedChildren.at(-1);
-  const title = storedTitle !== undefined && storedTitle.trim().length > 0
-    ? storedTitle
-    : first === undefined
-      ? firstChild?.title ?? "Main Agent 对话"
-      : toMainAgentTurnSummary(first, conversationId).title;
+  const fallbackTitle = first === undefined
+    ? firstChild?.title ?? "Main Agent 对话"
+    : toMainAgentTurnSummary(first, conversationId).title;
+  const title = conversationTitle(storedTitle, fallbackTitle);
   const status = conversationStatus(latest, sortedChildren);
   const updatedAtMs = Math.max(
-    latest === undefined ? 0 : Date.parse(latest.completedAt ?? latest.startedAt),
-    ...sortedChildren.map((child) => child.updatedAtMs),
+    latest === undefined ? finiteTimestampMs(fallbackUpdatedAt) ?? 0 : turnTimestampMs(latest),
+    ...sortedChildren.map((child) => Number.isFinite(child.updatedAtMs) ? child.updatedAtMs : 0),
   );
   return {
     id: conversationId,
@@ -4973,16 +5144,22 @@ function conversationStatus(
   // 对话自己的上一回合才是所有者需要看到的状态；它派发的活跃子任务仍在运行，但回合没有给出
   // 回答。等待中的子任务仍然优先于失败，因为它们需要决定。
   if (latestTurn !== undefined
-    && (latestTurn.status === "failed" || latestTurn.status === "interrupted")) return "failed";
+    && (latestTurn.status === "failed" || latestTurn.status === "interrupted")) {
+    return describeFailureForOwner(latestTurn.error).cancelled ? "cancelled" : "failed";
+  }
+  // A live turn is work in flight and outranks an older child's late failure.
+  // 正在运行的回合属于进行中的工作，优先于旧子任务迟到的失败。
+  if (latestTurn?.status === "started") return "running";
   if (children.some((child) => ACTIVE_RUN_STATUSES.has(child.status))) return "running";
   const latestChild = [...children].sort((left, right) => right.updatedAtMs - left.updatedAtMs)[0];
   const childAt = latestChild?.updatedAtMs ?? 0;
-  const turnAt = latestTurn === undefined ? 0 : Date.parse(latestTurn.completedAt ?? latestTurn.startedAt);
+  const turnAt = latestTurn === undefined ? 0 : turnTimestampMs(latestTurn);
   // An older child failure followed by a completed turn is history, not the
   // row's current state. 子任务较早的失败之后回合已完成，那是历史，不是行当前的状态。
   if (latestChild !== undefined && childAt >= turnAt
-    && (latestChild.status === "failed" || latestChild.status === "cancelled")) return "failed";
-  if (latestTurn?.status === "started") return "running";
+    && (latestChild.status === "failed" || latestChild.status === "cancelled")) {
+    return latestChild.status === "cancelled" ? "cancelled" : "failed";
+  }
   return "completed";
 }
 
@@ -5007,8 +5184,9 @@ function conversationPreview(
     return active > 0 ? `${failure} · ${active} 个任务仍在执行` : failure;
   }
   if (active > 0) return `${active} 个任务正在执行`;
+  if (latestTurn?.status === "started") return "这轮对话仍在本地运行时中推进。";
   const latestChild = [...children].sort((left, right) => right.updatedAtMs - left.updatedAtMs)[0];
-  const turnAt = latestTurn === undefined ? 0 : Date.parse(latestTurn.completedAt ?? latestTurn.startedAt);
+  const turnAt = latestTurn === undefined ? 0 : turnTimestampMs(latestTurn);
   if (latestChild !== undefined && latestChild.updatedAtMs > turnAt) return latestChild.preview;
   if (latestTurn === undefined) return "这轮对话没有返回文字";
   return toMainAgentTurnSummary(latestTurn).preview;
@@ -5016,8 +5194,10 @@ function conversationPreview(
 
 /**
  * Cap root sessions, not rows: a conversation's children travel with it so a
- * slice cannot orphan a task. Every root competes by recency.
- * 按根会话截断，而不是按行：对话的子行随它一起保留，切片不会让任务失去父行。所有根会话按最近活跃排序。
+ * slice cannot orphan a task. Waiting roots are retained before the remaining
+ * roots compete by recency.
+ * 按根会话截断，而不是按行：对话的子行随它一起保留，切片不会让任务失去父行。
+ * 等待决定的根优先保留，其余根会话按最近活跃排序竞争剩余名额。
  */
 function capSessionRows(sessions: readonly DashboardSession[], limit: number): DashboardSession[] {
   const byId = new Map(sessions.map((session) => [session.id, session]));
@@ -5027,7 +5207,22 @@ function capSessionRows(sessions: readonly DashboardSession[], limit: number): D
   const roots = sessions.filter((session) => !hasConversationParent(session));
   const orderedRoots = [...roots]
     .sort((left, right) => right.updatedAtMs - left.updatedAtMs);
-  const keptRoots = orderedRoots.slice(0, limit);
+  const isWaiting = (session: DashboardSession): boolean =>
+    session.status === "waiting_approval" || session.status === "waiting_review";
+  const waitingRootIds = new Set(orderedRoots
+    .filter((root) => isWaiting(root) || sessions.some((child) => child.parentId === root.id && isWaiting(child)))
+    .map((root) => root.id));
+  const waitingRoots = orderedRoots.filter((root) => waitingRootIds.has(root.id));
+  const regularRoots = orderedRoots.filter((root) => !waitingRootIds.has(root.id));
+  const pinnedRoots = regularRoots.filter((root) => root.pinned === true);
+  const recentRoots = regularRoots.filter((root) => root.pinned !== true);
+  const remaining = Math.max(0, limit - waitingRoots.length);
+  const keptPinned = pinnedRoots.slice(0, remaining);
+  const keptRoots = [
+    ...waitingRoots,
+    ...keptPinned,
+    ...recentRoots.slice(0, Math.max(0, remaining - keptPinned.length)),
+  ].sort((left, right) => right.updatedAtMs - left.updatedAtMs);
   const keptIds = new Set(keptRoots.map((session) => session.id));
   const children = sessions.filter((session) => {
     const parentId = session.parentId;
@@ -5042,10 +5237,11 @@ async function buildMainAgentConversation(
   options: { runIds?: ReadonlySet<string>; conversationIds?: ReadonlySet<string>; workspacePath?: string } = {},
   loadView: () => Promise<RuntimeView> = () => loadRuntimeView(dataDirectory),
 ): Promise<SessionView> {
-  const [ownerHistory, turnRecords, runtimeView] = await Promise.all([
+  const [ownerHistory, turnRecords, runtimeView, storedTitles] = await Promise.all([
     readConversation(dataDirectory, 500, conversationId),
     readMainAgentTurnRecords(dataDirectory),
     loadView(),
+    readConversationTitles(dataDirectory),
   ]);
   // History is already scoped to this conversation; legacy Pi files appear only
   // for the main conversation inside readConversation.
@@ -5099,7 +5295,11 @@ async function buildMainAgentConversation(
       ...(durationMs === undefined ? {} : { durationMs }),
       ...(record.reply === undefined ? {} : { reply: capTurnLogText(record.reply) }),
       ...(record.error === undefined ? {} : { error: record.error }),
-      ...(failure === undefined ? {} : { errorSummary: failure.summary, errorGuidance: failure.guidance }),
+      ...(failure === undefined ? {} : {
+        errorSummary: failure.summary,
+        errorGuidance: failure.guidance,
+        errorCancelled: failure.cancelled,
+      }),
       ...(audit?.modelId === undefined ? {} : { modelId: audit.modelId }),
       ...(audit?.provider === undefined ? {} : { provider: audit.provider }),
       ...(audit?.effort === undefined ? {} : { effort: audit.effort }),
@@ -5200,9 +5400,11 @@ async function buildMainAgentConversation(
       messages.push({
         id: `turn-failed-${turn.id}`,
         role: "clone",
-        text: `本次对话异常中断：${display.summary}\n\n下一步：${display.guidance}`,
+        text: display.cancelled
+          ? `${display.summary}${display.guidance}`
+          : `本次对话异常中断：${display.summary}\n\n下一步：${display.guidance}`,
         occurredAt: at,
-        tone: "warning",
+        ...(display.cancelled ? {} : { tone: "warning" as const }),
       });
     } else if (turn.status === "started") {
       messages.push({
@@ -5303,10 +5505,11 @@ async function buildMainAgentConversation(
   // 规则，并以第一个请求作为所有对话的稳定名称。
   sessionSummary.status = conversationStatus(
     turns.at(-1),
-    conversationRuns.map((run) => ({ status: run.status, updatedAtMs: Date.parse(run.updatedAt) })),
+    conversationRuns.map((run) => ({ status: run.status, updatedAtMs: finiteTimestampMs(run.updatedAt) ?? 0 })),
   );
   sessionSummary.childCount = conversationRuns.length;
-  sessionSummary.title = plainText(stripAttachmentManifest(turns[0]?.text ?? sessionSummary.title)).slice(0, 80) || sessionSummary.title;
+  const firstRequestTitle = plainText(stripAttachmentManifest(turns[0]?.text ?? sessionSummary.title)).slice(0, 80) || sessionSummary.title;
+  sessionSummary.title = conversationTitle(storedTitles[conversationId]?.title, firstRequestTitle);
   const latestRunAt = conversationRuns.reduce((latest, run) => Math.max(latest, Date.parse(run.updatedAt) || 0), 0);
   const updatedAtMs = Math.max(Date.parse(sessionSummary.updatedAt) || 0, latestRunAt);
   sessionSummary.updatedAt = new Date(updatedAtMs).toISOString();
@@ -5904,8 +6107,12 @@ function previewForStatus(status: Run["status"], failureReason?: string): string
   if (status === "waiting_approval") return "等待你的确认";
   if (status === "waiting_review") return "等待你核验结果";
   if (status === "completed") return "已完成并验证";
-  if (status === "failed" || status === "cancelled") {
-    return failureReason?.trim() ? failureReason.trim().slice(0, 90) : "需要处理：没有记录到失败原因";
+  if (status === "cancelled") return "已暂停，可以继续";
+  if (status === "failed") {
+    const display = describeFailureForOwner(failureReason);
+    if (display.cancelled) return `${display.summary}${display.guidance}`;
+    const detail = failureDetailForOwner(failureReason);
+    return detail.length > 0 ? detail.slice(0, 90) : "需要处理：没有记录到失败原因";
   }
   return "正在推进";
 }
@@ -5924,11 +6131,21 @@ function describeRunFailure(run: Run, events: JournalEvent[]): { reason?: string
   }
   if (run.status === "cancelled") {
     const reason = run.failureReason?.trim();
+    if (reason === undefined || reason.length === 0) {
+      return {
+        message: "这次先停在这里。想继续时，直接说“继续”就好。",
+      };
+    }
+    const display = describeFailureForOwner(reason);
+    if (display.cancelled) {
+      return {
+        reason: display.summary,
+        message: `${display.summary}${display.guidance}`,
+      };
+    }
     return {
       reason,
-      message: reason === undefined || reason.length === 0
-        ? "这条工作已取消，没有继续执行。"
-        : `这条工作已取消。原因：${reason}`,
+      message: `这条工作已取消。原因：${reason}`,
     };
   }
 
@@ -5953,7 +6170,9 @@ function describeRunFailure(run: Run, events: JournalEvent[]): { reason?: string
     });
     return {
       reason: display.summary,
-      message: `这条工作没有完成。原因：${display.summary}\n\n下一步：${display.guidance}`,
+      message: display.cancelled
+        ? `${display.summary}${display.guidance}`
+        : `这条工作没有完成。原因：${display.summary}\n\n下一步：${display.guidance}`,
     };
   }
 
@@ -6497,6 +6716,8 @@ interface SessionSummary {
   kind?: "conversation";
   /** The model and effort the composer kept for this conversation. 输入框为该对话保留的模型与强度。 */
   turnChoice?: { model: string; effort: string };
+  /** Owner-pinned conversation; explicit setting, not the legacy automatic main row. 所有者手动置顶的对话；不是旧的自动主对话行。 */
+  pinned?: boolean;
 }
 
 interface ConversationMessage {
@@ -6585,6 +6806,8 @@ interface MainAgentTurnLogEntry {
   /** The owner-facing failure summary and next step, when the turn failed. 回合失败时面向所有者的原因摘要与下一步。 */
   errorSummary?: string;
   errorGuidance?: string;
+  /** Whether the failure is an explicit cancellation, shown as a pause. 是否明确取消并按暂停显示。 */
+  errorCancelled?: boolean;
   modelId?: string;
   provider?: string;
   effort?: string;

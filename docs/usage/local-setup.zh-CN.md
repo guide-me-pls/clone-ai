@@ -2,7 +2,7 @@
 
 [English](local-setup.md) · **简体中文**
 
-Clone AI 是一个 macOS 桌面应用。窗口背后是常驻的本地运行时
+Clone AI 是一个面向 macOS 与 Windows 的本地优先桌面应用（Beta）。窗口背后是常驻的本地运行时
 （`src/desktop-sidecar.ts`），经环回地址服务界面；Journal、记忆、调度、审批与云舟
 都在这个运行时里。除非你配置了外部模型或集成，数据不会离开这台设备。
 
@@ -10,8 +10,8 @@ Clone AI 是一个 macOS 桌面应用。窗口背后是常驻的本地运行时
 
 ## 1. 环境要求
 
-- macOS（Apple Silicon 或 Intel），安装 Xcode Command Line Tools（`swiftc`、
-  `codesign`）。
+- macOS 13.5+（Apple Silicon）并安装 Xcode Command Line Tools（`swiftc`、
+  `codesign`），或具备 Tauri 构建前置条件的 Windows。
 - Node.js 26+ —— 运行时直接运行 TypeScript，没有构建步骤。
 - Git。
 
@@ -52,9 +52,10 @@ home 里的失败轨迹。`CLONE_AI_AUTOMATION_REFRESH=1` 重新播种配置副�
 
 ## 4. 配置模型
 
-打开 **设置 → Agent**。可以应用本地 Magpie 网关暴露的模型，也可以在那里填写端点
-与密钥。密钥是只写的：保存后 App 只显示“已保存”，不会回显。开发时仍可使用
-`CLONE_AI_NATIVE_MODEL`、`CLONE_AI_NATIVE_BASE_URL` 与 `CLONE_AI_NATIVE_API_KEY`。
+打开 **设置 → 模型与账号** 导入订阅账号、添加 API Key Profile，或连接本地 Magpie
+网关。**设置 → Agent** 保留网关、内置 Worker 与运行时连接。密钥是只写的：保存后 App 只显示
+“已保存”，不会回显。开发时仍可使用 `CLONE_AI_NATIVE_MODEL`、
+`CLONE_AI_NATIVE_BASE_URL` 与 `CLONE_AI_NATIVE_API_KEY`。
 
 ### 云舟运行时
 
@@ -68,13 +69,16 @@ OpenAI 风格 data URL 随当前消息发送；它们是逐回合的，不存入
 
 - **对话** —— 提问、批准或拒绝外部动作、接受或拒绝需要复核的结果。云舟需要选择时
   会用 2–4 个按钮提问，你的点击会恢复同一回合。所有任务里等待你确认或复核的决定都固定在你
-  正在读的对话顶部；macOS 通知只是提示，不是作答的地方，也不必打开任何任务页。
+  正在读的对话顶部，也不必打开任何任务页。
+- **设置 → 模型与账号** —— 订阅登录、API 导入、本地模型 Profile 与连接状态。
+- **设置 → Agent** —— 网关、内置 Worker 与运行时连接。
+- **设置 → 工具与技能** —— MCP 服务器、技能与电脑操作安装状态。
 - **设置 → 权限与安全** —— 按域的自主档位与所有者撰写的常设策略；每次变更写入 Journal。
 - **设置 → 记忆与数据** —— 记忆库、受治理的变更与撤销，以及**导出全部数据**：选择
   一个文件夹，运行时会写入带时间戳的归档（清单 + 数据副本），不放在 clone home 里。
 - **设置 → 上下文** —— 压缩记录与完整历史搜索。
-- **设置 → 手机通道** —— WhatsApp 绑定与公网 Webhook 隧道。
-- **设置 → 审计与评估** —— Run、云舟回合、Agent 调用、坏案例、自检轮次、
+- **设置 → 情境与配置** —— 当前情境与配置。
+- **设置 → 审计与轨迹** —— Run、云舟回合、Agent 调用、坏案例、自检轮次、
   改进建议，以及取消正在运行的 Run。
 
 ## 6. Worker
@@ -84,11 +88,43 @@ Clone AI 只有一个执行 Provider：进程内的原生 Worker。它不是 CLI
 
 | Worker | 运行方式 | 配置 |
 | --- | --- | --- |
-| 原生 Worker | 进程内循环，对接 OpenAI 兼容端点 | 在「设置 → Agent」中配置 |
+| 原生 Worker | 进程内循环，对接所选模型账号 | 在「设置 → 模型与账号 / Agent」中配置 |
 
 黑盒 CLI Worker（Claude Code、Codex、Pi CLI、opencode）已移除。CLI 会把工具调用与
-凭据藏在 Kernel 看不到的地方，harness 既无法审计也无法拦截。`external` 角色在有受治理的
-动作连接器之前没有 Provider。
+凭据藏在 Kernel 看不到的地方，harness 既无法审计也无法拦截。`external` 角色没有默认
+Provider；外部动作在精确所有者批准后通过已配置的受治理动作连接器执行。
+
+### 受治理动作连接器
+
+SMTP 邮件动作连接器配置在 `<clone home>/connectors.json` 的 `actions` 下；凭据只写
+环境变量名，绝不存储值：
+
+```json
+{
+  "actions": [{
+    "id": "email-action",
+    "enabled": true,
+    "kind": "smtp",
+    "host": "smtp.example.com",
+    "port": 587,
+    "from": "owner@example.com",
+    "to": "owner@example.com",
+    "user": "owner",
+    "passwordEnv": "CLONE_AI_SMTP_PASSWORD",
+    "startTls": true
+  }]
+}
+```
+
+主 Agent 会在简报中看到已配置的动作。只有所有者批准了一个覆盖
+`network:<host>:write` Scope 的 `external_side_effect` 步骤后，Worker 才会拿到生成的
+`connector_action` 工具；Kernel 会复核审批与 Scope 并记录回执。日历与第三方动作连接器
+仍未接线。
+
+桌面端可直接打开 **设置 → 工具 → 连接邮箱**。选择 Gmail/Google、Outlook/Microsoft、
+QQ 邮箱、163 邮箱、iCloud 或自定义 SMTP；向导会打开服务商登录与授权码页面，预填
+host/port/TLS，把声明保存到 `connectors.json`，并把授权码保存在 0600 的
+`connectors-secrets.json`。状态 API 绝不返回授权码。
 
 ### Worker 并发
 
@@ -115,30 +151,30 @@ Kernel 根据实测的机器容量决定同时运行多少个 Worker：CPU 核�
 | 项目 | 位置 |
 | --- | --- |
 | Clone home | `~/.clone`（或 `CLONE_AI_DATA_DIR`） |
-| Journal | `<clone home>/journal.jsonl`（`CLONE_AI_JOURNAL=sqlite` 启用 WAL） |
+| Journal | `<clone home>/journal.sqlite3`（旧 `journal.jsonl` 导入一次；`CLONE_AI_JOURNAL=jsonl` 用于兼容） |
 | 记忆 | `<clone home>/memory-index.db` + `<clone home>/memory/*.md` |
 | 坏案例 | `<clone home>/reporting/bad-cases.md` |
 | 权限 | `<clone home>/policies.json` |
 | 失败分类目录 | `<clone home>/outcomes/failures.json` |
-| 隔离工作区 | `<clone home>/isolated-workspaces/` |
+| Agent 工作树 | `<clone home>/isolated-workspaces/` |
 | 所有者导出 | 「设置 → 记忆与数据」里选择的文件夹 |
 | 环境变量模板 | 仓库中的 `.env.example`（只有变量名，绝不放密钥值） |
 
 ## 8. 平台注意事项
 
-- **macOS**：Worker 运行在自己的 POSIX 进程组中并按组终止。构建 App 需要 Xcode
-  Command Line Tools。
+- **macOS**：MCP 服务器与命令子进程运行在自己的 POSIX 进程组中并按组终止。构建 App 需要
+  Xcode Command Line Tools。
 - **Windows**：Tauri 外壳仍可用 `npm run desktop:build` 构建；`.cmd` 垫片会被解析为
-  真实可执行文件，超时时用 `taskkill /T` 终止 Worker 整棵进程树。
+  真实可执行文件，超时时用 `taskkill /T` 终止子进程整棵进程树。
 
 ## 9. 首次运行检查清单
 
 1. `npm run desktop:mac:build` 后 `open "dist/Clone AI.app"` → 窗口打开。
-2. 设置 → Agent：配置模型，发送一条消息 → 云舟回复。
-3. 审计与评估 → 运行记录里能看到这次 Run。
-4. 设置 → 权限与安全：文件、Shell 与网络默认「全部放行」（`allow_all`）：步骤无需逐目标 Scope，外部/不可逆动作也不再确认；受保护位置仍关闭。想要逐 Scope 审批选「批准」，想要模型判断 + 外部确认选「自动执行」。
+2. 设置 → 模型与账号：配置模型账号，发送一条消息 → 云舟回复。
+3. 审计与轨迹 → 运行记录里能看到这次 Run。
+4. 设置 → 权限与安全：各域默认 Auto（`act_auto`）；受保护位置仍关闭，外部或不可逆动作仍按审批闸门处理，除非你显式选择「完全允许」（`allow_all`）。逐 Scope 审批选「批准」（`ask`），拒绝写入选「观察」（`observe`）。
 5. 设置 → 记忆与数据 → 导出全部数据：导出一次，检查 `manifest.json`，然后把目录收好。
-6. 审计与评估 → 坏案例开始累积失败——这份文件驱动你的优化循环。
+6. 审计与轨迹 → 坏案例开始累积失败——这份文件驱动你的优化循环。
 
 ## 10. 维护入口
 

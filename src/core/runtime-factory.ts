@@ -26,6 +26,11 @@ import { judgePolicyDenial } from "./policy-judge.ts";
 import { completeWithNativeEndpoint } from "../memory/synthesized-recall.ts";
 import { readPersistedMainAgentEndpoint } from "../main-agent/native-runtime.ts";
 import { runApprovedCheck } from "../integrations/agent-exec-mcp.ts";
+import {
+  buildActionConnectorRegistry,
+  readActionConnectorSecrets,
+  readActionConnectorSettings,
+} from "../connectors/action-connector-registry.ts";
 
 /**
  * One measured worker budget per clone home, shared by every assembly built
@@ -260,6 +265,19 @@ export async function createRuntimeAssembly(options: RuntimeAssemblyOptions = {}
   let runtime: CloneRuntime;
   try {
     await readCapacityPin();
+    let actionConnectors: ReturnType<typeof buildActionConnectorRegistry>;
+    try {
+      actionConnectors = buildActionConnectorRegistry(
+        await readActionConnectorSettings(paths.dataDirectory),
+        process.env,
+        await readActionConnectorSecrets(paths.dataDirectory),
+      );
+    } catch {
+      // A malformed action-connector declaration disables external actions for
+      // this assembly instead of preventing the daemon from starting.
+      // 畸形的动作连接器声明只禁用本次组装的外部动作，不让 Daemon 无法启动。
+      actionConnectors = undefined;
+    }
     const checkNamed: VerifyNamedCheck = async (name, { run, step, task }, options) => {
       if (task === undefined) return { unavailable: "the run's task is unavailable for authorization" };
       const decision = policy.evaluate({
@@ -288,6 +306,7 @@ export async function createRuntimeAssembly(options: RuntimeAssemblyOptions = {}
       memory,
       failureCatalog,
       ...(options.ownerDecisionNotifier === undefined ? {} : { ownerDecisionNotifier: options.ownerDecisionNotifier }),
+      ...(actionConnectors === undefined ? {} : { actionConnectors }),
       // A one-word judge, capped so it cannot spend the run's budget: when the
       // evidence does not literally satisfy a work order, it decides whether
       // the owner is needed instead of failing the run outright. The endpoint
