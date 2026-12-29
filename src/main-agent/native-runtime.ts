@@ -1944,8 +1944,13 @@ function nativeTools(
       name: "ask_owner",
       label: "Ask Owner",
       description:
-        "Ask the owner to choose before you continue. Use this instead of writing a question that needs a reply: "
-        + "the turn pauses, the owner clicks an option, and the answer arrives as this tool's result in the same turn. "
+        "Use only when a decision is genuinely the owner's and cannot be resolved by you: an irreversible or externally visible action, "
+        + "a missing fact or private preference only the owner can supply, conflicting requirements that block choosing, "
+        + "a scope expansion that needs the owner's call, or a request still unintelligible after checking files, history and memory. "
+        + "Do not ask for reversible design, naming, style, interpretation or implementation choices: explore plausible approaches, "
+        + "pick the strongest one for the owner's goal, state your assumption and continue. "
+        + "When you do ask, this replaces a question that needs a reply: the turn pauses, the owner clicks an option, "
+        + "and the answer arrives as this tool's result in the same turn. "
         + "Offer 2-4 concrete choices; a free-text \"Other\" answer is available by default. "
         + "Do not use it for a confirmation you already have, and do not bundle several decisions into one call.",
       parameters: Type.Object({
