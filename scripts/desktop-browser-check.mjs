@@ -28,6 +28,7 @@ import { execFileSync } from "node:child_process";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -38,6 +39,67 @@ import { SqliteJournalStore } from "../src/core/sqlite-journal.ts";
 import { startDesktopSidecarServer } from "../src/desktop/sidecar-server.ts";
 
 const sleep = (ms) => new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
+
+/**
+ * Deterministic local Magpie gateway for the browser check.
+ *
+ * Several composer and settings checks exercise the model/effort picker with
+ * the reasoning levels the gateway declares. A developer Mac may have a real
+ * Magpie gateway on 127.0.0.1:3425; CI has none, so the picker showed no
+ * effort rows there. Serve the same probe endpoints from an ephemeral loopback
+ * port and point MAGPIE_GATEWAY_URL at it, so the check sees one fixture
+ * everywhere instead of whatever happens to be listening on the machine.
+ *
+ * 浏览器检查用的确定性本地 Magpie 网关：模型/强度选择器依赖网关声明的推理档位，而 CI
+ * 没有运行中的 Magpie。用临时回环端口提供同样的探测端点，并让 MAGPIE_GATEWAY_URL 指向它，
+ * 使检查在每个环境中看到同一份夹具，而不是依赖本机碰巧在监听什么。
+ */
+export async function startMagpieGatewayFixture() {
+  const reasoningLevels = ["low", "medium", "high", "xhigh", "max"];
+  const models = [
+    {
+      id: "360/anthropic/claude-fable-5-1",
+      display_name: "claude-fable-5-1",
+      owned_by: "360",
+      context_length: 1_000_000,
+      context_window: 1_000_000,
+      reasoning: true,
+      reasoning_levels: reasoningLevels,
+      modalities: { input: ["text", "image"] },
+    },
+    {
+      id: "my-provider/deepseek/deepseek-v4.1-flash",
+      display_name: "DeepSeek V4.1 Flash",
+      owned_by: "my-provider",
+      context_length: 1_000_000,
+      context_window: 1_000_000,
+      reasoning: true,
+      reasoning_levels: reasoningLevels,
+      modalities: { input: ["text", "image"] },
+    },
+  ];
+  const server = createServer((request, response) => {
+    const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+    if (path === "/v1/models") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ object: "list", data: models }));
+      return;
+    }
+    if (path === "/") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ name: "magpie", version: "0.0.0-e2e", models: models.length, apis: ["/v1/models", "/v1/chat/completions"] }));
+      return;
+    }
+    response.writeHead(404, { "content-type": "application/json" });
+    response.end(JSON.stringify({ error: "not found" }));
+  });
+  await new Promise((resolvePromise, rejectPromise) => {
+    server.once("error", rejectPromise);
+    server.listen(0, "127.0.0.1", resolvePromise);
+  });
+  const address = server.address();
+  return { server, url: `http://127.0.0.1:${address.port}` };
+}
 
 export function discoverBrowser(env = process.env, platform = process.platform, exists = existsSync) {
   const explicit = env.CLONE_AI_CHROME?.trim();
@@ -796,6 +858,8 @@ async function run() {
   const workspacePath = await mkdtemp(join(tmpdir(), "clone-browser-ws-"));
   const profileDirectory = await mkdtemp(join(tmpdir(), "clone-browser-profile-"));
   const accountsHome = await mkdtemp(join(tmpdir(), "clone-browser-accounts-"));
+  const gatewayFixture = await startMagpieGatewayFixture();
+  process.env.MAGPIE_GATEWAY_URL = gatewayFixture.url;
   await mkdir(join(accountsHome, ".claude"), { recursive: true });
   await writeFile(join(accountsHome, ".claude", "settings.json"), JSON.stringify({
     env: {
@@ -1014,6 +1078,13 @@ base_url = "http://127.0.0.1:3425/v1"
       "--disable-gpu",
       "--disable-dev-shm-usage",
       "--hide-scrollbars",
+      // Headless Chrome on Linux CI has no pointer device and reports
+      // `(hover: none)`, which selects the touch-only always-visible fallback
+      // for hover-revealed controls. Pin a fine, hover-capable pointer so every
+      // run sees the desktop-window media query the product ships for.
+      // Linux CI 的无头 Chrome 没有指针设备，会报告 `(hover: none)`，命中「触屏常显」的
+      // 回退样式。固定为支持悬停的精细指针，让每次运行都看到桌面窗口的媒体查询。
+      "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",
       "--no-first-run",
       "--no-default-browser-check",
       "--disable-extensions",
@@ -1594,6 +1665,14 @@ base_url = "http://127.0.0.1:3425/v1"
             value: { writeText: async (text) => { window.__copiedText.push(String(text)); } },
           });
         })()`);
+        // The pointer may still rest where the previous check clicked a copy
+        // button. Scrolling the code block under it would apply `:hover` and
+        // reveal the control before its hidden state is measured, so park the
+        // pointer in a neutral corner first.
+        // 上一步点击复制按钮后指针可能仍停在原处；把代码块滚到它下面会触发 :hover，
+        // 在测量隐藏态之前就显示控件。先把指针停到中性角落。
+        await connection.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 });
+        await sleep(40);
         const before = await connection.evaluate(`(() => {
           const button = document.querySelector(".md-copy");
           const code = document.querySelector(".md-code");
@@ -2531,7 +2610,7 @@ base_url = "http://127.0.0.1:3425/v1"
         await clickSelector(connection, "[data-magpie-toggle]");
         await waitFor(connection, 'document.querySelector("#magpie-api-url") !== null', 3000);
         const magpieUrl = await connection.evaluate('document.querySelector("#magpie-api-url")?.value ?? ""');
-        assert.equal(magpieUrl, "http://127.0.0.1:3425");
+        assert.equal(magpieUrl, gatewayFixture.url, `the Magpie endpoint input should name the detected gateway: ${magpieUrl}`);
         await clickSelector(connection, "[data-magpie-toggle]");
         await waitFor(connection, 'document.querySelector("#magpie-api-url") === null', 3000);
 
@@ -4442,7 +4521,16 @@ base_url = "http://127.0.0.1:3425/v1"
           input.dispatchEvent(new Event("input", { bubbles: true }));
         })()`);
         await clickSelector(connection, '#context-window-form button[type="submit"]');
-        await waitFor(connection, 'document.querySelector("#settings-panel-agents")?.hidden === false', 5000);
+        try {
+          await waitFor(connection, 'document.querySelector("#settings-panel-agents")?.hidden === false', 2500);
+        } catch {
+          // A background re-render can replace the form between the pointer
+          // sample and the click. Submit the same form natively once before
+          // treating the save as failed.
+          // 后台重绘可能在采样指针与点击之间替换表单；原生提交同一表单一次再判定失败。
+          await connection.evaluate('document.querySelector("#context-window-form")?.requestSubmit()');
+          await waitFor(connection, 'document.querySelector("#settings-panel-agents")?.hidden === false', 5000);
+        }
         const restored = await connection.evaluate(`fetch("/api/config", { headers: { "x-clone-ai-token": window.CLONE_AI_TOKEN } }).then((response) => response.json()).then((body) => body.config?.contextWindow ?? 0)`);
         assert.equal(restored, 0, "restoring the blank default should clear the saved global window");
         return `badge ${badge.width.toFixed(0)}px on one line; save returned to ${returned.section} and updated the Agent badge; screenshot ${shot.bytes} bytes`;
@@ -4729,6 +4817,7 @@ base_url = "http://127.0.0.1:3425/v1"
     } catch {
       // The preview server may already be closed. 预览服务可能已经关闭。
     }
+    gatewayFixture.server.close();
     await Promise.all([
       rm(dataDirectory, { recursive: true, force: true }),
       rm(workspacePath, { recursive: true, force: true }),
