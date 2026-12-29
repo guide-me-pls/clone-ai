@@ -26,7 +26,7 @@
 import { execFile } from "node:child_process";
 import { promises as fs, realpathSync, type Dirent } from "node:fs";
 import { isIP } from "node:net";
-import { homedir } from "node:os";
+import { availableParallelism, homedir, loadavg, totalmem } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { lookup as dnsLookup } from "node:dns/promises";
@@ -236,41 +236,55 @@ export function toolDefinitions(): AgentToolDefinition[] {
 
 /** True when `path` is a protected location or inside one. 当 `path` 是受保护位置或位于其内时为真。 */
 export function isProtectedAgentPath(path: string, home = homedir()): boolean {
-  return isProtectedAgainst(path, protectedRootPaths(home), cloneSandboxPath(home));
-}
-
-/** The protected roots, resolved once per tool call. 每次工具调用解析一次的受保护根。 */
-function protectedRootPaths(home: string): string[] {
-  return PROTECTED_RELATIVE_ROOTS.map((entry) => canonicalAgentPath(resolve(home, entry)));
+  return isProtectedAgainst(path, protectedGuard(home));
 }
 
 /**
- * The Kernel's isolated sandbox under the protected clone home. It is the one
- * subtree a worker may search and read, mirroring the kernel's own exception.
- * 受保护 clone home 下由 Kernel 创建的隔离沙箱。它是 Worker 唯一可检索、读取的子树，
- * 与内核的例外保持一致。
+ * The folded protected roots plus the one sandbox subtree that stays readable,
+ * prepared once per tool call. Re-canonicalizing every root for every visited
+ * directory is what made `search_text`/`find_files` spend most of their time in
+ * `realpathSync`; folding once turns the comparison into a plain string prefix.
+ * 折叠后的受保护根，以及仍然可读的沙箱子树，每次工具调用只准备一次。此前每进一个目录
+ * 都重新 canonicalize 每个根，使 `search_text`/`find_files` 的时间几乎都花在
+ * `realpathSync` 上；只折叠一次后比较退化为字符串前缀。
  */
-function cloneSandboxPath(home: string): string {
-  return canonicalAgentPath(resolve(home, join(".clone", "isolated-workspaces")));
+interface ProtectedGuard {
+  readonly roots: readonly string[];
+  readonly sandbox: string;
+}
+
+/** The protected roots, resolved once per tool call. 每次工具调用解析一次的受保护根。 */
+function protectedGuard(home: string): ProtectedGuard {
+  return {
+    roots: PROTECTED_RELATIVE_ROOTS.map((entry) => foldedAgentPath(resolve(home, entry))),
+    sandbox: foldedAgentPath(resolve(home, join(".clone", "isolated-workspaces"))),
+  };
+}
+
+function foldCase(path: string): string {
+  return process.platform === "win32" || process.platform === "darwin" ? path.toLowerCase() : path;
 }
 
 function foldedAgentPath(path: string): string {
-  const canonical = canonicalAgentPath(path);
-  return process.platform === "win32" || process.platform === "darwin" ? canonical.toLowerCase() : canonical;
+  return foldCase(canonicalAgentPath(path));
 }
 
-function isWithinAgentPath(root: string, target: string): boolean {
-  const rel = relative(foldedAgentPath(root), foldedAgentPath(target));
+function isWithinFoldedPath(root: string, target: string): boolean {
+  const rel = relative(root, target);
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
-function isProtectedAgainst(path: string, roots: readonly string[], sandbox?: string): boolean {
+/** Check a path that is already canonical and case-folded. 检查已经 canonical 并折叠大小写的路径。 */
+function isProtectedFolded(target: string, guard: ProtectedGuard): boolean {
+  if (isWithinFoldedPath(guard.sandbox, target)) return false;
+  return guard.roots.some((root) => isWithinFoldedPath(root, target));
+}
+
+function isProtectedAgainst(path: string, guard: ProtectedGuard): boolean {
   // Resolve the path the OS would open: a symlink into a protected directory
   // must not pass just because its own name is outside one.
   // 按操作系统实际会打开的路径解析：指向受保护目录的符号链接不能因为自己的名字在外就通过。
-  const target = canonicalAgentPath(path);
-  if (sandbox !== undefined && isWithinAgentPath(sandbox, target)) return false;
-  return roots.some((root) => isWithinAgentPath(root, target));
+  return isProtectedFolded(foldedAgentPath(path), guard);
 }
 
 function canonicalAgentPath(path: string): string {
@@ -332,20 +346,22 @@ async function searchText(args: Record<string, unknown>, cwd: string, home: stri
   const maxResults = clampCount(args.maxResults, 50, 1, 500);
   const context = clampCount(args.context, 0, 0, 8);
   const glob = stringArg(args.glob);
-  const protectedRoots = protectedRootPaths(home);
-  const sandbox = cloneSandboxPath(home);
+  const guard = protectedGuard(home);
   const root = resolveInputPath(args.path, cwd, home);
-  if (isProtectedAgainst(root, protectedRoots, sandbox)) return { text: `Error: ${root} is a protected location.`, isError: true };
+  if (isProtectedAgainst(root, guard)) return { text: `Error: ${root} is a protected location.`, isError: true };
   const info = await fs.stat(root).catch(() => undefined);
   if (info === undefined) return { text: `Error: ${root} does not exist.`, isError: true };
   const rootIsFile = info.isFile();
   const output: string[] = [];
   let matchCount = 0;
   let outputChars = 0;
-  const files = rootIsFile ? singleFile(root) : walkFiles(root, protectedRoots, sandbox);
-  for await (const file of files) {
-    if (glob !== undefined && !globMatches(glob, relative(root, file), file)) continue;
-    const buffer = await readSmallFile(file);
+  const files = rootIsFile ? singleFile(root) : walkFiles(root, guard);
+  const candidates = readSmallFilesInOrder(
+    files,
+    (file) => glob === undefined || globMatches(glob, relative(root, file), file),
+    liveSearchReadCap(),
+  );
+  for await (const { file, buffer } of candidates) {
     if (buffer === undefined) continue;
     const lines = buffer.toString("utf8").split(/\r?\n/);
     const path = rootIsFile ? file : slashPath(relative(root, file));
@@ -390,17 +406,16 @@ async function findFiles(args: Record<string, unknown>, cwd: string, home: strin
   const pattern = stringArg(args.pattern);
   if (pattern === undefined) return { text: "Error: pattern must be a non-empty string.", isError: true };
   const maxResults = clampCount(args.maxResults, 200, 1, 1_000);
-  const protectedRoots = protectedRootPaths(home);
-  const sandbox = cloneSandboxPath(home);
+  const guard = protectedGuard(home);
   const root = resolveInputPath(args.path, cwd, home);
-  if (isProtectedAgainst(root, protectedRoots, sandbox)) return { text: `Error: ${root} is a protected location.`, isError: true };
+  if (isProtectedAgainst(root, guard)) return { text: `Error: ${root} is a protected location.`, isError: true };
   const info = await fs.stat(root).catch(() => undefined);
   if (info === undefined) return { text: `Error: ${root} does not exist.`, isError: true };
   const files: string[] = [];
   if (info.isFile()) {
     if (globMatches(pattern, relative(root, root), root)) files.push(root);
   } else {
-    for await (const file of walkFiles(root, protectedRoots, sandbox)) {
+    for await (const file of walkFiles(root, guard)) {
       if (!globMatches(pattern, relative(root, file), file)) continue;
       files.push(slashPath(relative(root, file)));
       if (files.length >= maxResults) break;
@@ -732,7 +747,121 @@ async function* singleFile(path: string): AsyncGenerator<string> {
   yield path;
 }
 
-async function* walkFiles(root: string, protectedRoots: readonly string[], sandbox?: string): AsyncGenerator<string> {
+/** Hard ceiling for read-ahead candidates; small or busy machines get far less. 预读候选文件的硬上限；小机器或繁忙机器远低于此。 */
+const SEARCH_READ_CONCURRENCY_MAX = 8;
+/** A read at or above this many ms means a slow disk: halve the window. 读取耗时达到此毫秒数表示磁盘慢：窗口减半。 */
+const SEARCH_READ_SLOW_MS = 25;
+/** A read at or below this many ms means a fast disk: grow the window by one. 读取耗时不超过此毫秒数表示磁盘快：窗口加一。 */
+const SEARCH_READ_FAST_MS = 4;
+
+export interface SearchReadResources {
+  cores: number;
+  loadAverage1m: number;
+  totalMemoryBytes: number;
+}
+
+/**
+ * Read-ahead ceiling for this machine. A machine with two cores or fewer, one
+ * already busy (load ≥ cores) or with little RAM stays serial; otherwise the
+ * cap is half the cores, never above 8 and never above one slot per GB of RAM.
+ * Every call still starts at one read and only ramps up while reads measure
+ * fast, so a slow disk is never hit with a fixed fan-out.
+ * 这台机器的预读上限。两核及以下、已繁忙（load ≥ 核数）或内存很小的机器保持串行；否则
+ * 上限为核数的一半，最高 8，且不超过每 GB 内存一个槽位。每次调用仍从 1 个读取开始，
+ * 只有实测读取很快时才逐步放大，因此慢磁盘不会被固定并发打满。
+ */
+export function searchReadCap(resources: SearchReadResources): number {
+  const cores = Math.max(1, Math.trunc(resources.cores));
+  if (cores <= 2) return 1;
+  const load = Number.isFinite(resources.loadAverage1m) ? Math.max(0, resources.loadAverage1m) : 0;
+  if (load >= cores) return 1;
+  const byCpu = Math.max(1, Math.floor(cores / 2));
+  const loadBudget = load >= cores * 0.5 ? Math.max(1, Math.floor(byCpu / 2)) : byCpu;
+  const memoryMb = resources.totalMemoryBytes > 0 ? Math.floor(resources.totalMemoryBytes / (1024 * 1024)) : undefined;
+  const memoryBudget = memoryMb === undefined ? byCpu : Math.max(1, Math.floor(memoryMb / 1024));
+  return Math.max(1, Math.min(SEARCH_READ_CONCURRENCY_MAX, byCpu, loadBudget, memoryBudget));
+}
+
+/**
+ * Next window after one completed read: back off to serial on a slow read,
+ * grow by one on a fast read, otherwise keep the current size.
+ * 一次读取完成后的下一窗口：慢读取退回串行，快读取加一，否则保持当前大小。
+ */
+export function nextSearchReadWindow(current: number, cap: number, elapsedMs: number): number {
+  const boundedCap = Math.max(1, Math.trunc(cap));
+  const bounded = Math.max(1, Math.min(boundedCap, Math.trunc(current)));
+  if (elapsedMs >= SEARCH_READ_SLOW_MS) return Math.max(1, Math.floor(bounded / 2));
+  if (elapsedMs <= SEARCH_READ_FAST_MS) return Math.min(boundedCap, bounded + 1);
+  return bounded;
+}
+
+function liveSearchReadCap(): number {
+  return searchReadCap({
+    cores: availableParallelism(),
+    loadAverage1m: loadavg()[0] ?? 0,
+    totalMemoryBytes: totalmem(),
+  });
+}
+
+/**
+ * Read candidate files with an adaptive, bounded read-ahead window while still
+ * yielding results in the original walk order. The window starts at one read,
+ * grows only while reads are fast and shrinks when a read is slow. When the
+ * consumer stops early (match or output cap), at most one window of in-flight
+ * reads is discarded.
+ * 以自适应有界窗口预读候选文件，同时仍按原始遍历顺序产出结果。窗口从 1 个读取开始，
+ * 仅在读取很快时放大，读取很慢时缩小。消费者提前停止（命中或输出上限）时最多丢弃
+ * 一个窗口的在途读取。
+ */
+async function* readSmallFilesInOrder(
+  files: AsyncIterable<string>,
+  accept: (file: string) => boolean,
+  cap: number,
+): AsyncGenerator<{ file: string; buffer: Buffer | undefined }> {
+  const maxWindow = Math.max(1, Math.min(SEARCH_READ_CONCURRENCY_MAX, Math.trunc(cap)));
+  let windowLimit = 1;
+  const iterator = files[Symbol.asyncIterator]();
+  const window: Array<{ startedAt: number; pending: Promise<{ file: string; buffer: Buffer | undefined }> }> = [];
+  let exhausted = false;
+  const fill = async (): Promise<void> => {
+    while (window.length < windowLimit && !exhausted) {
+      const next = await iterator.next();
+      if (next.done === true) {
+        exhausted = true;
+        break;
+      }
+      if (!accept(next.value)) continue;
+      const file = next.value;
+      window.push({
+        startedAt: performance.now(),
+        pending: readSmallFile(file).then(
+          (buffer) => ({ file, buffer }),
+          () => ({ file, buffer: undefined }),
+        ),
+      });
+    }
+  };
+  try {
+    while (true) {
+      await fill();
+      const entry = window.shift();
+      if (entry === undefined) return;
+      const { file, buffer } = await entry.pending;
+      windowLimit = nextSearchReadWindow(windowLimit, maxWindow, performance.now() - entry.startedAt);
+      yield { file, buffer };
+    }
+  } finally {
+    await iterator.return?.();
+  }
+}
+
+async function* walkFiles(root: string, guard: ProtectedGuard): AsyncGenerator<string> {
+  // A canonical walk root with symlink entries skipped below means every
+  // descendant path is already canonical: folded string comparison is exact and
+  // no realpath call is needed per directory.
+  // canonical 的遍历起点并在下面跳过符号链接条目时，后代路径本身已经 canonical：
+  // 折叠字符串比较即精确，无需逐目录 realpath。
+  const rootIsCanonical = canonicalAgentPath(root) === root;
   const stack = [root];
   let visited = 0;
   while (stack.length > 0) {
@@ -751,7 +880,8 @@ async function* walkFiles(root: string, protectedRoots: readonly string[], sandb
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) {
         if (SKIP_DIRECTORIES.has(entry.name)) continue;
-        if (isProtectedAgainst(full, protectedRoots, sandbox)) continue;
+        const blocked = rootIsCanonical ? isProtectedFolded(foldCase(full), guard) : isProtectedAgainst(full, guard);
+        if (blocked) continue;
         stack.push(full);
       } else if (entry.isFile()) {
         yield full;

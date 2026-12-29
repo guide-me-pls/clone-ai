@@ -11,6 +11,12 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-29 —— 只读检索在合成树约快 10×，在 693k 文件检出目录快 4.6×
+
+- **主张。** `agent-tools` MCP 的检索工具不再为每个目录重新 canonicalize 受保护根：1,200 目录合成树中位数从 `find_files` 714 ms／`search_text` 750 ms／无命中 747 ms 降到 65–71／71／73 ms（约 10×）；真实调用从 21,022 ms → 4,554 ms（clone-ai 检出目录 `search_text`，同样 10 行）以及 6,730 ms → 930–1,013 ms（`/private/tmp` 的 `find_files`，同样命中）。`search_text` 预读按机器自适应而非固定扇出：≤2 核、load ≥ 核数或每槽位 <1 GB 时串行；否则上限为核数一半（≤8），从 1 个读取开始，只有快读取（≤4 ms）才加一，慢读取（≥25 ms）减半。保护语义不变：canonical 起点遍历仍排除 `~/.ssh`/`~/.clone`，符号链接仍被跳过，点名指向受保护目录的符号链接仍被拒绝；输出顺序与 `maxResults` 上限一致。
+- **证据。** `node --experimental-strip-types benchmark/agent-tools-walk.mjs --dirs 1200`（3 次中位数）：改动前 714／750／747 ms，改动后 65–71／71／73 ms（本 18 核主机上固定窗口与自适应窗口结果相同）。仅 guard 遍历：clone-ai 检出（693,612 文件／82,632 目录）44,023 → 3,153 ms；`/private/tmp`（259,437 文件／89,025 目录）21,721 → 2,765 ms。读取阶段（88,143 文件、1,228.6 MB）：串行 11,986 ms → 8 并发 2,947 ms。新增 `test/regression/agent-tools-search-fastpath.test.ts` **4/4 通过**（机器上限策略、窗口缩放策略、canonical 起点保护／符号链接排除、预读顺序与上限）；`test/agent-tools-mcp.test.ts` **18/18**（含既有 `ssh-link` 保护测试）；`npm run typecheck` 退出 0；`npm run lint:tests` 404 文件 clean；`npm run gate` PASS；非沙盒全量 `npm test` **2790/2790 通过**（自适应改动后，`/private/tmp/npm-test-agent-tools-adaptive.log`；固定窗口那版为 2786/2786）。数据集：合成 12×10×10 目录 × 每目录 1 个小文件；macOS arm64（M5 Pro）、Node v26.8.1。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-29--只读检索每次调用只预折叠一次受保护根) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-29--只读检索快路径受保护根只折叠一次--有界预读)
+
 ## 2026-12-29 —— 邮箱连接向导：Provider 预设与本地密钥表
 
 - **主张。** 设置 → 工具 现在包含 **连接邮箱** 向导，支持 Gmail/Google、Outlook/Microsoft、QQ 邮箱、163 邮箱、iCloud 与自定义 SMTP。每个预设通过原生 `openURL` 桥打开服务商登录与授权码页面，预填 SMTP host/port/TLS，把动作声明保存到 `connectors.json`，并把授权码存入 0600 的 `connectors-secrets.json` 密钥表。`/api/connectors/email` 只返回脱敏状态；Runtime 解析 `passwordEnv` 时先看环境变量，再看本地密钥表。
