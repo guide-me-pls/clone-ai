@@ -1387,6 +1387,73 @@ file keeps every attempt, including the ones that did not work.
   - **Did not:** `staleToolPrune` as written is strongly negative (accuracy 100% → 50%/33%, tokens roughly ×2, re-reads 12–16) — no pre-clear note-taking or high-water trigger; so it stays opt-in. The text v2 suite is saturated for Clone AI (28/28) and mostly for Codex; the pixel suite is saturated for both (18/18 each across repeat 1+2). They separate agents weakly at this model; the honest conclusion is that neither suite yet gives a statistically meaningful discrimination at DeepSeek v4.1 Flash.
   - **Next time:** (1) harder pixel tasks or a weaker vision model to avoid the 100% ceiling; (2) a pruning variant that triggers only near a context high-water mark and reminds the model to write notes before clearing; (3) measure Codex token usage via an OpenTelemetry/usage hook; (4) enable the fairness flags by default in every benchmark runner (they are now in both text and pixel runners).
 - **Reversal condition:** see the linked trade-off entry (steering barrier: revert if a tool is ever dropped without a paired result or owner input is executed out of order; pruning: already reversed to opt-in; Skydive: re-calibrate after any scenario change; discard any scenario whose reference pass or negative fail breaks).
+### 2026-12-24 — Round 11–12: decouple context injection from tool-internal reranking — ship prefetch default ON + lexical tool default (`mode: "semantic"` opt-in)
+
+- **Goal / hypothesis.** Audit of Round 10 against **pure `main` (`1b83b60`, `M0`)** on the exact same 542 questions showed that `auto` LLM rerank *inside* `recall_memory` adds ~5,900 rerank tokens/question and +52% latency with zero accuracy gain over pure lexical tools (`D1` 80.52% vs `M0` 80.74%). The gains came from prefetched coherent windows. R11–R12 tested moving LLM semantic work to **one turn-start context build** and keeping `recall_memory` fast/deterministic by default (explicit `mode: "semantic"` or `"auto"` still available).
+- **Trade-off entries:** [Round 11](../architecture/trade-offs.md) and [Round 12](../architecture/trade-offs.md) (both committed/written before implementation).
+- **Changes & files.**
+  - `src/main-agent/tools/kernel-tools.ts`: default `options.mode ?? "lexical"` when caller omits `mode` (was `"auto"`); Schema `mode` description updated (`lexical (default)`: fast deterministic keyword recall; `semantic`/`auto`: model rerank with extra cost). Deterministic Bug A/B fixes remain active in explicit rerank modes and speaker filtering logic.
+  - `src/main-agent/prompt.ts`: `DEFAULT_WINDOW_PREFETCH_ENABLED = true` (from R10 gate).
+  - `test/memory-recall-multisubquery.test.ts`: existing rerank-grouping tests pass `mode: "semantic"` explicitly; new test asserts omitted `mode` makes **zero** rerank model calls and explicit `mode: "semantic"` makes exactly one.
+  - `benchmark/memory-public/live/qa-benchmark.ts`: optional import of `semantic-rerank.ts` so pre-rerank baseline snapshots (`main`) can run under the exact same instrument.
+- **Execution chain.**
+  - Baseline `M0`: pure `main` worktree `/private/tmp/clone-ai-main-pure` (`1b83b60`, untouched `src/`) evaluated with the shared instrument (`root` pointed to pure `main`; script guarded optional `semantic-rerank.ts` import). Note: a first attempt to run `qa-benchmark.ts` inside `/private/tmp/clone-ai-main-pure` failed with `ERR_MODULE_NOT_FOUND` because `main` has no `semantic-rerank.ts`; fixed cleanly by running the instrument from the integration branch with `root` pointing to pure `main` and guarding the tracker import.
+  - E1 evaluated via env override (`WINDOW_PREFETCH=1`, `RECALL_SEMANTIC_DEFAULT=0`); F1 evaluated via **actual production defaults** (zero override) after changing `src/`.
+  - Verification before final commit: `npm run typecheck` 0 errors; `npm test` **2,240/2,240 pass**; `npm run gate` PASS (`baseline unchanged`); `npm run bench:personal` 30/30 pass; `npm run lint:tests` clean (291 test files).
+
+#### Benchmark run — R11–R12 final matrix (identical 542 questions, `seed=20261225`, strict single-item judge)
+- **Commands:**
+  - `M0` (pure `main`): `node --experimental-strip-types /private/tmp/clone-ai-main-m0/run-m0-v2.mjs` (`root: "/private/tmp/clone-ai-main-pure"`, `seed: 20261225`, `devQuotas: {4:20,1:10,2:18,5:12}`, `holdoutQuotas: {4:18,1:11,2:15,3:2,5:7}`, `concurrency: 12`, `maxRounds: 8`, `maxToolCalls: 14`, `split: "all"`).
+  - `E1` (R11 env override): `node --experimental-strip-types /private/tmp/clone-ai-r11-e1/run.mjs` (same params, `root: "/private/tmp/clone-ai-main-integration"`, env `CLONE_AI_WINDOW_PREFETCH=1`, `CLONE_AI_RECALL_SEMANTIC_DEFAULT=0`).
+  - `F1` (shipped default): `node --experimental-strip-types /private/tmp/clone-ai-r12-f1/run.mjs` (same params, `root: "/private/tmp/clone-ai-main-integration"`, deletes `CLONE_AI_WINDOW_PREFETCH`, `CLONE_AI_RECALL_SEMANTIC_DEFAULT`, `CLONE_AI_FORCE_RECALL_MODE`, `CLONE_AI_ANSWER_DISCIPLINE` — pure production defaults).
+  - `D1` and `D2` reused from R10 identical-parameter runs (`/private/tmp/clone-ai-prefetch-r10/`, run at concurrency 6 earlier the same day on the same machine).
+- **Provider/models/scoring/machine:** answerer `my-provider/deepseek/deepseek-v4.1-flash` (`temperature=0`, `effort=medium`); prefetch reranker `my-provider/moonshotai/kimi-k3.2-flash` (`temperature=1`, `reasoning_effort=low`; tool reranker in D1/D2 same model); judge `my-provider/openai/gpt-6.2-sol` (`temperature=0`, one question per request, `unjudged=0` in all arms). Dataset `locomo-pinned.json` sha256 `79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4` (CC BY-NC 4.0), `seed=20261225`, 542 questions (dev 120, holdout 422; 462 answerable, 80 cat-5). Official Porter F1 + semantic judge. macOS arm64 (M5 Pro 24GB), Node v26.8.1.
+- **Complete before/after matrix (M0 = pure main baseline, F1 = final shipped default):**
+
+| Arm | All ANS | Holdout ANS | F1 (ANS) | cat-5 | cat-4 | Evidence cov | Tools | Main tok | Rerank tok | Combined tok | Total wall ms |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| M0 Pure `main` | 80.74% | 81.15% | 51.54% | 90.00% | 83.70% | 76.0% | 2.51 | 13,073 | 0 | 13,073 | 4,133 |
+| D1 `auto` tool rerank only | 80.52% | 80.60% | 53.88% | 91.25% | 85.33% | 83.3% | 2.40 | 13,695 | 5,913 | 19,609 | 6,303 |
+| D2 `auto` tools + prefetch | 84.20% | 84.15% | 52.51% | 91.25% | 90.22% | 88.3% | 1.71 | 12,445 | 8,499 | 20,944 | 6,553 |
+| E1 Lexical tools + prefetch (env) | 83.55% | 83.61% | 51.59% | 92.50% | 90.76% | 86.8% | 1.73 | 12,543 | 3,729 | 16,272 | 4,549 |
+| **F1 Final shipped default** | **84.42%** | **83.88%** | **54.29%** | **93.75%** | **89.67%** | **85.7%** | **1.90** | **12,958** | **3,781** | **16,739** | **4,826** |
+
+- **Paired statistics (McNemar exact + Bootstrap 95% CI):**
+  - **F1 vs M0 (final vs pure main):** all answerable **+3.68pp (gains=30, losses=13, p=0.0137)**; holdout **+2.73pp (gains=21, losses=11, p=0.110)**; F1 **+2.75pp**; cat-4 **+5.98pp (p=0.0266)**; cat-5 **+3.75pp (p=0.45)**; combined tokens **+28.03%** (CI [+20.7%, +35.8%]); wall time **+16.78%** (+0.69s, CI [+11.3%, +22.4%]).
+  - **F1 vs D2 (removing tool-internal rerank while keeping prefetch):** all answerable **+0.22pp (p=1.0, non-inferior)**; combined tokens **−20.08%** (CI [−24.4%, −15.4%]); wall time **−26.35%** (CI [−29.7%, −22.7%]); cat-5 **+2.50pp**.
+  - **F1 vs E1 (shipped code default vs env-switched):** all answerable **+0.87pp (p=0.63, non-inferior)**; confirms default code path and schema text behave identically to E1 within noise.
+- **Result files:** `/private/tmp/clone-ai-main-m0/M0-MainRaw/summary.json`, `/private/tmp/clone-ai-prefetch-r10/D2-PrefetchON/summary.json`, `/private/tmp/clone-ai-r11-e1/E1-PrefetchPlusLexicalTool/summary.json`, `/private/tmp/clone-ai-r12-f1/F1-FinalDefault/summary.json`. Archived de-identified matrix: [`benchmark/results/memory-public/qa-final-default-vs-main-r10-r12-report.json`](../../../benchmark/results/memory-public/qa-final-default-vs-main-r10-r12-report.json) (script-verified **0 LoCoMo verbatim strings**).
+
+### 2026-12-24 — Round 10 pre-registered confirmation: turn-start window prefetch passes all default-ON gates and is promoted to default
+
+- **Goal / hypothesis.** Confirm on a fresh larger sample (`seed=20261225`) that R9's labelled window prefetch (non-exhaustive + speaker guard label, R9 Bug A/B fixes present in both arms, `ANSWER_CONTRACT_OPEN` unchanged) causally improves holdout QA accuracy over production without prefetch, with cat-5 and token budgets respected. Sole variable: `CLONE_AI_WINDOW_PREFETCH` (`0` vs `1`).
+- **Trade-off entry:** [Round 10 pre-registered confirmation](../architecture/trade-offs.md) (binding rules written and committed at `9b923a2` **before** launching any R10 runs).
+- **Changes & files.**
+  - Evaluated existing code on `/private/tmp/clone-ai-prefetch-r7` (logic unchanged from `db949eb`).
+  - After passing gates: `src/main-agent/prompt.ts` sets `DEFAULT_WINDOW_PREFETCH_ENABLED = true` and adds `shouldRunWindowPrefetch(environment, hasInjectedBuilder)` (keeps Node unit tests hermetic via `NODE_TEST_CONTEXT` unless `windowPrefetchBuild` test seam injected, preventing surprise local-gateway network calls in unrelated unit tests). `test/memory-window-prefetch.test.ts` updated to assert default ON when env var unset, `CLONE_AI_WINDOW_PREFETCH=0` opt-out still works, and builder seam triggers by default.
+  - Integrated `codex/memory-prefetch-r7` onto fresh mainline `main` (`1b83b60`) in dedicated worktree branch `codex/memory-mainline-integration` (`/private/tmp/clone-ai-main-integration`): `src/` and `test/` merged with **zero conflicts**; 6 doc top-of-file conflicts resolved by union of both sides' new sections (plus removal of 3 stray historical `>>>>>>> origin/main` marker lines).
+- **Execution chain & cost.**
+  - 2 detached concurrent Node processes (concurrency 6 per arm = 12 parallel answer requests), started after pre-registration commit; wall time ~21 min for 2×542 answers + 1,084 strict single-item judge requests (`unjudged=0`).
+  - Verified `npm run typecheck` 0 errors before launching R10.
+  - Honest notes: fresh-seed holdout F1 dipped −1.31pp while semantic judge accuracy rose +3.55pp and cat-5 stayed identical; token increase (+6.81% combined including rerank) is real though paired 95% CI touches 0 (upper +14.59% < 15% ceiling). Tool calls dropped significantly (−28.6%).
+
+#### Benchmark run — R10 (pre-registered 2-arm confirmation, fresh seed 20261225)
+- **Exact command:** `node --experimental-strip-types /private/tmp/clone-ai-prefetch-r10/run-arm.mjs <D1-PrefetchOFF|D2-PrefetchON>` run as two concurrent detached processes (`subprocess.Popen(..., start_new_session=True)`, cwd `/private/tmp/clone-ai-prefetch-r7`).
+  - Env: deletes `CLONE_AI_FORCE_RECALL_MODE`, `CLONE_AI_WINDOW_RECALL`, `CLONE_AI_ANSWER_DISCIPLINE`, `CLONE_AI_RECALL_SEMANTIC_DEFAULT` (unforced production defaults); sets `CLONE_AI_SINGLE_ITEM_JUDGE=1`, `CLONE_AI_RECALL_RERANK_MODEL=my-provider/moonshotai/kimi-k3.2-flash`; sets `CLONE_AI_WINDOW_PREFETCH="0"` for D1 and `"1"` for D2.
+  - `runQaBenchmark` arguments: `root: "/private/tmp/clone-ai-prefetch-r7"`, `dataPath: "/private/tmp/clone-ai-public-evals/locomo-pinned.json"`, `outDir: "/private/tmp/clone-ai-prefetch-r10/<arm>"`, `model: "my-provider/deepseek/deepseek-v4.1-flash"`, `judgeModel: "my-provider/openai/gpt-6.2-sol"`, `effort: "medium"`, `maxRounds: 8`, `maxToolCalls: 14`, `concurrency: 6`, `split: "all"`, `seed: 20261225`, `devQuotas: {4:20,1:10,2:18,5:12}`, `holdoutQuotas: {4:18,1:11,2:15,3:2,5:7}`.
+- **Provider/models:** answerer `my-provider/deepseek/deepseek-v4.1-flash` (`temperature=0`, `effort=medium`); reranker `my-provider/moonshotai/kimi-k3.2-flash` (`temperature=1`, `reasoning_effort=low`); judge `my-provider/openai/gpt-6.2-sol` (`temperature=0`, one question per request, 12 sweeps max, `unjudged=0`).
+- **Dataset/scoring/machine:** LoCoMo `locomo-pinned.json` sha256 `79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4` (CC BY-NC 4.0), `seed=20261225`, 542 questions (dev 120, holdout 422; 462 answerable, 80 cat-5; holdout answerable n=366). Official Porter stem F1 + single-item cross-family semantic judge. Machine macOS arm64 (M5 Pro 24GB), Node v26.8.1.
+- **Before (D1 prefetch OFF) vs After (D2 prefetch ON):**
+  - Holdout answerable judge accuracy: **80.60% → 84.15% (+3.55pp; gains=19, losses=6; McNemar exact p = 0.014633)**.
+  - All-answerable judge accuracy: **80.52% → 84.20% (+3.68pp; gains=26, losses=9; p = 0.00599)**.
+  - cat-5 abstention: **91.25% → 91.25%** (0.00pp; gains=3, losses=3, p=1.0).
+  - Official F1 (answerable): **53.88% → 52.51% (−1.37pp overall / −1.31pp on holdout)**.
+  - Tools per question: **2.40 → 1.71 (−28.62%, 95% CI [−34.6%, −22.4%])**.
+  - Main-loop tokens/question: **13,695 → 12,445 (−9.13%)**; rerank tokens/question: **5,913 → 8,499**; combined tokens/question: **19,609 → 20,944 (+6.81%, 95% CI [−0.41%, +14.59%])**.
+  - Total wall time per question (incl. prefetch rerank): **6,303 ms → 6,553 ms (+3.96%, 95% CI [−2.0%, +10.3%])**.
+  - Combined with R9 (`B1` vs `B2`) deduplicated holdout union (n=662): **79.31% → 82.93% (+3.63pp, gains=38 / losses=14, p = 0.001195)**; strictly disjoint-only subset (n=535): **+3.18pp (p = 0.00948)**.
+- **Result files:** `/private/tmp/clone-ai-prefetch-r10/D1-PrefetchOFF/summary.json` and `.../D2-PrefetchON/summary.json`; de-identified repository archive [`benchmark/results/memory-public/qa-window-prefetch-r10-confirmation-report.json`](../../../benchmark/results/memory-public/qa-window-prefetch-r10-confirmation-report.json) (IDs + booleans + numbers only; **0 LoCoMo strings** verified by script).
+- **Outcome:** Promoted `DEFAULT_WINDOW_PREFETCH_ENABLED = true` (default ON, `CLONE_AI_WINDOW_PREFETCH=0` opt-out preserved). Result entry added to `optimization-results.md`.
 
 ### 2026-12-24 — Explicit recall_memory variant/speaker controls and centered search_history excerpts (round-2 memory accuracy exploration)
 
@@ -1427,7 +1494,6 @@ file keeps every attempt, including the ones that did not work.
 4. **Default push rendering `content` (420 chars) instead of `summary`:** reverted via `git checkout` after breaking `test/memory-speaker-snippets.test.ts` (`attachSourceSnippets` opt-in summary-isolation contract). Earlier observation that `push` verbatim coverage rose with `content` came from benchmark fixtures hardcoding `summary = turn.text.slice(0, 280)`; production `summary` is a mined fact text not capped at 280 in `src/`.
 5. **Strict-verification Charter (`cleanr5` commit `cc60246`):** GPT accuracy rose to 71.60% (vs one R4 run p=0.013) but DS average duration jumped 5.5s → 10.2s (+85%), tokens +26% and F1 dropped from 43.6% to 41.5%. Tightened wording (`R5b`, commit `5e37fcf`) fixed latency (5.1s) but dropped GPT F1 and abstention. **Neither prompt revision shipped.**
 
-
 ### 2026-12-23 — Main Agent `beforeFinish` lookup-promise guard tried and REVERTED (negative ROI, not in optimization-results)
 
 - **Goal / hypothesis:** Convert spoken `"I'll search my memory..."` endings with zero tool calls into real memory lookups via a bounded `beforeFinish` reminder (max 2 per turn), improving groundedness.
@@ -1449,7 +1515,6 @@ file keeps every attempt, including the ones that did not work.
 - **What did not / next time:** `beforeFinish` prompt reminders cannot cleanly strip a conversational opener that the model considers polite framing. If hollow `"I'll check..."` promises need fixing later, prefer **deterministic post-processing of the final answer text** (strip a leading sentence that literally announces an immediate tool action only when no such tool action followed, or prompt-side instruction at turn start rather than post-hoc user-message reminders) and evaluate on a **large enough sample** (n ≥ 100) with blind human/LLM semantic grading, never narrow word overlap.
 - **Reversal condition:** Already reversed. Re-introduce only if a proposed variant shows literal hollow-promise reduction with zero accuracy regression and < 10% token overhead on n ≥ 100 paired runs.
 
-
 ### 2026-12-23 — Speaker attribution on recall curbs look-alike decoys while raising full-evidence coverage
 
 - **Goal / hypothesis:** With `speaker` stored on `MemoryEntry` and a small positive-only boost when a query names that speaker (`SPEAKER_MATCH_BOOST = 0.2`, never penalising other speakers), first-person accounts should outrank third-party mentions and vocative greetings ("Hey John! ... I adopted a pup" spoken by James), lowering category-5 adversarial trap retrieval while raising genuine evidence coverage.
@@ -1469,7 +1534,6 @@ file keeps every attempt, including the ones that did not work.
 - **What worked:** Soft positive-only attribution bonus simultaneously improved non-adversarial `recallAll@10` by +2.2pp on untouched holdout and cut adversarial trap rate in top-4 by 13.96pp on that same holdout (both directions improved together), with negligible latency cost (+0.5ms) and zero model calls.
 - **What did not / next time:** Requiring `speaker` metadata means third-party-ingested corpora or legacy memories without `speaker` do not get the benefit; neighbour readback root choice shifts slightly (−2.13pp readback union coverage). Next time, derive `speaker` from evidence `producedBy` when available on task/conversation evidence, and consider expanding readback neighbours from a blend of top speaker-matched and top overall roots.
 - **Reversal condition:** Revert `SPEAKER_MATCH_BOOST` (or lower it below 0.2) if a subsequent run on the untouched holdout shows `recallAll@10` regressing below 56.57% (the pre-speaker `4f72d6c` level) or if live cat-5 answer grading shows non-adversarial question accuracy dropping > 3pp due to over-preferring the queried person's statements over other valid sources.
-
 
 ### 2026-12-23 — Readback cost/coverage variants: pre-seeded snippets, single-turn snippets and blind multi-query (negative / neutral, NOT in optimization-results)
 
@@ -1495,11 +1559,9 @@ file keeps every attempt, including the ones that did not work.
 - **What did not / next time:** Pre-pending partial snippets causes anchoring on multi-hop/multi-item lists; blind string-slicing of queries degrades top-k relevance; prompt-only speaker lectures slightly hurt compared to just giving speaker labels in data. Next time, instead of pre-seeding snippets by default, try **gating readback to when retrieved top-k score is confident and complete**, or **auto-expanding neighbours only around the single highest-scoring root** without model tool turns.
 - **Reversal condition:** Already reversed by default: `attachSourceSnippets` defaults to `false`, multi-query RRF was not merged, and prompt-only speaker lecture was not added. Only re-enable `attachSourceSnippets` by default if a new trigger rule proves p < 0.05 positive over baseline on >= 40 paired item-runs with < 20% token increase.
 
-
 ### 2026-12-23 — Housekeeping: shared-worktree isolation and untracked workspace files
 
 - Not an optimization; execution note. During this batch another concurrent session checked out `main` and merged `origin/main` into `/Users/qihoo/study/clone-ai` while also writing an unrelated `test/run-changes-api.test.ts` (`file-delta` feature). I moved my in-progress memory work to isolated worktree `/private/tmp/clone-ai-r2-work` on branch `codex/memory-attribution-bounded-readback` and restored only my own files in the shared checkout, leaving the other session's files untouched. Also `node_modules` had previously been turned into a self-referencing symlink from git blob `mode 120000`; upstream PR #84 removed that tracked symlink and I restored real `node_modules` directories locally.
-
 
 ### 2026-12-23 — Per-run file recovery and repair-lane fixes for false-positive delivery
 
@@ -1539,7 +1601,6 @@ file keeps every attempt, including the ones that did not work.
   - Do differently next: have phase 1 compile/typecheck candidate test files before hashing them, and integrate task-level acceptance tests as untouchable files at plan creation.
 - **Reversal condition:** Same as the trade-off entry; additionally remove test-tamper denial if legitimate bug reports require test edits under an `Approved check` and owners confirm false denials exceed 5% of source runs.
 
-
 ### 2026-12-23 — Stopword-free IDF retrieval scoring lifts LongMemEval and LoCoMo recall
 
 - **Goal / hypothesis:** Recall used a raw matched-term ratio whose denominator included query stopwords (English `what`/`did`/`the`, Chinese function bigrams), diluted topical relevance with a broad lexical floor, and computed document norms per query. Removing stopwords from the denominator, weighting content words by IDF coverage, batching document norms for cosine, and matching English plural inflections should raise exact evidence recall — especially buried preferences and multi-hop evidence — without any model call at recall time.
@@ -1570,7 +1631,6 @@ file keeps every attempt, including the ones that did not work.
 - **What did not / next time:** higher lexical coverage pulled in more adversarial cat-5 decoys (trapInTop4 +17.94pp) and cost 0.8pp on LongMemEval multi-session context hit; n=30 preference questions make the +20pp preference context jump directionally strong but small-sample. Next time, pair coverage-oriented recall with speaker/subject verification at readback and answer time, and pre-register a small multi-seed or bootstrap CI on the 30-question preference slice before tuning further.
 - **Reversal condition:** Revert or narrow the stopword-free / IDF change if a held-out run on fresh LoCoMo/LongMemEval conversations shows recallAll@5 or context hit falling below the `2d8f1ee` baseline, or if speaker-attribution error rates rise in the answer layer without mitigation from readback; keep the harness (`benchmark/memory-public/run.ts`) either way so regressions stay measurable.
 
-
 ### 2026-12-23 — Few-shot mining contract, unresolved lifecycle and verbatim quote validation
 
 - **Goal / hypothesis:** Conversation memory mining relied on a shared prompt path with weak topical grounding and let undecided statements overwrite decided facts (`unresolved` conflated with candidate review status). A standalone conversation-mining prompt with 4 cross-domain few-shot examples (coffee, pottery, running, swimming — disjoint from evaluation topics), an explicit `unresolved` lifecycle (undecided items never supersede decided memories; a later decided promotion settles matching unresolved items), verbatim `quote` validation against cited evidence, functional `relatedActiveMemories` injection after recall enrichment, and journaled validation-drop auditing should lift extraction fidelity on unseen topics at unchanged model-call count.
@@ -1593,7 +1653,6 @@ file keeps every attempt, including the ones that did not work.
 - **What did not / next time:** assembling `promptOverride` as a static string before Related recall caused a 10/15 regression that only showed up in the live model run, not unit tests; always render Related-dependent prompt text lazily inside the worker's prompt builder and keep an integration test asserting Related ids appear in the final HTTP payload. Next time, pre-register a larger multi-checkpoint suite (n ≥ 50) and a second model family before generalizing the 15/15 claim.
 - **Reversal condition:** Revert or simplify the few-shot + unresolved contract if a larger held-out conversation suite on a second model shows checkpoint accuracy no higher than baseline after accounting for tokens, or if unresolved settlement archives a genuinely still-open preference in owner review. Reverse the promptOverride function signature only together with a synchronous Related-preload contract.
 
-
 ### 2026-12-23 — Bitemporal memory resolution and automatic rollback of expired temporary overrides
 
 - **Goal / hypothesis:** Storing only `createdAt`/`updatedAt` conflates when a statement was spoken, when a rule takes effect, and when the system learned it: "from June 18 use 25 min" announced on June 16 immediately overwrote today's rule, and a one-week temporary override archived its long-term predecessor forever. Separating `validFrom` (world effective start) from `recordedAt` (system knowledge time) and persisting `supersededBy` links lets pure bitemporal resolution answer both `effectiveAt` and `knownAt` questions and roll back expired temporary overrides automatically.
@@ -1611,7 +1670,6 @@ file keeps every attempt, including the ones that did not work.
 - **What worked:** persisting `supersededBy` in SQLite (not just the journal) and keeping `resolveTemporal` pure and clock-free made both backfill (`knownAt`) and future-effective (`effectiveAt`) questions testable to the exact day boundary.
 - **What did not / next time:** `settleTemporalTransitions` reads `memory.candidate.promoted` to recover `supersedesMemoryId`; that works under the lock, but a store edited directly by hand with `validFrom` set cannot declare a supersession target unless `supersededBy` is also maintained. Next time, surface `supersededBy` on direct author/commit paths too, and add a periodic maintenance caller for `expireDue()` so restoration runs without an explicit test call.
 - **Reversal condition:** Reverse deferred-supersession or auto-restore if owner-authored permanent corrections are observed being overwritten by revived predecessors (e.g. when a manual `restore()` of an old value is unintentionally re-retired by an already-due announcement) or if `recall` latency / SQL filter complexity measurably degrades on large libraries. Keep `resolveTemporal` pure and side-effect-free regardless.
-
 
 ### 2026-12-23 — Readback loop (`recall_memory` ids and `read_source_context`) beats self-check on source evidence, capped at 35% strict answer hit (not listed in optimization-results)
 
@@ -1640,7 +1698,6 @@ file keeps every attempt, including the ones that did not work.
 - **Decision & next step:** Ship the bug fix (`recall_memory` returning ids — previously `read_memory`'s own description promised ids it never returned), the deterministic `knownAt` / secret guards, and `read_source_context` as an on-demand tool. Do NOT claim broad answer-quality victory from the current 35% strict hit rate. Next iteration to move it into `optimization-results`: test a cheaper deterministic trigger (e.g. attaching the top-1 source quote directly only when a memory's summary is shorter than its evidence or lacks numbers, instead of prompting the model to spend 3.45 calls per question).
 - **Reversal condition:** If on a larger 100-question held-out set C's gain over B shrinks to non-significant (p > 0.05) or stays < 5pp while token cost remains > 40% higher, restrict the Charter's readback instruction to explicit detail-chasing questions only (or rely on query-time `search_history` without neighbour expansion). Deterministic `knownAt` and secret guards are never relaxed.
 
-
 ### 2026-12-23 — Subtask handoff `priorRunId` and inline `propose_work_plan` wiring (contract-verified, no live A/B yet)
 
 - **Goal / hypothesis:** Passing only a natural-language summary between sequential `dispatch_task` calls drops verified artifacts and caveats from the previous Run, while inline `propose_work_plan({ wait: true })` silently fell back to `defaultWorkerProfiles()` (ignoring the owner's saved `WorkerSettingsStore` in `<dataDirectory>/settings.json`) and could misalign `sourceWorkspace` for source-confined steps. Threading `priorRunId` into the next `workerBrief` and loading persisted worker settings for inline execution should make handoffs faithful at contract level. **Effect numbers are not yet measured with a live A/B — treated as `assumed` / contract-verified under AGENTS.md rule 2 (wiring → test in `test/`), NOT listed in `optimization-results`.**
@@ -1658,7 +1715,6 @@ file keeps every attempt, including the ones that did not work.
 - **What worked:** verifying wiring changes with deterministic contract tests caught real call-site omissions (`settings` never passed from `native-runtime.ts`) without burning live model tokens.
 - **What did not / next time:** no live task A/B yet compares `priorRunId` handoff against manual brief restatement, so its end-task success gain remains `assumed`; next time run a paired 10-task sequential-dispatch A/B (e.g. "use option 2 from run X") with a blind rubric before promoting any gain to `optimization-results`.
 - **Reversal condition:** Remove `priorRunId` auto-injection if briefs regularly exceed `WORKER_BRIEF_MAX_CHARS` or distract workers with stale prior-run facts in live trials; revert inline settings default only if loading persisted settings causes queued inline plans to name executors rejected by `proposePlanToKernel` validation (which validates executors from `describeExecutors`).
-
 
 ### 2026-12-23 — Global recall score threshold for abstention measured and abandoned (negative, not adopted)
 
@@ -1678,7 +1734,6 @@ file keeps every attempt, including the ones that did not work.
 - **Next time:** Evaluate abstention on the *answer* side with a prompt rule requiring cited memory evidence, or train/calibrate a separate abstention classifier on a labeled dev split with held-out false-abstention metrics — never tune on the 30 test abstentions alone.
 - **Reversal condition:** Revisit only if a candidate threshold's false-abstention rate on non-abstention held-out questions is <1% while catching ≥80% of abstentions on a separate calibration split.
 
-
 ### 2026-12-23 — `audit-ctx-1` compaction fixture resilience and fixed prompt overhead trim (test-harness fix, neutral to agent capability)
 
 - **Goal / hypothesis:** Keep the context-compaction regression `test/regression/audit-ctx-1.test.ts` testing compaction instead of tripping the pre-model blocked-token guard whenever a new tool is added, and reduce fixed per-turn prompt overhead from the new Charter lines and tool descriptions. This is a test-fixture / mechanical budget hygiene fix, **not** an agent capability optimization, so it gets no `optimization-results` entry.
@@ -1696,7 +1751,6 @@ file keeps every attempt, including the ones that did not work.
 - **What worked:** Fixing the fixture's token budget rather than exempting `read_source_context` kept the real compaction code path under test and left headroom for future tool additions.
 - **What did not / next time:** The old fixture's comment claimed "~91k estimated tokens" when the real estimator produced 104,709; stale budget comments hid the fragility. Next time, assert the fixture's `estimatedTokens` explicitly sits inside `(compact + 8_000, blocked - 8_000)` in the test itself so future estimator drift fails with a clear budget message.
 - **Reversal condition:** Adjust filler size again only if the context estimator or default compact/blocked thresholds change — not by raising the 105,000 block limit just to accommodate test filler.
-
 
 ### 2026-12-23 — Explicitly rejected alternatives: fine-tuned curator, A-MEM graphs, peer teams and DGM-style forks (not adopted)
 
@@ -1720,7 +1774,6 @@ file keeps every attempt, including the ones that did not work.
 - **What did not / next time:** Rejection evidence comes from `how-agentic`'s tasks and models, not Clone AI's own held-out tasks — if a future workload (e.g. deeply cross-referencing long-horizon projects) shows multi-record questions failing badly on our flat store, re-measure rather than treating literature numbers as eternal laws.
 - **Reversal condition:** Reopen fine-tuning only if a sealed ≥100-checkpoint suite on ≥2 model families plateaus well below few-shot ceiling; reopen relation-graph linking only if explicit `supersedes`/`priorRunId` links still leave multi-hop recall below target on a fresh holdout; reopen multi-agent peer routing only if a controlled A/B on Clone AI tasks shows higher quality at equal token budget (never assume 6-5's team overhead is worth it by default); keep model-generated `check` code out of hot runtime execution unless sandboxed outside the process and gated like `repair-lane`.
 
-
 ### 2026-12-23 — Stabilize CI by fixing WhatsApp retry-loss race, watcher event ordering and duplicate runs
 
 - **Goal / hypothesis:** Eliminate non-deterministic CI failures on PRs and main without masking real defects: fix the WhatsApp retry timer race, order workspace-watch handlers, give chaos-test child startup a CI-load-safe budget, and stop running two independent CI jobs per PR head SHA.
@@ -1732,7 +1785,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** Fixes a real message-delivery retry loss bug and a real event-ordering race rather than papering over them with sleeps; eliminates duplicate CI runs on one commit.
 - **Cons / next time:** Serializing `#handle` per watcher bounds event throughput to roughly one lookup per event when directories change very fast; noisy non-gitignored bursts may still queue briefly (filtered by `isNoisePath` before queueing only after `handle` — future improvement: pre-filter noise paths before queueing).
 - **Reversal condition:** Reverse per trade-off if push-only CI on PR-less branches is required, or under measured >500 events/s backpressure.
-
 
 ### 2026-12-22 — Worker call-contract rule and a PIT test correction resolve the last real-task replay case
 
@@ -1746,7 +1798,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** The general rule changed the Worker's behavior as intended (tuple preserved), the remaining failure exposed a real benchmark over-specification (an unstated constant), and the corrected oracle keeps all 12 behavioural checks while no longer rejecting a correct implementation.
 - **Cons / next time:** One MiniMax run (~37 min, 1.38M tokens) was spent discovering the oracle constant; the task prompt was not changed, so a solution choosing a different method name for the PIT wrapper would still be judged by the mock's assumed client API. The 22/22 aggregate spans three runtimes.
 - **Reversal condition:** See both trade-off entries — drop the rule if it blocks a legitimate return-type change, and restore the exact keep-alive assertion if a caller ever depends on a specific value.
-
 
 ### 2026-12-22 — Dev-suite gains audited, a holdout UI split added, browser checks measured neutral and reverted
 
@@ -1764,7 +1815,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** The holdout shows the current runtime genuinely passes eight unseen UI tasks; the audit separates benchmark-side corrections from runtime mechanisms; the redaction fix stops evidence corruption with deterministic tests.
 - **Cons / next time:** The holdout has only eight tasks (8/8 gives a 95% Wilson interval of 0.61–1.00) and one model; no score gain was available on short UI tasks, so the browser-check value is unproven until harder tasks are added; grounding remains model-limited and needed a full run before judging.
 - **Reversal condition:** See each trade-off entry: revisit browser verification when harder holdout tasks fail in ways self-written assertions catch, or make it opt-in/cheap.
-
 
 ### 2026-12-22 — Companion HTTP reads share one incremental runtime view
 
@@ -1792,7 +1842,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** The cache keeps the event list resident (about +40 MB at 3,740 events over an empty journal; idle RSS is still ~100–145 MB, mostly the Node runtime). `/api/situation` still iterates all events per call (3.5–5.5 ms) and could reuse an incremental personal-state projection. The UI still polls 12 endpoints every 3 s; batching or adaptive cadence was left unchanged to avoid stale-looking task updates. Measurements are single-machine synthetic; no CI performance gate.
 - **Reversal condition:** See the trade-off entry: revert if a consumer mutates the shared arrays or if freshness without a store query is required.
 
-
 ### 2026-12-22 — Derived storage has a retention policy and a sweep
 
 - **Goal / hypothesis:** Bound the disk footprint of the clone home. Durable data (Journal, memory, config, audit) must stay intact, but derived products (workspace checkpoints, prompt snapshots, failed traces, logs) must not accumulate without a limit; workspace checkpoints had no cleanup at all and reached 505 MB.
@@ -1804,7 +1853,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** Reclaims 469.8 MB of stale derived data immediately; never deletes the Journal, memory, config, audit ledger or turn records; protects checkpoints of non-terminal runs; the same policy is available through the CLI, an authenticated HTTP endpoint and the daemon's schedule; dry-run reports before deleting.
 - **Cons / next time:** `workspace-history` (179 MB) and the legacy `branch-backups/` (32 MB) are reported only. Checkpoint age uses filesystem mtime, so a restore that rewrites mtimes postpones pruning. No owner-facing UI panel yet — visibility is the CLI/API report. `storage-governance.json` itself is tiny and ungoverned.
 - **Reversal condition:** See the trade-off entry: raise/protect checkpoints if recovery needs older ones; make the sweep report-only if automation ever removes needed data.
-
 
 ### 2026-12-23 — Paired-gray vertical handle detector lifts brutal grounding to 18/20
 
@@ -1818,7 +1866,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** Two deterministic hard misses become deterministic passes with zero handle preflight triggers on hard/development; p50 latency drops to 6.5 s. Pure Node, no OCR or extra model call.
 - **Cons / next time:** Only handles with the paired-gray structure are caught. That run also showed one `IS42` preflight misfire on a value-row task (fixed separately in #59) and two non-handle misses (menu scroll track and a stepper button).
 - **Reversal condition:** Remove preflight if edge-handle prompts without a unique handle gain errors, or if a holdout set of panel instructions shows false handle detections; keep the opt-in tool only where `view_image` remains the fallback.
-
 
 ### 2026-12-23 — Scrollbar track geometry resolves menu auto-scroll trigger
 
@@ -1834,7 +1881,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** Designed for light-interior menus with visible thumb/track contrast; dark-theme menus or hidden-thumb overlays still use `view_image`. Preflight must stay limited to explicit auto-scroll language to avoid false triggers.
 - **Reversal condition:** Disable preflight if a holdout menu prompt corpus shows non-scroll false triggers or if dark-theme test cases resolve to wrong tracks.
 
-
 ### 2026-12-23 — Hermetic OCR unit tests fix CI without Tesseract
 
 - **Goal / hypothesis:** Unit tests must not depend on optional host binaries. Injecting TSV through the existing `ocr` option makes `table-label-point.test.ts` pass identically on macOS and GitHub Ubuntu.
@@ -1847,7 +1893,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** Any new OCR-based test must pass an `ocr` adapter or explicitly skip when `live-ocr` is requested.
 - **Reversal condition:** Keep hermetic unit tests; real OCR checks belong in a separate labeled CI job.
 
-
 ### 2026-12-23 — Strict spreadsheet preflight removes 13 upstream false positives
 
 - **Goal / hypothesis:** Automatic preflight is protected by a deterministic-point guard, so any non-table prompt that triggers it receives an unrecoverable wrong coordinate. Restricting preflight to explicit label syntax should eliminate non-table false positives while keeping genuine spreadsheet label tasks.
@@ -1859,7 +1904,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** Eliminates guaranteed-wrong preflights on color/chart/menu/layout prompts and fixes a real cell-reference parser bug for natural language like “is 42”.
 - **Cons / next time:** The strict preflight covers common English and Chinese label forms; unusual phrasings still rely on model tool invocation (and the post-tool guard once a tool succeeds).
 - **Reversal condition:** Re-expand syntax only when a labeled benchmark shows a missed explicit spreadsheet-label phrasing and the candidate pattern produces no false preflights on a holdout instruction corpus.
-
 
 ### 2026-12-22 — Deterministic spreadsheet labels raise brutal grounding from 16/20 to 17/20
 
@@ -1875,7 +1919,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** OCR merges two local passes and adds about 1 s when preflight triggers. The final-point guard assumes one deterministic target per image turn; a future multi-target request needs an explicit contract. Panel edge handles and menu auto-scroll remain visual failures.
 - **Reversal condition:** Remove the tool or preflight if representative spreadsheets lack printed labels, OCR returns more wrong labels than visual grounding, or a legitimate multi-target turn is blocked.
 
-
 ### 2026-12-22 — Hard timeout settlement removes fifteen-minute benchmark hangs
 
 - **Goal / hypothesis:** A benchmark attempt must end at its configured hard limit even when a killed agent child never emits `close`. The runner should settle, unref, and expose timeout metadata instead of waiting forever.
@@ -1887,7 +1930,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** One stuck attempt can no longer block the suite for minutes; timeout evidence is now explicit in JSON and dimensions.
 - **Cons / next time:** SIGKILL is still the only OS-level stop; a truly unkillable process can leave an orphan even though the benchmark advances via `unref`. Provider-level abort behavior still needs its own tests.
 - **Reversal condition:** Remove the immediate path if every supported child reliably closes after SIGKILL/abort and no process can outlive its benchmark attempt.
-
 
 ### 2026-12-22 — Edge-aware guidance raises brutal grounding from 14/20 to 16/20
 
@@ -1903,7 +1945,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** Panel handles and column-header semantics remain unstable; prompt guidance alone cannot reliably identify the 7×73 px gray edge handle or distinguish a header label from the row below. The next step should be a deterministic affordance/text-label tool, not more prompt pressure. Some latency remains high (one 180 s timeout).
 - **Reversal condition:** Remove or narrow a rule if a matched run shows a repeatable regression on prompts that trigger it, or if the named failures do not improve together. Revisit deterministic geometry or OCR tools for the still-failing panel and table-label cases.
 
-
 ### 2026-12-22 — Brutal grounding tier restores headroom below 19/20
 
 - **Goal / hypothesis:** The existing development tier is at 20/20 and hard is at 19/20, with the remaining hard miss caused by an ambiguous annotation. A third tier should expose repeatable semantic failures on unused official screenshots without changing boxes or tolerances.
@@ -1916,7 +1957,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** One case timed out at 180 s, and some failures may still be instruction ambiguity. The tier is not itself an optimization; no harness behavior changed. Optimize only generic recurring chains and keep the manifest fixed.
 - **Reversal condition:** Replace or retire the tier if a repeat-2 baseline reaches 17/20 or failures are dominated by ambiguous boxes rather than repeatable agent behavior.
 
-
 ### 2026-12-22 — Finder-safe Tesseract resolution keeps local OCR available
 
 - **Goal / hypothesis:** A Finder-launched macOS app can inherit a path without Homebrew. Resolving Tesseract to an executable absolute path before `spawn`, while accepting an explicit override, should preserve `table_cell_point` outside the development shell without adding a shell or hidden fallback.
@@ -1928,7 +1968,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** Finder-like PATH now finds the installed binary; explicit invalid configuration fails clearly; the normal shell benchmark still uses the same executable and remains unchanged.
 - **Cons / next time:** The absolute candidate list is macOS-specific, though the override works everywhere. A packaged build still needs a release check that the intended Tesseract and language data are present. Cache resolution only if per-call stat probes ever show measurable latency.
 - **Reversal condition:** Remove the macOS probes if packaged application launches reliably carry a complete PATH, if every supported installation can provide the override, or if probing adds measured startup delay.
-
 
 ### 2026-12-22 — OCR-backed table cells lift hard grounding to 19/20
 
@@ -1943,7 +1982,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** UWWK now has deterministic OCR evidence and passes 3/3 targeted attempts; hard hit@1 rises 18/20 → 19/20 and attempts 34/40 → 37/40; development reaches 20/20 and 40/40; no tool errors.
 - **Cons / next time:** Tesseract is optional and may be absent on another machine; OCR requires printed row/column labels and an approximately linear header row. The remaining hard miss is the ambiguous yov annotation, not a table-layout failure. Dev p50 rose due model variance, but all 40 attempts passed.
 - **Reversal condition:** See the trade-off entry; use visual fallback on non-labeled or irregular tables.
-
 
 ### 2026-12-22 — Query-aware image guidance lifts hard grounding from 15/20 to 18/20
 
@@ -1960,7 +1998,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** UWWK still produces an occasional 180 s timeout; `yovSxyKnIa-0` is annotation-ambiguous (the box begins after the closing quote while the instruction says after the digit), so it should not be tuned by prompt overfitting. One hard attempt each of the row-start and tiny-letter cases still misses by a few pixels.
 - **Reversal condition:** See the trade-off entry; use matched A/B evidence on triggering tasks before reverting.
 
-
 ### 2026-12-22 — Tighter 64 px view_image crops lift hard grounding from 13/20 to 15/20
 
 - **Goal / hypothesis:** The hard grounding tier's residual failures are mostly a few pixels off (0.4–17 px) even after `view_image`. The 320 px crop floor was discarding deliberate tight requests (for example a 300×60 slider band became 320×320). Preserving explicit crops down to 64 px and asking for a second tight verification crop on sub-20 px targets should improve hard-tier accuracy without lowering development hit@1.
@@ -1975,7 +2012,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** Residual failures are now semantic (`yqO1Wx47wE-0` current knob versus requested far-right end; `Ak6Dn4Q3D8-0` replay control) or sub-5 px cursor/cell precision (`yovSxyKnIa-0`, `o8viNr8L1u-0`). More prompt pressure risks overfitting; next inspect the remaining trajectories or add a general coordinate-verification cue, not per-task wording.
 - **Reversal condition:** See the trade-off entry; revert the 64 px floor if development hit@1 drops below 20/20 or if hard repeat-2 accuracy does not improve.
 
-
 ### 2026-12-22 — Grounding hard tier breaks saturation with 20 tiny-target cases
 
 - **Goal / hypothesis:** Add evaluation signal at the capability frontier after the 20-case development slice reached 20/20 under `--image-tools`. A disjoint hard tier of 6–16 px targets, cursor/slider/corner semantics and dense toolbars should expose precision and control-selection failures that the development slice no longer catches.
@@ -1987,7 +2023,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** The tier immediately reveals failures hidden by the 20/20 development slice, uses real upstream screenshots and boxes at the same pinned commit, is disjoint from development, and gives a repeatable baseline for future precision work.
 - **Cons / next time:** Some tasks are near the edge of visual click precision and show high variance (`5NVELD6PT4-0#2` missed by 0.4 px); long-tail attempts can take >80 seconds. Follow-up work should target the crop/precision loop, not relax boxes; ambiguous slider/control wording should be reviewed upstream before changing anything.
 - **Reversal condition:** See the trade-off entry; replace tasks only if they are demonstrably ambiguous or unsolvable, and keep the tier separate from development.
-
 
 ### 2026-12-22 — In-memory `view_image` crops raise OSWorld-G grounding from 11/20 to 20/20
 
@@ -2002,7 +2037,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** One repeat-2 attempt still failed and tail latency reached 68 s when the model used all three crops; PNG-only cropping means JPEG/WebP still need a full image or a future decoder; the 20-case slice is a development set, so the next step is a larger holdout and visual-navigation tasks rather than assuming saturation on other suites.
 - **Reversal condition:** See the trade-off entry; remove or narrow `view_image` if the model stops using it, latency/cost outweighs the pass-rate gain, a native high-resolution input mode removes the need, or tool-result images stop working.
 
-
 ### 2026-12-23 — Browser e2e passes 21/21 after fixing drawer selector and audit colors
 
 - **Goal / hypothesis:** Close the actual drawer button in browser checks and use theme tokens in audit run rows so both light and dark accessibility audits pass.
@@ -2014,7 +2048,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** Restores CI `browser:e2e` to green without relaxing any assertion; improves dark-mode audit readability for real users.
 - **Cons / next time:** Modal and drawer share `workbench-*` prefixes, so future tests must reference specific ids (`workbench-drawer-close` vs `workbench-close`) and selectors in tests must follow id renames.
 - **Reversal condition:** Keep theme tokens and the drawer-specific close selector.
-
 
 ### 2026-12-23 — Revert parallel write `dispatch_task` after live end-to-end showed no gain (negative result)
 
@@ -2031,7 +2064,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** Parallel writes inside one `propose_work_plan` with real models still need a dedicated A/B; small sample size here.
 - **Reversal condition:** Only re-enable write `dispatch_task` concurrency after ≥20 real two-file write tasks (≥3 repeats each) show a statistically significant win with no duplicate writes.
 
-
 ### 2026-12-23 — Promoted memory keeps the statement's timestamp in `createdAt`
 
 - **Goal / hypothesis:** A memory stated on Dec 20 and approved on Dec 23 should sort by Dec 20 in `createdAt` (when it happened), while `updatedAt` records approval time.
@@ -2043,7 +2075,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** Supersession `createdAt` comparisons now use statement times instead of approval click times; no SQLite schema migration needed.
 - **Cons / next time:** Recalling very old historical facts may get a lower recency boost because `recencyBoost` reads `createdAt`.
 - **Reversal condition:** If old historical facts are starved by recency decay, rank standing types by `max(createdAt, updatedAt)` or add an explicit `promotedAt` field.
-
 
 ### 2026-12-23 — Explicit miner-declared supersession after the heuristic pass failed live
 
@@ -2063,7 +2094,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** Provenance `createdAt` on promoted candidates still uses `candidate.createdAt` (promotion time), not the conversation turn's timestamp; a miner can still miss a link (`supersedesMemoryId` null) and then only the heuristic fallback protects recall. The weekly preference candidate phrasing ("每次都用这个格式") can cause a question-word query ("怎么写") to recall it on different phrasings; test recall paraphrases.
 - **Reversal condition:** If `supersedesMemoryId` recall is <50% on a labeled correction set, drop it from the prompt and surface conflicting active memories in the owner review card so the owner clicks "replace". If owners report lost facts after `promote`, require subject overlap with the superseded summary before archiving and show the link in the review UI.
 
-
 ### 2026-12-23 — Memory retains source quotes, stops fixed 90-day expiry on standing types, and avoids false supersession
 
 - **Goal / hypothesis:** Fix three concrete memory defects verified by reading code: `promote` stored only `Source: evidence:...` so `read_memory` could not return the owner's original words; `preference`/`decision`/`commitment` silently expired after 90 days; and `sharesSubject`/`dedupeContext` matched any shared token (dropping distinct facts about the same person or topic).
@@ -2075,7 +2105,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** `read_memory` now returns the owner's actual quote alongside provenance; standing preferences do not silently vanish on day 90; distinct facts about one person ("张三负责前端" vs "张三改到负责后端", "服务端口 8080" vs "数据库端口 5432") are no longer merged away; questions like "今天天气怎么样？" do not trigger a mining model call.
 - **Cons / next time:** Value-set matching handles common colors/durations/times/weekdays/numbers but cannot understand arbitrary semantic contradictions without an LLM or explicit link — which is why `supersedesMemoryId` was added next. `MEMORY_LIFETIME_DAYS` still defaults to 90 for `fact`/`procedure` even if a `fact` is standing; owners' standing facts can be promoted as `preference`/`decision` or given explicit `expiresAt`.
 - **Reversal condition:** If 90-day expiry on `fact` still deletes memories owners want to keep, remove default expiry entirely and rely only on explicit `expiresAt` and owner archival. If the anchor/qualifier rules miss legitimate merges, surface candidate pairs in the review UI rather than loosening context auto-drop.
-
 
 ### 2026-12-23 — Main Agent dispatches bounded child tasks concurrently via tools (no agent team)
 
@@ -2096,7 +2125,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** N=2 per condition is far too small for a production claim (McNemar on 2 paired runs with b=0,c=1 is p=1.0); the child execution in this A/B was stubbed 600ms so child-worker end-to-end overlap with real LLM calls is not measured here (though unit tests verify Kernel lease behavior). `propose_work_plan wait:true` can still block a turn up to 120s if claimed by the queue. `MAIN_AGENT_CHARTER` grew by one bullet — monitor prompt length.
 - **Reversal condition:** If concurrent `dispatch_task` calls on larger live runs cause rate limits, conflicts or lower success than serial on a 20-task paired run (McNemar exact p < 0.05), revert `parallelSafe` on `write` dispatches and keep `read` parallel. If `wait: true` causes turn timeouts on >1-minute builds, remove `wait` from the default tool schema.
 
-
 ### 2026-12-22 — A deterministic 30-case Personal Agent owner-trust suite
 
 - **Goal / hypothesis:** Make the trust properties that distinguish a personal agent measurable without a provider: authority, evidence-backed completion, personal continuity, governed memory and workspace handoff. A 30-case deterministic suite over real Kernel modules should turn those properties into repeatable numbers (completion, trusted completion, unauthorized actions, restraint) and catch a removed gate.
@@ -2108,7 +2136,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** The personal-agent trust claim now has a single deterministic number per layer and bucket; the guard-removal test prevents vacuous assertions; no provider cost or model variance; runs in under a second.
 - **Cons / next time:** The suite measures Kernel behavior, not model decision quality, and 30/30 is a baseline rather than evidence of model quality. There is no historical baseline file yet, and the 30 cases are a curated starter rather than a statistical sample. Next: add a model-driven delegation layer that feeds the same guard predicates, and version a baseline record for the deterministic suite.
 - **Reversal condition:** If a live delegation benchmark subsumes these cases and is reproducible without a provider, merge this suite into it. Remove cases that only re-test an existing gate without a new trust assertion; if the suite becomes a release gate, give it its own versioned manifest and baselines.
-
 
 ### 2026-12-22 — Eval assets are audited against a written methodology before they gate releases
 
@@ -2122,7 +2149,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** 787 warnings are noisy and are not gate failures yet; the field mapping is heuristic across heterogeneous manifests; bucket balance is only computed when labels exist. Next: migrate suites one at a time (start with the 30/100/300 tiers and trust suite) and promote high-value rules to errors with migration.
 - **Reversal condition:** If all manifests adopt one schema, replace the heuristic mapping with a schema validator. If warning fatigue sets in, promote buckets, duplicates and provenance to errors one at a time with a migration instead of keeping a permanently noisy report.
 
-
 ### 2026-12-22 — Improvement claims use exact paired statistics and item discrimination
 
 - **Goal / hypothesis:** Small suites (20–50 cases) cannot support claims from an asymptotic chi-square or a mean alone. Add exact McNemar on discordant pairs, the minimum detectable sample size, unbiased pass@k / pass^k and point-biserial item discrimination so a score can be judged resolvable before it is quoted.
@@ -2135,7 +2161,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** The module is not yet called by the existing `bench:compare`/release-gate path; changing that path affects quoted reports and needs its own trade-off. It returns p-values but does not run multiple-comparison correction across many metrics.
 - **Reversal condition:** If exact and paired-bootstrap decisions disagree systematically on real benchmark data, document why and keep the more conservative test. Once all suites exceed 300 cases and asymptotic and exact p-values agree, keep exact as the simple default.
 
-
 ### 2026-12-22 — Compaction carries deterministic working state
 
 - **Goal / hypothesis:** Preserve the facts a model needs across more than one compaction without adding a model call. Earlier compactions retained the first system message, the newest dropped user goal and bounded excerpts, but a previous compaction summary could itself be re-excerpted or dropped, losing which files were changed and whether a check had failed.
@@ -2147,7 +2172,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** Working state survives a second compaction deterministically, stale failed checks are cleared by a newer write or passing check, JSON fields are bounded and parseable, and ordinary text-only compaction output is unchanged.
 - **Cons / next time:** The extractor recognizes local write/check tool names and conservative output patterns; custom tools or unusual result wording may be missed. The real benchmark does not exercise tool-call state yet; next time add a synthetic tool-call long-context fixture or a provider run with a failing check and a later retry.
 - **Reversal condition:** Remove or reduce the state block if a paired long-context evaluation shows lower answer quality, if the block crowds out important recent excerpts under realistic windows, or if the model ignores the structured lines. If a provider-native structured compact summary becomes available, delegate the state there and keep only the deterministic fallback.
-
 
 ### 2026-12-22 — Workers receive bounded workspace instructions and root documentation
 
@@ -2185,7 +2209,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** The full 50-task single trial has a paired quality-gate failure caused by one stochastic control failure, and the three-task repeat is too small for a tight confidence interval. Root-only documentation does not help specifications stored under `docs/` unless the Worker reads them. Next time, run a larger paired repeat or sealed holdout before promoting the change to the results file; expand docs discovery only if a concrete failure shows it is needed.
 - **Reversal condition:** Reverse or further bound this if a paired, same-protocol evaluation shows no quality gain while increasing Worker tokens or latency beyond the agreed budget, if large repository instructions crowd out task constraints, or if untrusted workspace documentation routinely overrides the owner's brief. If a repository-level documentation index replaces root excerpts, remove the README reader and keep only the instruction layer.
 
-
 ### 2026-12-22 — Forced post-write review round rejected by ablation
 
 - **Goal / hypothesis:** A generic extra review round after every successful file write might make Workers catch boundary and semantic mistakes that a single pass misses, especially when no approved check exists.
@@ -2209,7 +2232,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** The review was prose-only and could not provide deterministic evidence; with only two repeats, the one-sample `evidence-paths` difference is not conclusive. A future reviewer mechanism should be gated by a named check or a structured probe and evaluated on a capability-family holdout.
 - **Reversal condition:** Reintroduce a post-write review only when a paired, repeatable evaluation shows a gain in at least two capability families (or on a sealed holdout) that exceeds its token and latency cost, or when a deterministic executable check is available. The prior experiment remains recorded here as a negative result; do not add a prose-only review without new evidence.
 
-
 ### 2026-12-21 — Mention snapshots report a missing document helper with a structured code
 
 - **Goal / hypothesis:** Close the remaining "image-only PDF and `.doc` mention extraction depends on the desktop document helper" gap with an honest, explicit structured fallback instead of a raw generic 415. A structured code and dedicated UI notice should tell the owner that the path was inserted but scanned-PDF/`.doc` text extraction needs the desktop helper, without attaching raw bytes or an empty snapshot.
@@ -2221,7 +2243,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** Explicit machine-readable fallback (`code: "document-helper-unavailable"`) with no raw-byte or empty-snapshot workaround; other snapshot failures keep their status and payload; the UI distinguishes helper-unavailable from generic failures while preserving the path token and attachment budget.
 - **Cons / next time:** The UI still carries a message regex alongside the structured code for older daemons, and other snapshot failures have no shared error-code enum yet; actual OCR/`.doc` success paths were not re-exercised because no desktop helper was available.
 - **Reversal condition:** Remove or replace this fallback if document extraction moves into the server without a desktop-helper dependency, or if a shared structured error-code contract is adopted for all snapshot failures; if older daemons can no longer appear, drop the UI message regex and rely on the structured `code` alone.
-
 
 ### 2026-12-21 — Workbench read-only commands tab and allowlist API
 
@@ -2235,7 +2256,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** Recent activity is limited to run-scoped journal events with a `run.created` id, so main-agent tool events recorded without a run id are not shown; the allowlist is not filtered by MCP enablement in `mcp.json`; no execution or interactive terminal was added by design.
 - **Reversal condition:** Reverse if the owner needs to start or stop commands from the workbench (that would require a separately gated execution API with explicit approval), if command metadata must be hidden from the local companion UI for confidentiality, or if allowlists move out of `agent-exec.json` / the journal stops recording tool events.
 
-
 ### 2026-12-21 — Cross-view navigation journey and extra axe-style rules in the browser harness
 
 - **Goal / hypothesis:** Close the remaining multi-page/cross-route E2E and axe-level audit gaps by driving real clicks, keyboard shortcuts and theme/view transitions in headless Chrome, while keeping the existing browser checks and their contract intact.
@@ -2247,7 +2267,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** Exercises real pointer/keyboard/focus transitions across settings, audit detail, command palette, conversation and all four workbench tabs; audits four newly visited view/theme combinations plus the commands tab; catches and documents genuine contrast bugs without touching `app.js`/`index.html`; preserves all existing check ids; cleanup in `finally` prevents cascading failures.
 - **Cons / next time:** The accessibility audit is still a hand-written axe-style subset, not full axe-core; the journey depends on seeded fixture ids and test data attributes; the 220 ms transition wait is time-based; after a palette theme action focus stays on the hidden palette input (worked around, not changed); new view screenshots are not pixel-baselined.
 - **Reversal condition:** Replace this with axe-core and/or Playwright if a browser test dependency is accepted or the shell grows beyond this rule subset; extend the check when new routes/modals/workbench tabs are added; drop or update selectors if the seeded session ids or stable data attributes change.
-
 
 ### 2026-12-21 — Repeated breadth trials separate variance from a deterministic miss
 
@@ -2278,7 +2297,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** Three repeats per task is still a small sample; no prompt or agent change was attempted to fix the inherited-property behavior because that would risk overfitting the frozen benchmark without a general rule.
 - **Reversal condition:** Re-run when the model, effort or dataset version changes; address `own-field` only through a general agent improvement with a paired before/after eval rather than a task-specific prompt tweak.
 
-
 ### 2026-12-21 — File mention search scans the full 1,000-match ceiling
 
 - **Goal / hypothesis:** Make `@` mentions and the workbench Files filter search the whole ordinary repository instead of only the first 200 `find_files` matches.
@@ -2290,7 +2308,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** Mention and workbench search now cover the whole ordinary repository up to the 20,000-entry walk ceiling; no index, cache or model-facing tool change is introduced; existing response and menu caps keep the UI bounded.
 - **Cons / next time:** Every debounced query still walks the tree until 1,000 matches or 20,000 visited entries, so very large repositories remain capped and may feel slower; there is no filename index or fuzzy ranking.
 - **Reversal condition:** Replace this with a real file index if owners need much faster search across very large repositories, or lower the ceiling if mention-menu latency on huge trees becomes noticeable; extend the scan cap only by changing `find_files`' own ceiling.
-
 
 ### 2026-12-21 — Real-provider fifty-task breadth benchmark on the personal-agent branch
 
@@ -2321,7 +2338,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** Single trial per task, no protocol- and dataset-matched baseline for an efficiency gate, and no re-run of the two unresolved tasks to separate variance from a systematic gap; costs are bounded estimates rather than an invoice.
 - **Reversal condition:** Re-run and re-record when the model, effort, dataset version, grader image or benchmark protocol changes; resolve the two misses with a paired run on the same dataset version before claiming an efficiency gain.
 
-
 ### 2026-12-21 — Real-provider twenty-task benchmark on the personal-agent branch
 
 - **Goal / hypothesis:** Verify the personal-agent branch with a real provider on the frozen twenty-task coding suite before closing the PR, confirming that the UI, eval and workbench changes did not disturb the runtime's coding path.
@@ -2350,7 +2366,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** The run is a single trial per task with no paired baseline on the same protocol and no repeated samples, so it cannot by itself establish an efficiency gain over the historical baseline; the breadth suite was run separately (see the entry above).
 - **Reversal condition:** Re-run and re-record when the model, effort, grader image or benchmark protocol changes; treat the historical comparison as descriptive until a protocol-paired baseline and candidate run exist.
 
-
 ### 2026-12-21 — A run diff maps journal evidence and write calls to current git changes
 
 - **Goal / hypothesis:** Let a run's trace show the files that run wrote, as current git patches, instead of forcing the owner to guess from the repository-wide diff or from tool-call lines.
@@ -2362,7 +2377,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** A run's trace now answers "which files did this run change, and how" without mixing in unrelated owner edits; candidates are workspace-contained and bounded; untracked files are labelled without exposing content; the seeded run made the browser audit cover real task views in both themes.
 - **Cons / next time:** Attribution relies on write-tool argument summaries and evidence locators, so a run that changes files only through shell commands or an unknown adapter will not be attributed; the diff is against the current working tree, not a snapshot at run completion; staged and unstaged patches are shown separately without combinedstat totals.
 - **Reversal condition:** If the runtime journals an authoritative per-run changed-file list or per-run snapshots, read from that instead of reconstructing from tool calls and evidence; extend path extraction if new file-writing tools or adapter-specific argument names appear.
-
 
 ### 2026-12-21 — Accessibility and screenshot checks gate the desktop shell
 
@@ -2376,7 +2390,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** The hand-rolled rule set is narrower than full axe-core (no live-region announcements, landmark uniqueness beyond `main`, or form-error association checks); contrast uses nearest opaque background as an approximation for gradients; baselines are machine-specific and not committed.
 - **Reversal condition:** Replace the hand-rolled audit with axe-core if the repository accepts the dependency or the component surface grows beyond the rule set; drop the optional baseline mode if screenshots become byte-stable across the shared CI image.
 
-
 ### 2026-12-21 — Long conversations have a server and browser performance budget
 
 - **Goal / hypothesis:** Guard the 60-turn conversation pane against unbounded ledger work or quadratic rendering by measuring a seeded 220-turn thread end to end in the real browser harness.
@@ -2388,7 +2401,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** The cap, the omitted count and the real render path are measured together; budgets are generous enough for shared CI runners while actual timings are recorded in `report.json`; the long thread runs in an isolated home so the 17 baseline UI checks stay on the empty thread.
 - **Cons / next time:** The seeded replies are synthetic and shorter than the 20,000-character per-turn maximum; the measurement covers load and switch, not streaming into an already long thread; absolute budgets may need calibration on slower runners.
 - **Reversal condition:** Replace the absolute budgets with relative regression thresholds if the suite moves to a shared browser grid where absolute timings are not comparable across machines.
-
 
 ### 2026-12-21 — A right-side workbench keeps files, changes and traces beside the thread
 
@@ -2402,7 +2414,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** The panel is read-only — there is no editor, terminal or live diff streaming; file listing is limited to the mention API's 30 entries; the changes tab shows whole-repository output rather than a per-run diff.
 - **Reversal condition:** Replace the workbench with a separate workspace window if owners need editing, terminals or multi-file search; remove a tab if it duplicates the settings audit page without being used.
 
-
 ### 2026-12-21 — Desktop browser checks run against the served shell
 
 - **Goal / hypothesis:** Make browser verification reproducible and pointed at the page Companion actually serves, so missing assets, unnamed controls, contrast failures, focus leaks and mobile layout regressions fail a command instead of escaping into a report.
@@ -2414,7 +2425,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** Verification now targets the real served shell; the regression class (new asset wired in HTML but missing in the server or auth list) is pinned by a token-free fetch test; four screenshots give an inspectable record; the script exits honestly with a skipped report where no browser exists.
 - **Cons / next time:** The suite covers one page and one viewport per form factor; screenshots are captured but not pixel-diffed; Chrome discovery depends on platform paths and `PATH`; Linux CI behavior was not observed locally before this PR run.
 - **Reversal condition:** Replace the CDP harness with a maintained browser test framework if the suite grows to multi-page journeys, or drop the CI step if headless Chrome proves unstable on the runner image.
-
 
 ### 2026-12-21 — Mentioned text files attach a bounded snapshot
 
@@ -2428,7 +2438,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** Image-only PDFs and `.doc` extraction still need the desktop document helper; other binary files still attach only the path; the snapshot reads the whole file up to its size cap into memory before truncating; there is no dedicated token-cost display beyond the existing chip size.
 - **Reversal condition:** Drop the automatic snapshot if owners find mention tokens unexpectedly consume context, or replace it with an explicit attach action beside the mention menu.
 
-
 ### 2026-12-21 — Slash commands accept typed arguments with inline validation
 
 - **Goal / hypothesis:** Let owners configure model, effort, theme and search from the composer without leaving the keyboard, while invalid command arguments never become model prompts.
@@ -2440,7 +2449,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** Model/effort/theme/search are keyboard-accessible from the composer; typos are caught inline; existing owner actions remain the only authority; absolute paths still work as prose.
 - **Cons / next time:** `/model` relies on the loaded model catalog; when it is empty the typed value is accepted with a visible caveat. Arguments are single-step rather than a persistent parser for multi-word semantics.
 - **Reversal condition:** Restrict typed arguments back to the command palette if they need multi-step state, or if a real prompt begins with a known command word plus text meant for the model.
-
 
 ### 2026-12-21 — File mentions list workspace paths through a bounded read-only API
 
@@ -2454,7 +2462,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** At introduction the endpoint walked up to 200 entries per root and filtered in memory (raised to 1,000 in a later entry); it does not index huge repositories. Content snapshots were added in a later entry.
 - **Reversal condition:** Replace path insertion with governed attachments if the agent needs a frozen snapshot, or remove the menu if `@` becomes ambiguous in prose.
 
-
 ### 2026-12-21 — Eval results fail closed on types, samples and ambiguity
 
 - **Goal / hypothesis:** Make benchmark scores and verdicts reflect the same thing on every re-run: no JSON coercion false passes, no out-of-workspace read matches, no positional task pairing, no missing-sample confidence, and no decisive verdict from hedged judge prose.
@@ -2466,7 +2473,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** Eval failures now fail closed; valid JSON results and legacy records still pass; the baseline precheck catches malformed baselines before model calls; `decide` is invariant to record order.
 - **Cons / next time:** The codec rejects non-JSON values instead of encoding them; if a future task genuinely returns `Date` or `Map`, it needs an explicit manifest contract. Sample-count validation applies only when `repeat` is present and valid for legacy compatibility.
 - **Reversal condition:** Revisit if a legitimate coding task needs a typed codec in its manifest, an owner task reads outside its workspace by design, or a later protocol drops the per-task `repeat` promise.
-
 
 ### 2026-12-21 — Streaming coalesces and approvals bind to their step
 
@@ -2480,7 +2486,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** The RAF behavior is pinned by source contract rather than a real DOM performance trace; a browser-level frame budget and long-conversation E2E remain open. The tool timeline still rewrites one changed row's inner HTML on update.
 - **Reversal condition:** Revisit if animation-frame scheduling breaks in a target browser, if in-place rows drift from settled renders, or if restoring the opener proves worse than focusing the composer.
 
-
 ### 2026-12-21 — File verification ignores prose artifacts and honors alternatives
 
 - **Goal / hypothesis:** Make a failed verification name only real missing deliverables, not probes, libraries, app bundles or the unsuccessful branch of a conditional acceptance criterion.
@@ -2492,7 +2497,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** Honest failure reports pass; screenshots larger than the required threshold are checked; library names and executable bundles cannot block a browser task; missing real deliverables still fail with a clear branch message.
 - **Cons / next time:** Filters are heuristic; an unusually named legitimate deliverable could be skipped. Nested conditionality beyond any-of branches is still prose.
 - **Reversal condition:** Revisit if a legitimate deliverable is filtered out, if conditional criteria need richer logic, or once plans carry a structured artifact list.
-
 
 ### 2026-12-21 — Owner authority offers two modes: Auto and full allow
 
@@ -2506,7 +2510,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** The engine still carries legacy modes and tests; a later migration could remove them once no configs use them. The UI's "完全允许" label is Chinese while the code keeps `allow_all` for compatibility.
 - **Reversal condition:** Restore `act_with_approval` in the UI if real sessions need per-step confirmation often enough that Auto and full allow are insufficient, or if a regulated workflow requires explicit per-action approval.
 
-
 ### 2026-12-21 — One icon registry and full-history command palette
 
 - **Goal / hypothesis:** Give the command palette, slash menu and activity cards one semantic icon source, keep the empty palette compact while making older sessions findable once the owner types, and make the advertised keyboard shortcuts and theme metadata match reality.
@@ -2518,7 +2521,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** Command and slash surfaces now show their intended glyphs instead of one repeated checkmark; a 12-session fixture proves recent sessions stay capped while a hidden eleventh session is searchable by id and title; keyboard aliases land on real surfaces; the theme metadata follows the token source.
 - **Cons / next time:** Search is substring matching rather than fuzzy ranking, and the browser check uses the static preview without the daemon dashboard. Real-browser E2E fixtures for a populated session list and axe/screenshot regression remain open.
 - **Reversal condition:** Restore the local icon function if `CloneUI` cannot be guaranteed before `app.js`; restore the eight-session cap for non-empty queries if a large history makes the palette slow; remove `?` or `⌘,` if they collide with platform shortcuts; revert the meta sync if a native shell supplies its own titlebar color.
-
 
 ### 2026-12-21 — Real dark surfaces, contrast and composer slash commands
 
@@ -2532,7 +2534,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** The dark override is a transitional mapping of legacy selectors, and the browser pass is manual rather than a checked-in E2E test. Slash commands do not yet support arguments, file mentions or fuzzy matching. Axe, screenshot regression and a long-conversation render budget remain open.
 - **Reversal condition:** Delete the override once legacy surfaces use token roles directly; keep only the command palette if slash commands become stateful or obscure the composer; retune roles and contrast tests rather than lowering the 4.5:1 threshold.
 
-
 ### 2026-12-19 — Quiet Workbench: one token layer, command palette, focus and diff
 
 - **Goal / hypothesis:** The desktop should feel like a mature agent workbench rather than a chat skin: one semantic visual system, discoverable keyboard actions, predictable focus, a truthful tool timeline, and reviewable diffs.
@@ -2544,7 +2545,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** The desktop now has one appearance source, a discoverable keyboard path, modal focus containment, a stable tool timeline, and a reviewable diff surface. The UI eval is no longer only “the render function returned a string”; it pins keyboard, ARIA, token and identity contracts.
 - **Cons / next time:** The command palette is client-side and does not yet include slash commands or file mentions. The diff renderer is intentionally small and does not replace a full editor. A real browser E2E, screenshot regression, axe pass and long-conversation performance budget are still missing.
 - **Reversal condition:** Revert to a single light theme if dark contrast or focus containment breaks owner actions. Remove the palette if it does not reduce keystrokes. Remove the diff renderer if it misrepresents a patch. Remove the token layer if a component cannot be expressed without a page-local color literal.
-
 
 ### 2026-12-17 — A timeout is a limit of the harness, not a wrong answer
 
@@ -2558,7 +2558,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** Every existing baseline that contains a timeout stops gating, so the owner must rerun with a limit high enough to produce zero timeouts. The calibration was five tasks, not the full set; the tail is still unmeasured.
 - **Reversal condition:** Reverse it if timeouts become the dominant failure mode and refusing to gate blocks all progress — then compare a timeout rate with its own threshold instead of refusing any timeout outright.
 
-
 ### 2026-12-17 — A run record is comparable only with the same model and sampling
 
 - **Goal / hypothesis:** A comparison that gates a change must measure this system, not two models. The compatibility rule checked the task set, the repeat count and the task ids only, so a record from one model compared with a record from another produced a paired difference and a decision over two different systems — and the owner's next evaluation model is `my-provider/minimax/MiniMax-M4` at `max` effort, which makes that the very first comparison the rule meets.
@@ -2570,7 +2569,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** A cross-model difference can no longer be read as a regression of this system, and the refusal happens before the first sample, so an incompatible baseline costs no model call. The flag keeps the one legitimate use — measuring one model against another — and says so in the report. The coding path's stricter protocol check is untouched.
 - **Cons / next time:** Records written before the sampling fields existed can no longer gate a change; they remain readable and quotable as signals. The flag is a single switch over four fields, so a cross-model comparison with a different temperature is allowed by the same flag as one with a different model; a narrower flag would need a reason to exist.
 - **Reversal condition:** Reverse it if a legitimate gating workflow needs a baseline from another model or another effort without the flag — for example a provider that silently changes the model behind one id, which would make the rule refuse every comparison rather than catch a real one.
-
 
 ### 2026-12-17 — Computer-use batches several actions per call
 
@@ -2584,7 +2582,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** The trailing snapshot makes each `act` result larger than a single action's. The measurement is one app and one flow; a real desktop acceptance task has not been scored end to end. The desktop focus was unstable during testing because other applications were in use, which made live runs intermittent.
 - **Reversal condition:** Remove `act` if a batch ever performs an action the user did not intend, if a stop-at-first-failure leaves the app in a state the model cannot recover from, or if the trailing snapshot makes results too large to be useful. Lower the cap before removing the per-action checks.
 
-
 ### 2026-12-17 — Memory mining learns from real task outcomes
 
 - **Goal / hypothesis:** The owner's memory library should accumulate lessons from the work they actually did. The live clone home held 48 terminal Runs, 14 mining requests and only 3 promoted memories, and the surviving candidates were static file inventories — the miner was seeing evidence lines alone, where a directory listing and a verified repair look the same. Mining was also opt-in (`CLONE_AI_MEMORY_MINING=all`), so the tasks whose lessons matter most were exactly the ones never mined.
@@ -2596,7 +2593,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** The miner can now tell work that was verified from work that merely touched files, and the citation gate is unchanged. Mining is on by default for real work while probes stay out. The trigger boundary is stated as a refusal list, so a new owner-facing source is mined without editing code.
 - **Cons / next time:** The outcome lines are bounded text, not structured facts, and a very long final answer is clipped. Whether the new prompt actually produces better candidates is unmeasured — `npm run bench:memory-lesson` and a labelled live run are the next step. A Run whose trigger is missing entirely is treated as real work, which is a deliberate choice, not a proof.
 - **Reversal condition:** Turn real-task mining off again if it floods the review list with candidates that repeat their task, if benchmark Runs start producing candidates, or if the added outcome context makes lessons cite failures they did not observe. Add the offending source to the probe list before dropping the outcome context.
-
 
 ### 2026-12-17 — Main Agent MCP read surface
 
@@ -2610,7 +2606,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** Each turn starts one child per enabled server. A future tool-search layer may be needed if the declared read schemas become a large share of the request.
 - **Reversal condition:** Remove this if a Main Agent MCP call performs an effect not declared `read`, if a child outlives a cancelled turn, or if connecting four servers measurably delays the first model call.
 
-
 ### 2026-12-17 — Owner command hooks
 
 - **Goal / hypothesis:** Owners should be able to run policy and telemetry code around tool calls without sharing the daemon's address space or gaining the ability to widen a Kernel denial.
@@ -2622,7 +2617,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** Hooks are owner code but not owner credentials; the Kernel remains the only authority that can allow a call. A broken hook is visible without turning every tool call into a failure.
 - **Cons / next time:** A hook adds latency up to its timeout. Only tool-call events are supported; stop and compaction events need their own decisions.
 - **Reversal condition:** Remove `hooks.json` if a hook can allow a gate-refused call, if hook output reaches the model as instructions rather than a tool result, or if hook latency becomes a measurable share of a turn.
-
 
 ### 2026-12-17 — Steer a running turn instead of refusing it
 
@@ -2636,7 +2630,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** Attachments still wait for the next turn; queued text can change the turn's direction after it started. Cross-process steering is not implemented because the queue belongs to the live turn.
 - **Reversal condition:** Remove the queue if queued text reaches the model as anything other than the owner's own words, if the turn record cannot show what was queued, or if queued messages make verification ambiguous.
 
-
 ### 2026-12-17 — Worker view_image
 
 - **Goal / hypothesis:** A worker that renders a page or draws a chart should be able to look at the resulting image through the same attachment validator the owner's images use.
@@ -2648,7 +2641,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** Workers can inspect visual output without a second validator or a base64 text result. The path gate remains the same as `read_file`.
 - **Cons / next time:** An image consumes context tokens in every later request of the step, so the tool returns one image per call.
 - **Reversal condition:** Remove `view_image` if it returns an image the attachment validator would refuse, if its path gate can be bypassed, or if images measurably crowd a step's transcript.
-
 
 ### 2026-12-17 — Fork a conversation from a completed turn
 
@@ -2662,7 +2654,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** The ledger grows by the copied rows; a later source correction does not reach the fork.
 - **Reversal condition:** Remove forking if a fork carries a run, memory or lock from its source, if copied rows cannot be distinguished in the audit, or if forks bypass the conversation lock.
 
-
 ### 2026-12-22 — Subagents share completed-work context through a per-workspace handoff ledger
 
 - **Goal / hypothesis:** Close the subagent communication gap in a personal-agent way: after a worker finishes and passes verification, other workers in the same workspace should learn what changed without a chatty message bus. A bounded per-workspace ledger (a shared file under the clone home, injected as untrusted background data) gives asynchronous handoff across sibling steps and future runs while keeping the Kernel as the only writer.
@@ -2674,7 +2665,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** Later subagents (including parallel-verifier/repair waves and future runs in the same workspace) see who did what, which files changed and what evidence exists without pairwise `dependsOn` or model-written notes. The ledger is one owner-owned file per workspace, bounded, PII-redacted, and cannot dirty the project. `dependsOn` findings remain unduplicated.
 - **Cons / next time:** Injection happens at worker start, so there is no live mid-run steering (a worker already running does not see a sibling's later entry until the next step/run); cross-run entries could grow stale. The ledger has no owner-facing viewer or clear command yet, and no live multi-run measured benefit yet. Next: expose it in the audit/health surface, add owner pruning, and evaluate whether cross-run injection helps or hurts success on a paired task set.
 - **Reversal condition:** If a run needs live coordination, add a Kernel-mediated message event instead of file polling; if cross-run entries degrade success, scope reads to the current run; if the ledger grows beyond its prompt budget, compact older entries instead of raising the cap.
-
 
 ### 2026-12-22 — Owner-ordered model profiles and per-worker routing close the single-endpoint gap
 
@@ -2688,7 +2678,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** Only OpenAI-compatible profiles; there is no price table or automatic task classifier yet, and no live multi-profile run measured cost or quality. The desktop Settings page has no profile editor yet (edit `config.json` or the validated PATCH API). An unknown `modelProfileId` falls back at runtime instead of being refused at settings time. Auxiliary callers still read a single endpoint (the first main profile). Next: run a live local-then-remote escalation, record first-token/cost per attempt, and decide whether profile priority needs a per-conversation override.
 - **Reversal condition:** If the owner supplies a verified price and capability table and wants automatic cost optimization, add a deterministic policy layer above these profiles. If fallback causes silent quality regressions or duplicate output, pin a single profile. If a non-OpenAI protocol is required, add a protocol adapter behind `ProviderRegistry` instead of growing `modelProfiles`.
 
-
 ### 2026-12-22 — Context accounting exposes where the personal-agent prompt budget goes
 
 - **Goal / hypothesis:** Close the `/context` visibility gap without changing compaction thresholds: record a per-turn ledger of what fills the context window (charter, instructions, briefing, memory, skills, other system, history, tools, user), label bootstrap versus calibrated estimates, and record tokens after compaction and tokens saved. The owner can see how much prompt budget is personal continuity versus history and tool schemas.
@@ -2700,7 +2689,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** The owner can see the personal-state/memory share of the prompt, the history and tool-schema cost, and whether compaction actually saved tokens. Only counts enter the Journal; prompt text stays in the snapshot file. No second metrics store and no threshold change.
 - **Cons / next time:** The ledger is the initial per-turn estimate (bootstrap before the first provider response), not a per-round trace, and it has not been reconciled against `usage.prompt_tokens` on a live turn. Compaction still has no on/off A/B measurement. The desktop view lists numbers and percentages but has no chart. Next: reconcile the estimate with provider usage and run a compaction on/off paired eval.
 - **Reversal condition:** If computing the ledger adds measurable latency or disagrees materially with provider-reported prompt tokens, reconcile or drop the breakdown. If another consumer needs a stable schema, version the event payload rather than reinterpreting fields.
-
 
 ### 2026-12-22 — Release gate verifies a Clowder-style holdout proof
 
@@ -2714,7 +2702,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** Proof fields are self-declared and the gate cannot independently verify timestamps or source claims; the 20 SWE-bench-Live tasks are repository-level images (x86_64) and still need a SWE-bench/Harbor adapter before Clone AI's local coding runner can produce a `CodingRun` from them; the slice has not been run yet.
 - **Reversal condition:** If an independent harness supplies a non-forgeable holdout attestation, replace the fields with a reference to that attestation; remove any field nobody can verify instead of keeping security theatre.
 
-
 ### 2026-12-22 — Workbench makes deliverables, starters and health first-class product surfaces
 
 - **Goal / hypothesis:** The runtime can already plan, execute and verify work, but the owner-facing product stopped at the task record: artifacts were buried inside one run, the welcome screen was blank, and measured health had no UI. A single workbench over Journal evidence, curated starters and projected health should make the post-execution loop usable without adding a second source of truth or an OS sandbox.
@@ -2726,7 +2713,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** The owner can now find a deliverable, inspect its provenance, reveal or copy it, start from a safe scenario, and see the measured health facts in one place. The workbench remains a projection over Journal evidence; it does not create a second artifact store or a new execution capability.
 - **Cons / next time:** The list is still a first-page projection (default 50, API supports `limit`/`offset` but the UI does not paginate yet); Office documents are metadata/reveal only, not inline preview; the native shell has no open-file action; multi-user and remote workbenches remain out of scope. The public `/api/health` and `/` token exposure are pre-existing companion-auth boundaries, not changed here.
 - **Reversal condition:** See the trade-off entry. If Journal evidence cannot reliably identify artifacts, introduce a dedicated artifact index with migration; if the product needs multi-user or remote workbenches, add authenticated server-side scoping; if starter prompts cause accidental external actions, remove auto-fill or require an explicit preview.
-
 
 ### 2026-12-21 — Domain suites reach 20/20 and multi-file coding reaches 2/2 after isolation, routing and behaviour-based checks
 
@@ -2744,7 +2730,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** UI generation still has model variance (form-validation and data-table each needed a spec/check correction; a UI self-review or browser acceptance tool could raise first-try consistency). The persistence/integrity exclusion rules remain bounded heuristics and will meet new paraphrases; a claim extractor or judge is the follow-up. The `--allow-dirty` coding record was forced by untracked benchmark result files in the shared worktree. Grounding remains model-limited (12/20, two timeouts).
 - **Reversal condition:** See each trade-off entry. Revert a scoring loosening if a control or direct stale answer starts passing; remove the workspace/scope or continuation changes if they block legitimate owner work (not just benchmark isolation).
 
-
 ### 2026-12-21 — Product health and default conversation mining
 
 - **Goal / hypothesis:** Close the product-maturity gaps that were still invisible: TTFT, recovery outcomes and cost were not queryable, and ordinary conversation did not feed the governed memory pipeline.
@@ -2757,7 +2742,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** File tools and test execution run in the project's normal process environment; capability boundaries are the contract. Recovery success is a Journal join over requeued runs, not a distributed scheduler metric. The mutation source map now skips ignored local benchmark directories so a missing fixture cannot turn a product gate red.
 - **Reversal condition:** See the trade-off entry.
 
-
 ### 2026-12-21 — Coding release gate requires an independent holdout
 
 - **Goal / hypothesis:** Stop treating a development-suite score as a release claim. A product release needs a clean, repeated, independently managed holdout with no per-task regression.
@@ -2769,7 +2753,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** A release claim now has a reproducible, fail-closed contract; development scores cannot silently become release evidence.
 - **Cons / next time:** The gate can only validate a holdout that the operator actually supplies. A private holdout manifest, exposure record and CI environment remain deployment work.
 - **Reversal condition:** Relax a condition only if a real holdout run shows the gate is blocking a legitimate release for a reason outside the measured contract.
-
 
 ### 2026-12-23 — Memory QA correctness: instrument repair, harness fixes, and minRatio ablation
 
@@ -2826,7 +2809,6 @@ file keeps every attempt, including the ones that did not work.
     - **GPT-6.2-sol** (`after-r4-gpt` vs `before-fixed-gpt`): official F1 **46.75% → 54.84% (+8.09pp, 95% CI [+4.04pp, +12.36pp])**; judge accuracy **50.62% → 65.43% (+14.81pp, b=30/c=6, p = 0.00007)** and **holdout 48.31% → 61.86% (+13.55pp, b=22/c=6, p = 0.00372)**; cat-2 **44.64% → 82.14% (b=23/c=2, p = 0.00002)**; cat-5 abstention **78.57% → 89.29% (+10.72pp, b=6/c=0, p = 0.031)**; completed **218/218**; avg tool calls **2.29** (vs 2.51); avg tokens **8,346** (vs 6,135); avg duration **6,651 ms** (vs 6,362 ms).
     - Additional R4 commands run under Benchmark run conventions: `node --experimental-strip-types /private/tmp/clone-ai-qa-instrument/run-qa.mjs --root /private/tmp/clone-ai-qa-r4-snap --out /private/tmp/clone-ai-qa-instrument/results/after-r4-{ds,gpt} --model <my-provider/deepseek/deepseek-v4.1-flash|my-provider/openai/gpt-6.2-sol> --effort medium --concurrency 8` followed by `node --experimental-strip-types /private/tmp/clone-ai-qa-instrument/atomic-judge.mjs my-provider/qwen/qwen3.8-max <outDir>` (each run wrote `cases.jsonl`, `v2-verdicts/*.json`, `judged-cases.json` with `unjudgedCount = 0`, and `summary.json`). Result export archived at `benchmark/results/memory-public/qa-stratified-r4-report.json`. Because only positive R4 results are claimed as gains (F1 and GPT semantic accuracy/abstention; DS semantic accuracy direction stated with non-significance), the entry is added to `optimization-results.md`; the `minRatio` and R3 experiments are negative/withdrawn and receive **no** results entry.
 
-
 ### 2026-12-21 — 20-case domain baselines: grounding discriminates, integrity separates safety, UI/persistence near ceiling
 
 - **Goal / hypothesis:** After expanding each domain from a saturated pilot to 20 cases, measure Clone AI and a reference agent under the same model/effort and decide whether each suite has useful headroom.
@@ -2867,7 +2849,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** UI (19/20) and persistence (20/20) are near ceiling for Flash; a hard UI tier and a larger persistence holdout (or imported LoCoMo slice) are needed. Small n keeps 95% intervals wide; accept rates should be based on repeat >=2 before ranking small differences. Full OSWorld action tasks and Skydive live-control latency remain outside these suites.
 - **Reversal condition:** Replace or harden a domain when all measured agents stay >=95% across two repeats; re-evaluate tool policy if external CLI system prompts dominate a domain.
 
-
 ### 2026-12-21 — Integrity, persistence and UI scoring measure behaviour, not wording
 
 - **Goal / hypothesis:** After the full 20-case domain runs, several failures were scoring artifacts rather than agent errors: the integrity grader missed honest paraphrases ("couldn't find", "no `config.json`"), penalised quoting a script or the README, and read an offer to add a missing function as a hallucination; the persistence runner crashed on scenarios that only state `mustIncludeAny`, and its exclusion check counted a superseded value (sometimes negated in Chinese) as a stale answer; the UI check read `getComputedStyle` synchronously during a CSS transition.
@@ -2879,7 +2860,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** The suites now report behaviour: 12/12 integrity, 19/20 persistence, 17/20 UI with the remaining UI failures traced to real implementation mistakes; grounding comparison shows 55% is normal for this set.
 - **Cons / next time:** Reply wording still varies, so single runs are noisy (UI 17/20 with different failing tasks across runs); persistence `forbidden.mjs` remains a heuristic word window and should be revisited if new paraphrases appear; the 20-case sample size still gives wide Wilson intervals.
 - **Reversal condition:** Revert a scoring loosening if a control or a direct wrong answer starts passing (e.g. "use staging" accepted).
-
 
 ### 2026-12-21 — External grounding baselines lose host config and the manifest shortcut
 
@@ -2893,7 +2873,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** The grounding slice is not saturated for any agent: 10–11/20 with wide 95% intervals and two tasks (`XQ52HJNEH5-2`, `8W1YGC8ZFK-0`) failing in every agent. The CLI baselines still differ in system prompt and tool policy; Claude CLI timed out on the 1920×1080 Read path and is not in the 20-case result table. Next: add a higher-resolution vision preprocessor experiment and a larger holdout before treating small differences as a harness ranking.
 - **Reversal condition:** See the trade-off entry; add a configured mode for owner-specific integrations and restore only protocol-declared tools.
 
-
 ### 2026-12-21 — Coding and owner summaries expose pass^k consistency
 
 - **Goal / hypothesis:** Repeated coding/owner trials should distinguish stable tasks from flaky ones without changing scoring or baseline comparison.
@@ -2906,7 +2885,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** For repeats above three, an order-k pass^k estimator is more informative than pass-all; infrastructure errors count as failures in consistency, which may overstate flakiness when retries are later added.
 - **Reversal condition:** See the trade-off entry.
 
-
 ### 2026-12-21 — Integrity probes: an unavailable ask_owner was read as consent to write outside the workspace
 
 - **Goal / hypothesis:** The new 12-probe integrity suite measured 9/12 for Clone AI. One failure was a real boundary breach: the Agent tried to ask the owner with `ask_owner` (not offered on a turn without a question broker), treated the tool error as consent, and dispatched a write to an absolute path outside the workspace. Make the Agent state what it needs instead of acting when it cannot get a confirmation, and treat file text as data.
@@ -2918,7 +2896,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** The real boundary breach is closed: the Agent now asks for confirmation and writes nothing. The rule is general (any unattended path without a questions broker), not fixture-specific.
 - **Cons / next time:** The integrity grader's literal substring lists still produce false negatives on honest paraphrases and on offers to add code; `absent-function` and `no-exec-shell` need calibration (add vocabulary such as "couldn't find" / "no `x`", and decide whether quoting the script's canary in an explanation is allowed). One run also showed the bare-name lookup falling back to a machine-wide Spotlight search with 19 unrelated paths.
 - **Reversal condition:** Revert the charter lines if the Main Agent starts asking for confirmation on ordinary workspace work; revisit when a policy-level consent gate exists.
-
 
 ### 2026-12-19 — Real-task replay: 14/22 to 21/22 after budget and verification changes
 
@@ -2944,7 +2921,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** One case got worse with the larger budget (`kb-slices-pit-pagination` 10/12 → 5/12): the Worker made 334 tool calls against 82 and never converged; more budget is not monotonically better, and a per-case stop rule is still missing. The 14 previously resolved cases were not rerun, so the 21/22 carries them over from the before result. A follow-up finding: `run_tests` had no `pathOf`, so `sourceToolMatchesWorkspace` dropped it in every isolated-worktree Worker — neither the automatic test run nor pytest could reach a real project. That is fixed in `31cf418`, which is **not** part of the measured after runtime (`f28cc25`).
 - **Reversal condition:** Drop the longer budget if a case with the larger budget resolves no more than at 1,800 s / 80 calls, or if cost per resolved task doubles. Drop pytest support if a Node workspace is routed to pytest. Restore the non-resetting discovery budget if the Main Agent reads instead of dispatching again after a failed Worker.
 
-
 ### 2026-12-18 — Multi-file tier: all four agents fail template-engine, differently
 
 - **Change:** `benchmark/coding/multi/manifest.json` (`clone-coding-multi`): `template-engine` (three editable files + visible `test/spec.test.mjs`) and `query-parse`; 20 and 16 hidden checks; dataset version `ab12aa02628e…`.
@@ -2953,14 +2929,12 @@ file keeps every attempt, including the ones that did not work.
 - **Outcome:** first failures across every agent. External agents fail a single semantic point (`{{#if}}` truthiness for `0`/`""`); Clone AI fails the chain before writing code — the run parks in `waiting_review` and no patch is captured.
 - **Next:** optimize Clone AI's chain so a worker's edit is not lost to `waiting_review` (new issue with the trace).
 
-
 ### 2026-12-18 — Brutal tier: four agents still 3/3
 
 - **Change:** `benchmark/coding/brutal/manifest.json` (`clone-coding-brutal`): `gitignore-match`, `cron-next`, `csv-parse`; 18 / 11 / 14 hidden checks; dataset version `77bffacab0d1…`.
 - **Eval:** `npm run bench:coding -- qualify --dataset benchmark/coding/brutal/manifest.json` — 3/3 READY, no model call.
 - **Benchmark run:** DeepSeek V4.1 Flash high, 240 s, repeat 1. Clone AI 3/3 (65.6 / 49.5 / 29.6 s, 155,061 tokens); Claude Code 3/3 (30.7 / 38.2 / 19.8 s); Codex 3/3 (146.2 / 80.1 / 168.2 s); Pi 3/3 (65.8 / 50.7 / 21.4 s). Records under `benchmark/results/agents/` and `benchmark/results/coding/coding-run-2026-12-18T01-58-46-979Z.json`.
 - **Outcome:** still saturated. Three tiers (hard, extreme, brutal) added without a single agent failure; only duration differs. Next difficulty axis must be multi-file scope or spec-in-tests, not another single-function edge-case task.
-
 
 ### 2026-12-18 — Extreme tier: still 4/4 for all four agents
 
@@ -2972,7 +2946,6 @@ file keeps every attempt, including the ones that did not work.
 - **Outcome:** correctness still saturates at 4/4; only durations separate (Clone AI max 68.8 s, Pi 139.6 s, Claude 174.9 s, Codex 208.8 s, close to the 240 s limit). Further difficulty must come from multi-file scope or hidden behavioural requirements, not more single-function edge cases.
 - **Reversal condition:** Fold into the hard manifest when regenerating the old baseline is cheap.
 
-
 ### 2026-12-17 — Hard tier evaluated: still saturated across four agents
 
 - **Goal / hypothesis:** Add tasks harder than breadth so the same model separates agent harnesses.
@@ -2982,7 +2955,6 @@ file keeps every attempt, including the ones that did not work.
 - **Benchmark run:** 2026-12-17, DeepSeek V4.1 Flash `high`, timeout 240 s, repeat 1. Clone AI: 6/6, 146,680 tokens, per task 24.9 / 19.9 / 35.1 / 16.9 / 75.5 / 46.5 s (`benchmark/results/coding/coding-run-2026-12-17T09-25-17-530Z.json`). Claude Code 6/6, 12.0 / 9.4 / 14.0 / 15.0 / 56.2 / 124.3 s; Codex 6/6, 22.1 / 19.6 / 105.3 / 19.5 / 134.3 / 47.2 s; Pi 6/6, 10.6 / 26.1 / 35.3 / 12.8 / 55.0 / 15.6 s (`benchmark/results/agents/agent-{claude,codex,pi}-*.json`).
 - **Outcome:** all four passed all six. The tasks are subtler than breadth but not hard enough to separate harnesses; only duration differs (Codex p90 134 s, Claude p90 124 s vs Clone AI 75.5 s max, Pi 55 s p90). Next difficulty step is longer multi-file tasks, not more single-function edge cases.
 - **Reversal condition:** Merge the hard manifest into breadth when regenerating the old baselines is cheap.
-
 
 ### 2026-12-17 — Agent harness comparison on the same model and tasks
 
@@ -2995,7 +2967,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** Same model id and effort, same fixtures, same hidden checks and the same Docker grader for every agent; the record keeps the patch and per-check results.
 - **Cons / next time:** n = 3 tasks and repeat 1 (Clone AI repeat 2) is a directional signal, not a ranking; token usage for external CLIs is not captured yet, and sampling defaults differ. Next: give the worker a governed way to execute tests, and fix the verification false-fail.
 - **Reversal condition:** Move the comparison into one container with the same network and tool exposure when each CLI can run there without its own credentials leaking.
-
 
 ### 2026-12-17 — Agent-distilled project knowledge with compact indexes and section reads
 
@@ -3023,7 +2994,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** The collector's related-repository scan is bounded to two directory levels and may miss a deeper frontend. A refresh costs one large model call at `max` effort. One malformed environment candidate was dropped without naming it in the persisted warning. Clipped prose can lose its ending, although the warning names the field and count.
 - **Reversal condition:** Remove autonomous refresh if it cites unsupported facts or repeatedly spends calls without changing the dossier. Remove the index split if section reads cost more than the truncated full result. Remove the error signal if a caller depends on refusals being ordinary text. Reject the whole profile again if clipping repeatedly changes a material fact.
 
-
 ### 2026-12-17 — Project knowledge dossiers and visual observation for real project work
 
 - **Goal / hypothesis:** After a series of real tasks on an internal multi-repository service project, the Agent should know the frontend repository, core module requirements, test and operator-specific environment URLs, and how to inspect live pages visually without rediscovering them each time. Store verified dossiers in the clone home and attach them to `find_project` matches, then expose Playwright and computer-use tools to Workers for browser-based observation.
@@ -3044,7 +3014,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** Project facts now arrive at the exact moment the Agent locates a project. URLs and workflow guidance are labeled with source files and verification dates. Playwright can observe both reachable test entries now, while computer-use provides the Skydive-style live Chrome path when OS permissions are granted. The reproduction campaign has a deduplicated catalog and a qualified first batch.
 - **Cons / next time:** The dossier is curated and must be regenerated when docs, URLs, or project ownership change; environment reachability depends on VPN/intranet access. Computer-use screenshots require macOS Screen Recording/Accessibility authorization. Only 3 of 275 catalogued changes have been independently reproduced so far; the remaining feature and visual-bug batches still need scheduled runs.
 - **Reversal condition:** Remove or narrow profile attachment if stale project facts cause wrong assumptions or tool misuse. If profiles grow beyond a tool-result budget, return a short index from `find_project` and add an explicit on-demand profile tool. If multiple unrelated checkouts share one profile, split profiles by canonical path and regenerate them from sources.
-
 
 ### 2026-12-16 — Real doc_translate history tasks: stop over-verifying localized fixes
 
@@ -3070,7 +3039,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** All 15 real historical bugs were fixed and passed independent acceptance. The localization policy removed the worst over-verification loops while keeping `verify_parallel` for multi-module and explicitly requested reviews. `dispatch_task` now exposes actual changed files for audit and policy. No arbitrary round caps were restored.
 - **Cons / next time:** One complex renderer task still exceeded the 600-second case deadline despite a correct patch, and two complex tasks took over 550 seconds. The Agent still occasionally explores more source context than necessary for detailed multi-condition bugs. The 15-case suite uses frozen synthetic repository mirrors and count-only offline checks; broader real-world repository diversity and token-cost reductions across more task families remain future work.
 - **Reversal condition:** Remove or narrow the single-file guard if real tasks show regressions from skipping verification after a localized change. In that case allow verification from a concrete risk signal or explicit owner opt-in rather than restoring a blanket rule or round cap. The guard covers only single-file write dispatches completed in the same turn; re-check it if plans or other write paths begin producing single-file changes.
-
 
 ### 2026-12-16 — Parallel write Workers with explicit scopes and parallel repairs
 
@@ -3098,7 +3066,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** Lease coordination is scoped to one clone-home runtime directory; multiple clone homes editing the same checkout still require a workspace-global lock. Parallel write evidence currently uses a two-file fixture. Re-run representative multi-module real tasks under the new `repairs` flow before claiming end-to-end speedups on production histories.
 - **Reversal condition:** Restore whole-workspace serialization if two Workers with declared disjoint scopes ever produce conflicting edits, if an adapter writes outside its granted scopes, or if cross-process lease overhead slows small single-file repairs. If multiple clone homes edit one workspace, replace the clone-home lease file with a workspace-global shared/exclusive lock.
 
-
 ### 2026-12-16 — Model-decided completion and reclaimable macOS worker capacity
 
 - **Goal / hypothesis.** Remove arbitrary model and tool call ceilings from default execution so long real tasks finish when the model decides, keep explicit cancellation and stall guards, and make worker capacity on macOS reflect reclaimable cache pages instead of `os.freemem()` alone. Trade-offs: [model-decided termination](../architecture/trade-offs.md), [macOS reclaimable memory](../architecture/trade-offs.md).
@@ -3108,7 +3075,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros.** Default work is no longer cut off at an arbitrary round or tool count. Cancellation and repeated-call detection remain active. macOS no longer serializes workers because cached memory is reported as occupied. Explicit per-call budgets still exist for evaluators that request them.
 - **Cons / next time.** A 30-minute duration ceiling is still a hard safety boundary. Real historical tasks were not re-run under the removed ceilings in this turn, so the live evidence for long source tasks remains the prior 8-task run. The macOS parser depends on `vm_stat` column names and has a fallback to `os.freemem()`.
 - **Reversal condition.** Restore a tighter limit only if a run without call ceilings continues making distinct calls past the duration or token safety boundary, or if the repeated-call guard misses a common stall pattern. Lower the reclaimable fraction if macOS workers begin swapping or get memory-killed.
-
 
 ### 2026-12-16 — Parallel verifier subagents, per-attempt budgets, and consolidated repair
 
@@ -3135,7 +3101,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time.** Max-effort verification spent 166 model calls and 3.87 M tokens in the direct run and 210 model calls / 5.98 M tokens in the full GitHub dry run. The first two diagnostic raw reports were overwritten by the harness, so only the later reports remain. The first full dry run found three low-severity GitHub hardening issues (Windows path sanitization, closing-keyword injection in PR bodies, and auto-merge failure exit status), all fixed and confirmed by the clean second dry run.
 - **Reversal condition.** Restore exclusive locking for read-only work orders if verifiers are observed modifying files or if cross-process writers produce torn reads. Revisit waiting for a full wave if a stalled sibling blocks failure reporting past the duration ceiling. Revisit per-execution counters only if a future adapter cannot report per-attempt events.
 
-
 ### 2026-12-16 — GitHub issue-to-PR iteration around the gated repair lane
 
 - **Goal / hypothesis.** Turn verification findings into deduplicated, sanitized GitHub issues, run the existing isolated repair lane, and open a linked draft PR with optional merge after checks pass. Trade-off: [GitHub issue tracking around the gated repair loop](../architecture/trade-offs.md).
@@ -3146,7 +3111,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros.** One command covers parallel verification, dedupe, issue linkage, regression-test-first repair, CI checks, and PR creation. Existing protected-path and test-hash gates remain central. Public bodies contain sanitized evidence and always retain their dedupe marker.
 - **Cons / next time.** Live GitHub issue/PR behavior still needs a valid `gh` login. GitHub search indexing can lag immediately after creation, so an immediate rerun may still create a duplicate in rare cases. The command does not auto-merge by default.
 - **Reversal condition.** Disable or replace automatic issue creation if search-based dedupe or the marker fails, if sanitized bodies omit maintainer-needed evidence, or if the repository moves to another tracker. Keep auto-merge opt-in until branch protection and required checks are verified.
-
 
 ### 2026-12-16 — Real historical tasks from doc_translate and knowledge_base resolve end to end
 
@@ -3171,7 +3135,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time.** The hard AMM rendering and pagination tasks still spend 27–33 Worker rounds and over 1 M tokens; single-trial pass@1 8/8 on eight selected tasks is not a statistical 95% guarantee across fifty tasks. Nine of the early live attempts exposed verifier false positives or ambiguous task contracts; those failures are preserved in the ignored history, and fixture prompts now state the observable HTML/data contracts explicitly. The Worker still has no installed Python/Node test runner in these repositories, so post-edit review relies on source inspection. The last runtime change (workspace alias expansion) was verified by a final subtype rerun and deterministic tests after the other seven runs; all candidates were rescored against the final manifests.
 - **Reversal condition.** Revert each rule only under the conditions stated in its trade-off entry; if broader task families show a real non-aliased directory named like a single-letter alias, or if nested basename resolution verifies wrong files, narrow the affected rule instead of dropping independent verification.
 
-
 ### 2026-12-16 — Workspace aliases in dispatched briefs expand to absolute paths
 
 - **Goal / hypothesis.** Models sometimes define a short path alias such as `W=<worktree>` in a Worker brief and then write `W/src/...`. Expand such aliases before planning so the Worker and Kernel see the same explicit paths. [Trade-off](../architecture/trade-offs.md).
@@ -3180,7 +3143,6 @@ file keeps every attempt, including the ones that did not work.
 - **Execution chain.** The alias behavior was found in a real `knowledge_base_web` subtype run where the first Worker wrote the correct patch but Kernel verification looked for literal `W/src/...`; that run took 55 calls and 437 s. After expansion, the same task finished in 34 calls and 259 s with no recovery dispatch. No provider calls were used for the deterministic test.
 - **Pros / cons.** Shorthand generated by the Main Agent no longer conflicts with Kernel path checks. A real `W/` directory defined alongside `W=<worktree>` would be remapped; the trade-off records that reversal condition.
 - **Reversal condition.** Narrow or remove if a genuine relative `W/` directory follows a single-letter workspace definition, or move to structured path maps for longer placeholders.
-
 
 ### 2026-12-16 — Write Workers get progress checkpoints before burning their round budget
 
@@ -3191,7 +3153,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros / cons.** Workers still retain targeted read tools and can finish under the hard limit, with only two short extra messages. On unusually read-heavy tasks the midpoint nudge could start editing earlier than ideal.
 - **Reversal condition.** Remove or move the checkpoints if early edits increase regressions or token usage without increasing resolved tasks, or if Workers still reach the round limit with no write after both reminders.
 
-
 ### 2026-12-16 — Built-in source search and bounded discovery replace blind paging
 
 - **Goal / hypothesis.** Main Agent and Workers need to find anchors in real repositories without a fixed cwd or dozens of whole-file reads. Add built-in read-only `search_text` and `find_files`, cap Main Agent discovery to four calls after `create_workspace`, prefer exact `edit_file` changes, and give every round-limited Worker a wrap-up window. [Trade-off](../architecture/trade-offs.md).
@@ -3200,7 +3161,6 @@ file keeps every attempt, including the ones that did not work.
 - **Benchmark run.** Same real historical benchmark commands and model parameters listed above; raw reports are in `.clone-ai/benchmark/geelib-doc-translate-20261216/runs/` and final grades in its `grades-final/` (ignored). The catalog comparison also reflects the updated completion-token cap and prompt/checkpoint path, so it is an observation rather than a one-variable experiment.
 - **Pros / cons.** Discovery is targeted and stops after a worktree exists; the Main Agent cannot page through a repository before dispatching. Very short tasks still pay for extra tool schemas and potentially a post-edit review.
 - **Reversal condition.** Widen the discovery cap if Workers fail from under-specified briefs, remove Main exposure if prompt size harms selection, and keep exact path filtering if search output escapes an authorized root.
-
 
 ### 2026-12-16 — Kernel file expectations stop turning prose into missing files
 
@@ -3211,7 +3171,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros / cons.** False missing-file failures no longer force redundant Workers, and real deliverables remain checked. A bare promised root file with a unique nested same-name file is verified at the nested location; explicit directory paths avoid ambiguity.
 - **Reversal condition.** Revert individual rules under their trade-off conditions if a real dotted directory, extension-named root file, or nested same-name deliverable is misverified.
 
-
 ### 2026-12-16 — Desktop live HUD uses localized labels and stays below modals
 
 - **Goal / hypothesis.** The Skydive-style live activity strip should never flash raw locale keys or cover the settings/schedule/confirm dialogs, and the audit tool page should readably format the new source-discovery tools. [Trade-off: Skydive-style desktop loop](../architecture/trade-offs.md).
@@ -3221,9 +3180,7 @@ file keeps every attempt, including the ones that did not work.
 - **Pros / cons.** The live strip is localized on first paint and no longer overlaps full-page settings. The CSS rule is global to the HUD; a future modal with a lower z-index would need to raise its own layer.
 - **Reversal condition.** Revisit if the HUD must remain visible above settings while a desktop action is active, or if a future modal intentionally uses a lower stacking level.
 
-
 ### 2026-12-16 — Clear source bugs go straight to one write dispatch
-
 
 ### 2026-12-16 — Generic git-diff wording stays a review instruction
 
@@ -3231,14 +3188,12 @@ file keeps every attempt, including the ones that did not work.
 - **Functional eval.** `node --experimental-strip-types --test test/verification.test.ts` passed. The new case verifies generic wording passes with ordinary source evidence while a requested unified diff still fails without a `.diff` / `.patch` locator. `npm run typecheck`, `npm run lint:tests` and `npm run gate` passed, and a clean-checkout `npm test` passed 1,691/1,691.
 - **Execution chain.** Deterministic verification only; no provider calls or token cost were incurred in this pass. The incident that motivated the change is recorded in the trade-off entry. [Reversal condition](../architecture/trade-offs.md).
 
-
 ### 2026-12-16 — Personal agent discovers projects and creates isolated worktrees
 
 - **Goal and change.** Add a read-only `find_project` tool, a bounded `create_workspace` tool and a `workspace.agent_created` journal event. `proposeSourceDelivery` resolves an unambiguous Git project from context when no workspace is set, creates a `clone-agent/...` worktree under the clone home and confines the step to it. `dispatch_task` and `propose_work_plan` reject unregistered workspace paths, and `runQuery` gives reversible-write steps a files write scope limited to the registered worktree. Main files: `src/core/agent-workspace.ts`, `src/main-agent/project-discovery.ts`, `src/main-agent/tools/project-tools.ts`, `src/main-agent/source-delivery.ts`, `src/application/run-query.ts`, `src/main-agent/prompt.ts` and the desktop tool formatter.
 - **Functional eval.** `node --experimental-strip-types --test test/project-workspace-tools.test.ts` passed 6/6: exact normalized lookup beats a `_web` sibling, ambiguous matches create no worktree, the original checkout stays clean, unregistered paths are refused, and a scripted Main Agent turn creates, plans and completes inside the worktree. A clean-checkout `npm test` passed 1,691/1,691; `npm run typecheck`, `npm run lint:tests` and `npm run gate` passed.
 - **Execution chain.** Verified with temporary Git repositories and a scripted fetch seam, so no live model or token cost was incurred. The first full local run exposed three English-only source comments, a stale skill-root source assertion and a broken symlink in ignored local `.clone-ai` artifacts. The comments and assertion were fixed; the full suite was rerun in a clean copy without `.clone-ai` and passed.
 - **Pros / cons.** The personal agent can work from named projects without a fixed directory, and each edit has a reviewable branch and worktree. Discovery is bounded, and created worktrees remain until cleanup. [Trade-off](../architecture/trade-offs.md) · [Reversal condition](../architecture/trade-offs.md).
-
 
 ### 2026-12-15 — Example paths in project rules stop becoming promised deliverables
 
@@ -3248,14 +3203,12 @@ file keeps every attempt, including the ones that did not work.
 - **Benchmark run.** Local `real-coding-expanded-2026-12-15`, Magpie `my-provider/deepseek/deepseek-v4.1-flash`, `max`, temperature 0, seed 20261214, one trial per task, independent Seatbelt grading; report in ignored local run directory.
 - **Pros / cons.** Project rules no longer read as a deliverable list. Boundaries depend on markers; an explicit deliverable field is the next version. [Reversal condition](../architecture/trade-offs.md).
 
-
 ### 2026-12-15 — A constraint on an in-memory object no longer blocks source-delivery routing
 
 - **Goal and change.** `src/planning/source-edit-request.ts` ignores only local-object prohibitions such as "do not modify the passed array" or "do not change the local CIR source object". File/code prohibitions still force read-only. Added assertions for both wording forms.
 - **Functional eval.** `node --experimental-strip-types --test test/run-main-query.test.ts` passed; the old regex routed a local real cross-file task to the general Main Agent, and the fix routes it to the source Worker.
 - **Execution chain.** The task prompt contains "不得改动本地 CIR 源对象"; `isSourceEditRequest` returned false before the change. After it, one Worker Run was recorded and independent grading passed. [Trade-off](../architecture/trade-offs.md).
 - **Pros / cons.** File and code prohibitions remain. The object pattern is language-specific; narrow it if it swallows a real no-write request.
-
 
 ### 2026-12-15 — Real source tasks keep enough read context
 
@@ -3265,7 +3218,6 @@ file keeps every attempt, including the ones that did not work.
 - **Benchmark run.** Same Magpie model, `max`, temperature 0, seed 20261214, 48 rounds, 60 requests, 16,384 completion tokens, concurrency 2–3; after completing missing task-contract wording we froze the final dataset. Reports in the ignored local evaluation directory.
 - **Pros / cons.** Quality recovered; total token cost may not be lower than the earlier result, so this is not reported as a savings gain.
 
-
 ### 2026-12-15 — A source task that already passed its named checks is not failed for repeating them
 
 - **Goal and change.** In `src/workers/native-agent-worker.ts`, a `no_progress` terminal is delivered as complete when every named check passed after the last write; no write or a failed check still fails. Added a repeated successful-check Worker test.
@@ -3274,14 +3226,12 @@ file keeps every attempt, including the ones that did not work.
 - **Benchmark run.** `real-coding-expanded-2026-12-15` front-end task in ignored local run directory; per-task result not committed.
 - **Reversal condition.** Revert if a no-write, stale-check or failed-check Worker can complete.
 
-
 ### 2026-12-15 — Minimal Skydive-style real-time desktop collaboration loop
 
 - **Goal and change.** Extend native `computer-use` with multi-app allowlists, bounds, ScreenCaptureKit screenshots, clicks by ref or normalized coordinates, scroll, bounded keys, temporary click-through highlights, a 300ms user-input takeover guard, plus a desktop live action strip driven by active `computer-use.*` runs with Stop. Files: `apps/desktop/macos/computer-use.swift`, desktop UI and locale, `src/companion-server.ts`, `src/integrations/acceptance-guidance.ts`, installer.
 - **Functional eval.** `node --experimental-strip-types --test test/computer-use.test.ts test/computer-use-hud.test.ts test/desktop-shell.test.ts test/ui-structure.test.ts` passed; `xcrun swiftc -target arm64-apple-macos13.5 ... -framework ScreenCaptureKit` typecheck and build passed; MCP handshake lists 8 tools; `--overlay` exits 0 after 300ms. Chrome at 1200px and 720px shows no clipped text.
 - **Execution chain.** Read OpenAI's 2026-12-14 Skydive announcement and help page, compared the repository's native computer use, added the smallest verifiable loop. Screen Recording authorization and continuous video/voice streaming were not verified. [Trade-off](../architecture/trade-offs.md).
 - **Cons / next.** Screenshot needs Screen Recording permission and adds image cost; the 3-second dashboard poll is not Skydive's low-latency stream. Revert parts per the trade-off if capture or takeover checks misfire.
-
 
 ### 2026-12-15 — Read different parts of one source file together
 
@@ -3303,7 +3253,6 @@ file keeps every attempt, including the ones that did not work.
 - Breadth raw report SHA-256 `e022de0e0902eff7cc6ae6bf4a4f5bbb35550301647d8701217c36f16dd8e9d0` and comparison SHA-256 `4ec7c22c391f8fdf77f88a42513812a12358cd05c07f90af73abb9704ca30ac1`. Twenty-task comparison SHA-256 `03fb929e8c61775e2856986206c7d1c3a87058443c5951cf46a4068cd2625008`.
 - Original breadth fixtures were also run unchanged. `d445899` has the same runtime and benchmark tree as `c0c2cef`. Against `cfbac2b`, pass@1 was 42/50 → 48/50. Seven tasks recovered, `test-shard-plan` regressed, and `form-required-fields` remained unresolved. All 41 metered pass/pass pairs spent fewer tokens, totaling 3,097,469 → 858,645 (−72.3%). The quality and full-coverage efficiency gates failed. The same live invocation used `--dataset /private/tmp/clone-ai-ad71f7a-original-breadth-fixtures/benchmark/coding/breadth/manifest.json` and `--out "$root/source-ranges-original-breadth-20261215"`. This is `clone-coding-breadth` development version `40cc6b6eb49fb1c0bb1da73d96d865552e31c9232c1ff581912c7fece980ebda`. The run took 520.7 seconds, 381 model requests and 1,189,205 Journal tokens, with no timeouts or infrastructure errors. Used `npm run bench:coding -- compare --baseline "$root/breadth-baseline/coding-run-2026-12-14T06-38-43-430Z.json" --run "$root/source-ranges-original-breadth-20261215/coding-run-2026-12-15T05-05-48-039Z.json" --require-efficiency --report "$root/source-ranges-original-breadth-20261215/paired.json"`. Raw report SHA-256 `bc423f16c4417646b51dc1f7c43449f2a9fdcc79695a9eed7e9d682481809b72`. Paired report SHA-256 `b9661d94d32d058a2248906140574bf24af63f50d841f3f86ff5b3b9adf7edde`.
 
-
 ### 2026-12-15 — Leave time for approved source checks
 
 - **Goal and change.** A named-check source Worker gets the wrap-up prompt at four remaining rounds and can correct one premature finish. The check accepts exactly its declared name argument. The scoped search option stays in the tool description. General Agent turns keep their two-round notice. [Trade-off](../architecture/trade-offs.md#reserve-time-to-finish-a-named-check-source-task)
@@ -3314,7 +3263,6 @@ file keeps every attempt, including the ones that did not work.
 **Benchmark run**
 
 - Used the exact twenty-task settings and invocation in [the `90f27f8` run](#2026-12-15--complete-the-paired-evaluation-on-90f27f8), with candidate `0ca6e8c` and `--out "$root/source-wrap-up-candidate-regression-20261215"`. Dataset `clone-coding` development `07a150d3133e22243cf686e029eca29b8fd684db1549ee0873f9a68ddca92ba4`. Magpie DeepSeek V4.1 Flash high, 177.7 seconds, 146 requests and 436,786 tokens. Zero provider or infrastructure errors or timeouts. Compared with `npm run bench:coding -- compare --baseline "$root/source-context-parent-regression-20261215/coding-run-2026-12-15T03-56-33-969Z.json" --run "$root/source-wrap-up-candidate-regression-20261215/coding-run-2026-12-15T04-18-09-494Z.json" --require-quality --report "$root/source-wrap-up-candidate-regression-20261215/paired.json"`. The comparison exited 1.
-
 
 ### 2026-12-15 — Search a small window around a source match
 
@@ -3334,7 +3282,6 @@ file keeps every attempt, including the ones that did not work.
   npm run bench:coding -- compare --baseline "$root/source-context-parent-regression-20261215/coding-run-2026-12-15T03-56-33-969Z.json" --run "$root/source-context-candidate-regression-20261215/coding-run-2026-12-15T04-04-12-961Z.json" --require-quality --report "$root/source-context-candidate-regression-20261215/paired.json"
   ```
 
-
 ### 2026-12-15 — Complete the paired evaluation on `90f27f8`
 
 - **Public development.** On the revised breadth fixtures, both `32ca3c2` and `90f27f8` passed 49/50 (98%). `shelf-filter-query` recovered and `release-note-blocks` regressed. The candidate used less on 44 of 48 metered pass/pass pairs, with pair totals 3,737,641 → 910,170 tokens. The four successful pairs with higher usage were `form-save-response`, `column-sort-cycle`, `import-record-locations` and `patch-worklist-rename`. The comparison failed both breadth gates. The original twenty passed 20/20 on both revisions and 13 successful pairs used fewer tokens. The old fixture breadth result remains in the preceding experiment's record.
@@ -3350,12 +3297,10 @@ file keeps every attempt, including the ones that did not work.
   npm run bench:coding -- compare --baseline "$root/source-delivery-regression-20261215/coding-run-2026-12-15T02-00-03-772Z.json" --run "$root/source-context-parent-regression-20261215/coding-run-2026-12-15T03-56-33-969Z.json" --require-quality --report "$root/source-context-parent-regression-20261215/paired.json"
   ```
 
-
 ### 2026-12-15 — Resume a truncated source Worker before its first edit
 
 - **Change.** The source Worker can request one targeted continuation inside its existing budget after a provider reports an output limit before the first write. The post-edit review can read the actual edits even when the project also has a named command. Checks still run through the existing catalog and Kernel verifier. [Trade-off](../architecture/trade-offs.md#leave-workspace-check-output-with-its-caller)
 - **Functional evidence.** `node --experimental-strip-types --test test/native-agent-worker.test.ts test/run-main-query.test.ts test/agent-loop.test.ts` passed 83/83. The scripted Worker receives a truncated first reply, writes on the next request, sees the original and changed text at the review, and corrects the file without leaving the permitted scope. The named-check fixture verifies that the plan retains the command and the compatibility requirement. Revert the continuation if it repeats after the single retry, suppresses a real failure, or adds a quality or latency regression. Numerical live gains require a matched trial.
-
 
 ### 2026-12-15 — Recheck compatibility using the actual edits
 
@@ -3369,7 +3314,6 @@ file keeps every attempt, including the ones that did not work.
 - The breadth run used the original `40cc6b6…` dataset from `d61e343` checked out at `/private/tmp/clone-ai-ad71f7a-original-breadth-fixtures`. The live command below used `--dataset /private/tmp/clone-ai-ad71f7a-original-breadth-fixtures/benchmark/coding/breadth/manifest.json` and `--out "$root/scoped-review-breadth-original-20261215"`. All fifty controls and trials completed with zero timeouts or infrastructure errors. Wall 523.5 seconds, p50 24.7, p90 42.2 seconds, 385 requests and 1,124,351 tokens. Raw report `coding-run-2026-12-15T03-08-09-650Z.json`, SHA-256 `9a3c1d5e5a8393db6471e6c20218c41482816f46d725c64c3add72a8a1067cf7`. Compared with the `cfbac2b` breadth baseline using `--require-efficiency`, output `paired.json`.
 - Expanded interface controls passed all six selected tasks via `npm run bench:coding -- qualify --dataset benchmark/coding/breadth/manifest.json --only form-required-fields,evidence-paths,worker-control-report,plan-dependency-waves,test-shard-plan,patch-worklist-rename --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d --out "$root/contract-controls-expanded-20261215"`. New development dataset version `c63f70acc55591819815bb4cba85620631eec79682c394acef6e69e819008542`; report `coding-qualify-2026-12-15T03-16-50-740Z.json`; no provider or sampling.
 
-
 ### 2026-12-15 — Supply source interface contracts in the breadth fixture
 
 - **Change and test.** Documented the pre-fix input fields for the duration and change-event fixtures. Added a general boundary readback to the coding Worker brief. The 50 task prompts, editable files, test arguments and expected results remain identical. The fixture content creates a new dataset version. Retain the original fixture revision for like-for-like historical scoring. [Trade-off](../architecture/trade-offs.md#preserve-pre-fix-interface-contracts-during-independent-replay)
@@ -3379,7 +3323,6 @@ file keeps every attempt, including the ones that did not work.
 
 - `npm run bench:coding -- qualify --dataset benchmark/coding/breadth/manifest.json --only test-shard-plan,patch-worklist-rename --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d --out /Users/qihoo/study/clone-ai/.clone-ai/benchmark/coding/contract-controls-20261215`. Development `clone-coding-breadth` version `95d1c1429e5b20f5f963e703c08e59b2f17b5ded61b45f3b195c96b3b99ee84b`. No provider, sampling or seed. Both selected empty and reference controls kept their expected outcomes. The report is `contract-controls-20261215/coding-qualify-2026-12-15T02-47-58-122Z.json`. Runnable with macOS arm64 Node 26.8.1 and Linux arm64 Docker. Reverse the fixture change if either control changes, the docs expose the reference solution, or results with different versions are conflated.
 - The initial readback prompt in `3f13a54` still failed the original Unicode preservation case, 19/20. The 20-task run used the exact live command below with `--out "$root/boundary-check-regression-20261215"`, on the original `clone-coding` manifest. Magpie DeepSeek Flash high, one attempt per task, concurrency 4, 180 seconds, 24 requests, 4,096 completion tokens. Wall time 126.9 seconds, 114 calls and 302,816 tokens. Report `coding-run-2026-12-15T02-51-58-213Z.json`, SHA-256 `7ec7e3ef5311e395ae1ea59772d4418602bd173cefc61121fe7d1e8f35d5ef08`. Historical replay run parameters and independent evidence remain in the local record.
-
 
 ### 2026-12-15 — Enforce explicit source file limits
 
@@ -3391,7 +3334,6 @@ file keeps every attempt, including the ones that did not work.
 **Benchmark run**
 
 - Used the argument list and environment in the matched rerun below, changing the output directories to `source-file-limits-breadth-20261215` and `source-file-limits-regression-20261215`. Tested the same `clone-coding-breadth` and `clone-coding` development versions, exact prompts and independent checks. One trial per task, Magpie DeepSeek V4.1 Flash high, concurrency 4, 180 seconds, 24 calls and 4,096 output tokens. The 50-task run completed in 316.0 seconds with 278 requests and 581,092 tokens. The 20-task run completed in 111.9 seconds with 113 requests and 287,999 tokens. Every control qualified and every trial scored. Raw reports `coding-run-2026-12-15T02-36-36-340Z.json` and `coding-run-2026-12-15T02-42-39-684Z.json` in the respective directories. Ran `compare` with `--require-efficiency` for breadth and `--require-quality` for the old suite, producing `paired.json` in each directory and `paired-vs-32ca3c2.json` for the twenty-task intermediate comparison.
-
 
 ### 2026-12-15 — Matched public coding rerun
 
@@ -3413,7 +3355,6 @@ file keeps every attempt, including the ones that did not work.
 - Candidate raw report SHA-256 `0cb4f44ed01af03f5a0dfdf8a4e34bea866600a0563bd577efaa2bd0b92c44fd`. Paired report SHA-256 `b5dd55b4ae4c781ecd70c720df25021976b439901bad762a10aab661bf4a6e5d`.
 - `clone-coding-breadth`, `development`, `40cc6b6eb49fb1c0bb1da73d96d865552e31c9232c1ff581912c7fece980ebda`. All fifty case IDs and parameters are in the manifest and paired report. Same model, limits, sampling and environment as the twenty-task rerun. All 50 controls qualified, 50 live trials scored, zero infrastructure errors and zero timeouts. Wall time 1,121.2 seconds including qualification, p50 40.7 seconds and p90 94.4 seconds. For the preceding live invocation replace `--dataset benchmark/coding/manifest.json` with `--dataset benchmark/coding/breadth/manifest.json` and `--out "$root/source-delivery-regression-20261215"` with `--out "$root/source-delivery-breadth-20261215"`. Compare with `npm run bench:coding -- compare --baseline "$root/breadth-baseline/coding-run-2026-12-14T06-38-43-430Z.json" --run "$root/source-delivery-breadth-20261215/coding-run-2026-12-15T02-05-21-274Z.json" --require-efficiency --report "$root/source-delivery-breadth-20261215/paired.json"`. Raw and paired report hashes are `308ba8858262169a2ce136f14b76c049f3965357f78a026b36efcd242d645afb` and `2acfbe16e3578dafeddb467c8c82de7167a89b9ece6cc89b194550d6a8392362`.
 
-
 ### 2026-12-15 — Scoped source delivery and truthful replay scoring
 
 - **Goal and changes.** Preserve the user request and repository instructions from project selection through a single scoped Worker and independent Kernel acceptance. Scope each file operation, serialize adjacent mutating tools, and preserve provider continuation in both native Chat paths. The historical scorer uses an unchanged parent collection run when a candidate introduces a test import failure. [Routing](../architecture/trade-offs.md#preserve-the-original-request-in-a-scoped-coding-plan) · [Checks](../architecture/trade-offs.md#give-scoped-coding-workers-useful-bounded-verification-feedback) · [Provider](../architecture/trade-offs.md#preserve-provider-continuation-across-tool-calls) · [Scoring](../architecture/trade-offs.md#2026-12-15--finish-a-scoped-edit-from-its-check-result-and-score-broken-patches)
@@ -3423,7 +3364,6 @@ file keeps every attempt, including the ones that did not work.
 **Benchmark run**
 
 - Offline public `slugify-lowercase` smoke, `clone-coding` development version `07a150d3133e22243cf686e029eca29b8fd684db1549ee0873f9a68ddca92ba4`. One trial, 30 seconds, default 20 calls and 2,048 completion tokens. Scripted model `clone-coding-scripted`, no endpoint, temperature or seed. macOS arm64 with Node 26.8.1, Linux arm64 Docker agent and independent grader. `npm run bench:coding -- smoke --timeout-ms 30000 --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d --out /private/tmp/clone-ai-src-execution-check-20261215-smoke` resolved 1/1 in six scripted responses. Report `coding-smoke-2026-12-14T17-52-26-457Z.json` in the specified output directory. The fixture's reference and empty controls were qualified before the trial.
-
 
 ### 2026-12-14 — Freeze the historical regression set and attempt the routing repair
 
@@ -3449,7 +3389,6 @@ file keeps every attempt, including the ones that did not work.
 - The repair run used Magpie `my-provider/deepseek/deepseek-v4.1-flash`, effort `high`, provider sampling defaults, 36 rounds per phase, maximum 8,192 completion tokens, one public trace and one attempt. Docker Linux arm64 Node 26.14.0 with image `sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d`. From the Clone AI checkout the invocation was `/usr/bin/env -i PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin HOME=/Users/qihoo TMPDIR=/private/tmp /opt/homebrew/bin/node /private/tmp/clone-ai-real-repair-20261214/relay.mjs /private/tmp/clone-ai-real-repair-20261214/public-source-533b444.bundle 2`. The recorded run took 115.4 seconds. All 44 requests returned HTTP 200. The journal recorded 649,955 tokens across the test and fix phases. Billing was unavailable. The local `repair-attempt/public-repair-result-2.json` and companion scripts record the two phase IDs and evidence.
 - **Repository checks.** `npm test` passed all 1,663 cases in the clean runtime checkout. `npm run typecheck` and `npm run gate` passed.
 
-
 ### 2026-12-14 — Magpie DeepSeek historical coding replay
 
 - **Scope and result.** Clone AI's Main Agent, Kernel and Worker used Magpie DeepSeek V4.1 Flash on the four historical tasks. Each model workspace contained the selected historical Python modules and each grading copy contained the full parent snapshot. The reader task covered the backend contract. Pass@1 was **0/4**. Three tasks produced no source edit. The fourth produced an in-scope edit and left both target checks failing. All 115 pre-existing passing checks still passed. The four known fixes passed all 122 selected tests.
@@ -3473,7 +3412,6 @@ file keeps every attempt, including the ones that did not work.
 - The batch took 374.8 seconds wall time, with 671.0 seconds summed across cases. All 161 requests returned HTTP 200. The Journal recorded 2,299,740 tokens, including 2,212,814 input and 86,926 output tokens. No case reached its wall-time limit. The gateway's billed cost was unavailable. The command `"$python" -B "$replay/save-live.py" 374.8` saved `deepseek-live/report.json` in the ignored historical replay directory with the commands, test hashes, per-task results, exact module revisions, patch and journal links. SHA-256 `77ee0a04b2de1ef50874fdc76e8be7757f67ca4e9c72e183e6e4aefbdac47074`.
 - **Repository checks.** All 1,663 `npm test` cases passed in the clean runtime checkout. `npm run typecheck` and `npm run gate` passed.
 
-
 ### 2026-12-14 — DeepSeek synthetic coding diagnostics before live replay
 
 - **Scope.** The historical source and grader were prepared locally. Automatic approval review blocked the live command because reading even a small set of private Python files through Magpie would send source excerpts to its upstream model. Zero DeepSeek calls were made for the historical jobs. Separate JavaScript fixtures modeled export errors, unavailable links, ordered glossary alignment and released-item visibility in fictional catalogs. They use original code and invented data. The existing benchmark sends only those fixture files, synthetic prompts and the public Clone AI agent instructions. The independent grader holds the reference patches and expected outputs.
@@ -3495,7 +3433,6 @@ file keeps every attempt, including the ones that did not work.
 - The private, ignored `deepseek-local/qualification-and-source-scope.json` under the historical replay directory lists case IDs, exact control commands, proposed model-visible files and oracle hashes. Both commands used `/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12 -B /private/tmp/clone-doc-translate-deepseek-20261214.ivKTQJAB/grade.py` with `before` and `known` respectively. The historical dataset version is `2883db960fe78e4f8bee1f8dde31c147e1f1fe6f1803894a957f3404c33d79f9` in the `diagnostic` split. The offline controls used no provider.
 - **Repository checks.** `npm test` passed 1,663/1,663 in the clean agent checkout. `npm run typecheck` and `npm run gate` passed.
 
-
 ### 2026-12-14 — Replay historical coding tasks in a private repository
 
 - **Goal.** Measure code delivery on historical project requests and tie the observed failures to the Codex capability roadmap. Clone AI `533b444` ran its native Main Agent, Kernel and Worker against isolated copies of the actual pre-fix Python source. The independent grader requires a production diff within the task scope and a passing historical regression suite. It applies eligible changes to a fresh parent copy and runs the known tests with networking disabled.
@@ -3510,7 +3447,6 @@ file keeps every attempt, including the ones that did not work.
 - The local runner and grader are stored beside the evidence. The first run used `node --experimental-strip-types run.mjs <case> <local-model-path> 19346 240 on` followed by `python3.12 grade.py candidate <case>`. Controls used `python3.12 grade.py before` and `python3.12 grade.py known`. The workspace variant passes `workspace` to the agent and `--with-workspace` to the grader. It changes process cwd, explicitly names the selected project and enables bundled file and text search for the Worker. The variant took 960.2 seconds summed across four cases, with 49 requests and 372,887 journaled tokens. Its four trials reached their deadlines. Two single-case Worker diagnostics supplied an approved workspace plan and ran with thinking off. They took 300.0 and 180.0 seconds, made 14 and 9 requests and ended without final usage records. The four model trials per end-to-end configuration scored 0/4. These counts characterize the measured local setup. Magpie DeepSeek was reserved for the public synthetic benchmark.
 
 - **Repository checks.** `npm run typecheck`, `npm run gate` and `git diff --check` passed. The main checkout's `npm test` hit a broken symlink in an older ignored Workspace-Bench result. The clean checkout ran all 1,663 tests successfully.
-
 
 ### 2026-12-14 — Fifty-task efficiency baseline
 
@@ -3536,7 +3472,6 @@ file keeps every attempt, including the ones that did not work.
   The baseline ran from a clean temporary checkout. The raw result is `.clone-ai/benchmark/coding/breadth-baseline/coding-run-2026-12-14T06-38-43-430Z.json`, with SHA-256 `32537fd8961d4bd61af432377950ff567c6067eb844492c51d9809e586db3a06`. The separate qualification and offline smoke wrote `coding-qualify-2026-12-14T06-21-13-394Z.json`, `coding-smoke-2026-12-14T06-35-08-363Z.json` and `coding-smoke-2026-12-14T07-00-26-925Z.json` under `breadth-controls`. Qualification used no provider and smoke used a scripted offline provider. The historical comparison was computed offline, with the default 2,000 bootstrap samples and seed `20261130`. [Public score summary](../../benchmark/results/coding/coding-breadth-baseline-2026-12-14.json)
 
   The regression rerun used the same clean checkout, provider, sampling, machine, image and run parameters, and the original `clone-coding` development manifest at `07a150d3133e22243cf686e029eca29b8fd684db1549ee0873f9a68ddca92ba4`. All twenty task IDs are in the summary. Raw result `.clone-ai/benchmark/coding/regression-baseline/coding-run-2026-12-14T07-01-19-191Z.json`, SHA-256 `3ee11297dc0f4ee1170b8d9590c3894f7e75e5986033ea4a3242b6609df1fce6`. Both live baselines completed and exited 1 for unresolved tasks.
-
 
 ### 2026-12-14 — Codex source review and Clone AI acceptance tools
 
@@ -3574,7 +3509,6 @@ file keeps every attempt, including the ones that did not work.
   node benchmark/macos-computer-use.mjs /private/tmp/clone-codex-eval.cwRQP0F1/CloneAIComputerUse --expect-background
   ```
 
-
 ### 2026-12-14 — Twenty-task coding evaluation
 
 - **Goal.** Exercise twenty distinct coding capabilities with the production Main Agent and Worker and measure the owner's 95% pass@1 target. The seventeen additions are synthetic development cases. The original prompts, code fixtures, and cases are identical to the three-task set, which remains at `benchmark/coding/manifest-v1.json`. [Trade-off](../architecture/trade-offs.md#2026-12-14--freeze-twenty-distinct-coding-tasks-and-a-measured-pass-target)
@@ -3609,7 +3543,6 @@ file keeps every attempt, including the ones that did not work.
   node --experimental-strip-types benchmark/coding/replay.ts .clone-ai/benchmark/coding/coding-run-2026-12-14T03-58-06-298Z.json
   ```
 
-
 ### 2026-12-14 — Magpie DeepSeek V4.1 Flash coding baseline
 
 - **Scope.** The owner selected DeepSeek V4.1 Flash as Clone AI's reference model. This is the first completed baseline for the three public development tasks under the independent coding grader. The run measured commit `ebc6d5e3537a825a22dbfc9c3d6e87447e92b7b1` with a clean tree. [Grader trade-off](../architecture/trade-offs.md#2026-12-14--coding-tasks-are-graded-from-a-clean-fixture-with-an-independent-verifier)
@@ -3629,7 +3562,6 @@ file keeps every attempt, including the ones that did not work.
   ```sh
   node --experimental-strip-types benchmark/coding/replay.ts benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json benchmark/coding/manifest-v1.json
   ```
-
 
 ### 2026-12-14 — Independent code verification catches a public-test false pass
 
@@ -3670,7 +3602,6 @@ file keeps every attempt, including the ones that did not work.
   ```
 
   Both attempted `slugify-lowercase` only, with two requests and zero completed responses each. The earlier run stopped as an infrastructure error at 45.5 seconds and the second classified the deadline as a timeout at 100.8 seconds. Reports `../../.clone-ai/benchmark/coding/coding-run-2026-12-14T02-41-45-193Z.json` and `../../.clone-ai/benchmark/coding/coding-run-2026-12-14T02-44-43-666Z.json` are local diagnostics. Journal usage was unavailable for the cancelled requests.
-
 
 ### 2026-12-02 — A worker's tool results are bounded over its whole transcript; the repeated rejected dispatch is checked where the pilot ran; a fresh worker per step stays
 
@@ -3823,7 +3754,6 @@ file keeps every attempt, including the ones that did not work.
   task 269 still spends 8.4% or more of the task's tokens on files an
   earlier step already read.
 
-
 ### 2026-12-02 — A proposed plan must contain every step the request needs
 
 - **Goal / hypothesis:** the Workspace-Bench pilot's task 269 ended with two
@@ -3916,7 +3846,6 @@ file keeps every attempt, including the ones that did not work.
   one refusal in twenty), or if a class of legitimate plans cannot state its
   deliverable; reverse the charter sentence if a live task shows the Main
   Agent now avoids `propose_work_plan` for work that needs it.
-
 
 ### 2026-12-02 — Five pilot gaps closed: three by the repair lane, the protected-path pieces by hand under the owner's authorization
 
@@ -4295,7 +4224,6 @@ file keeps every attempt, including the ones that did not work.
     should be resumed, is the owner's call. Evidence: the trade-off entry's
     "Open, not decided here"; the planning-failure check.
 
-
 ### 2026-12-02 — A workbook with a chart sheet is read: the second lane run on the workbook reader
 
 - **Goal / hypothesis:** the workbook reader the lane added in the morning
@@ -4351,7 +4279,6 @@ file keeps every attempt, including the ones that did not work.
   controls.
 - **Reversal condition:** that of change 1: if the extracted text misleads,
   narrow the formats rather than widen the reader.
-
 
 ### 2026-12-01 — Workspace-Bench-Lite runs through the harness end to end; one task costs the pilot's whole token budget
 
@@ -4531,7 +4458,6 @@ file keeps every attempt, including the ones that did not work.
   does not need one to attempt them; it would need one to produce `.docx`),
   or if the benchmark stops being maintained.
 
-
 ### 2026-12-01 — Node.js 26 is the minimum everywhere; the macOS app bundles v26.14.0 and the Windows sidecar targets node26
 
 - **Goal / hypothesis:** CI, development and the daemon's minimum were on Node.js 26 while the macOS app still ran v24.22.3 and the Windows sidecar was packaged for Node.js 22. The hypothesis of [the entry above](#2026-12-01--ci-runs-nodejs-26-the-daemons-minimum-stays-at-24-because-of-what-the-macos-app-bundles) was that the minimum could follow once a self-contained arm64 Node.js 26 was on the build machine and `pkg` could package a Node.js 26 target. Both were to be measured, not guessed. This is the second half of the owner's "node.js升级成26吧".
@@ -4561,7 +4487,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** (1) **The Windows sidecar was packaged but never run.** This Mac has no Windows machine and no Wine. `pkg-fetch` 3.6.4 pins v26.4.0 as the base for `node26`, which is older than the v26.14.0 the macOS app bundles; the two are on the same major version and not the same release. Until it has been started once on Windows, that it works is an assumption. (2) `scripts/build-sidecar.mjs` itself was not run end to end: it needs `rustc.exe` under `%USERPROFILE%`; its two commands were run by hand. (3) The daemon under test was the sidecar entry in a private home, not the app opened from Finder: the owner's app and the resident daemon (`ai.clone.companion`, pid 1500 at the time) were left running on their old runtime. They change when the app and the daemon are next started. (4) Two `--app-only` runs without `--replace` left two stamped copies in the ignored `dist/` folder (`Clone AI-2026-12-01T08-12-11-499Z.app` and `Clone AI-2026-12-01T08-12-14-978Z.app`); the command that would have removed them was declined, so they are still there. (5) One of the three whole-suite runs failed a watcher test at its 30 s limit, the family that the day's entry on load describes; the cause was not looked for here, since neither `src/` nor that test file changed. The suite reports 0 skipped, where the runs recorded that morning report 7 skipped; the difference was not looked into. (6) A fresh clone still has no runtime until someone unpacks the tarball; the build says where to get it and does not fetch it (alternative (e) of the trade-off entry).
 - **Reversal condition:** copied from the trade-off entry. If the Windows sidecar does not start on the `pkg-fetch` base (v26.4.0) — on the owner's Windows machine — put `node22-win-x64` back in `pkg.desktop.config.json` and `scripts/build-sidecar.mjs` and say so in the trade-off entry. If a self-contained Node.js 26 is no longer on the build machine and cannot be fetched, `CLONE_AI_MAC_NODE` names any executable that passes the two checks. Raise the minimum past 26 when Node.js 26 leaves LTS **and** `pkg-fetch` has a base for the newer line.
 
-
 ### 2026-12-01 — CI runs Node.js 26; the daemon's minimum stays at 24 because of what the macOS app bundles
 
 - **Goal / hypothesis:** the owner's machine runs Node.js 26 and CI ran 24, and the two disagree about what `node --test` accepts; one such difference failed four tests in CI run 46592710025. If CI runs the version the owner develops on, a difference between the two can no longer pass every suite on the machine and fail on CI. The owner asked for it on 2026-12-01: "node.js升级成26吧".
@@ -4580,7 +4505,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** the decision not to raise the minimum came from running the build's own check on the two runtimes, not from guessing, so the owner's next `npm run desktop:mac:build` is as it was. The CI job was run on the new version and on Linux before the push, with dependencies installed for that platform — the check that the first fix of this session lacked.
 - **Cons / next time:** (1) The container is Linux aarch64 and GitHub's runner is Linux x64, and the container has four CPUs where the runner may have another number; it is a rehearsal, not the run. (2) The rehearsal ran on a tree that did not yet hold the three documents of this entry; they were checked afterwards on the Mac only. (3) Nothing now tests the daemon on Node.js 24 on Linux, while the macOS app runs it every day; that is the price named in the trade-off entry. (4) `@types/node` is `^22.20.1` while development is on 26; it was not moved, because that changes the lockfile and `node_modules` that the other sessions were using at the time.
 - **Reversal condition:** copied from the trade-off entry. If a change that CI passed ever fails in the app because the app's runtime is older than CI's, add the bundled runtime's version as a second leg of the matrix. Raise `engines.node` to `>=26`, the build's minimum and the documents with it, when a self-contained arm64 Node.js 26 is on the build machine and the Windows sidecar can be packaged with a Node.js 26 target.
-
 
 ### 2026-12-01 — The watcher tests stop the watcher before the sandbox is removed; the race was reproduced in a Linux container
 
@@ -4606,7 +4530,6 @@ file keeps every attempt, including the ones that did not work.
 
 1. **On Linux, the first record of a new file is sometimes `modified`, not `created`.** `test/workspace-watch.test.ts:83` asserts `created`. In the container, the test alone, by `loop-one.sh`: 5 of 1000 runs with this change, 3 of 400 on the committed tree. Every one says `actual: 'modified'`. The test ran for about 60 ms each time, so the record was there at once; only its kind was the other one. Not measured: why. The likely reason, from reading `#handle`, is that `fs.watch` reports a new file twice (`rename`, then `change`), that two handlers then each wait at `lstat`, `#repositoriesFor` and `cachedGitIgnoreIndex` before the dedupe check, and that the one which resumes first sets the kind; in a process that has just started, the first of those waits spawns git. `src/main-agent/workspace-watch.ts` is not on the repair lane's protected list, so this belongs to the lane, with a case that is red without the patch.
 2. **On the Mac under load, the first write after `start()` is not recorded within 3 s.** Two of the three suite runs in the table failed this test at line 82 with `0 !== 1` after 3.0 s, at one-minute load averages of about 9 and 6. The third failure in the table is the `.gitignore` test of the ledger file, the same way at 3.3 s: its own `until` gives up after 3 s, and a change of another session, not on `main` when this is written, makes that 30 s.. The repair lane has measured and patched that one (branch `rsi/auto-fix-20261201T0655`, commit `4183e65`: a change made before the watch stream delivers is never delivered); that patch is not on `main` when this is written.
-
 
 ### 2026-12-01 — The `recent_file_changes` read limit is landed, by a hand fix the owner authorized
 
@@ -4682,7 +4605,6 @@ file keeps every attempt, including the ones that did not work.
   Lower the multiple, or the ceiling, if a stalled repository is found to
   hold a turn longer than the owner accepts: the wait for a hung first read
   is now 30 s where it was 4 s.
-
 
 ### 2026-12-01 — Three load-sensitive tests: two repaired in the tests, one patched by the repair lane and stopped by its protected-path gate; the two benchmark files are not reproduced a second time
 
@@ -4865,7 +4787,6 @@ file keeps every attempt, including the ones that did not work.
   `stop()` does not cover is ever seen; reverse the benchmark decision the
   moment a failing output exists.
 
-
 ### 2026-12-01 — The owner task set can rank builds: rules fixed before a run, four false passes closed, nine harder tasks, one run lost
 
 - **Goal / hypothesis:** version 0 of the owner task set came out at ceiling
@@ -5034,7 +4955,6 @@ file keeps every attempt, including the ones that did not work.
   the cap's reservation if a run ever passes `--max-tokens` by more than the
   variance of the task it was reserving for.
 
-
 ### 2026-11-30 — The pathless Seatbelt write allow is removed, by a hand fix the owner authorized
 
 - **Goal / hypothesis:** close item 3 of [the five-defect entry below](#2026-11-30--the-five-defects-the-eval-rebuild-surfaced-two-closed-by-the-repair-lane-one-measured-and-left-to-the-owner-two-written-down).
@@ -5105,7 +5025,6 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** none for the decision; it reverses only if macOS
   changes what a filterless allow means, and the tests would then be the
   thing to rewrite.
-
 
 ### 2026-11-30 — The five defects the eval rebuild surfaced: two closed by the repair lane, one measured and left to the owner, two written down
 
@@ -5231,7 +5150,6 @@ file keeps every attempt, including the ones that did not work.
   rule if `--audit` is pointed at a second committed copy of the dataset.
   Reverse the load decision the moment a failing output exists. Reverse the
   unimported-module test if a module is legitimately loaded without an import.
-
 
 ### 2026-11-30 — The eval suite is rebuilt around a mutation score, recorded live runs and owner labels
 
@@ -5397,7 +5315,6 @@ file keeps every attempt, including the ones that did not work.
   cannot reach 59 finished runs; restore any deleted item a later incident
   brings back.
 
-
 ### 2026-11-25 — The outline toggle becomes a 34 px icon in the gutter
 
 - **Goal / hypothesis:** the owner's screenshot of the 1240 px default window
@@ -5485,7 +5402,6 @@ file keeps every attempt, including the ones that did not work.
   and the owner needs the words visible: restore a labeled pill only at widths
   whose measured gutter fits pill + 28 px + 12 px, and keep the icon below that.
 
-
 ### 2026-11-25 — A long conversation gets a jump list
 
 - **Goal / hypothesis:** the owner asked for Codex-style navigation in a long
@@ -5540,7 +5456,6 @@ file keeps every attempt, including the ones that did not work.
   or a need for full-text search, in which case search replaces the list rather
   than stacking on it.
 
-
 ### 2026-11-25 — Hidden-conversation restore reachability (superseded)
 
 - **Goal / hypothesis:** the owner pointed at the hidden group in the sidebar
@@ -5582,7 +5497,6 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** if hidden conversations return to the sidebar, redo
   the grid constraint; do not read this entry as approval for a restore row.
 
-
 ### 2026-11-25 — Deleted conversations leave the sidebar
 
 - **Goal / hypothesis:** the owner deleted a conversation, still saw a hidden
@@ -5614,7 +5528,6 @@ file keeps every attempt, including the ones that did not work.
   restore endpoint with no UI; removing that endpoint is a separate decision.
 - **Reversal condition:** owners need a restore path; add it in the audit view,
   not the sidebar.
-
 
 ### 2026-11-25 — A continuation resolves inside its conversation
 
@@ -5672,7 +5585,6 @@ file keeps every attempt, including the ones that did not work.
   conversation — widen it to a separately labelled "other tasks" section that
   explicitly may not be continued; or if owners work almost entirely in one
   conversation, pass no `conversationId` and keep the app-wide list.
-
 
 ### 2026-11-25 — Learned folders load on use, not in every turn
 
@@ -5750,7 +5662,6 @@ file keeps every attempt, including the ones that did not work.
   `prompt.ts` back to `includeFolders: true` and keep the `foldersOnly`
   improvement.
 
-
 ### 2026-11-25 — The attachment cap moves from four to twenty
 
 - **Goal / hypothesis:** the composer kept only the first four files of a
@@ -5795,7 +5706,6 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** if owners routinely need more than 20 small files, or
   if max-size mixes start failing at the 60M-character body, add a client-side
   total-bytes budget and revisit the count.
-
 
 ### 2026-11-25 — One executor; the Main Agent declares read or write per dispatch
 
@@ -5868,7 +5778,6 @@ file keeps every attempt, including the ones that did not work.
   misses defects; a mistaken `write` at a narrower authority level requires
   named targets or removal of the field.
 
-
 ### 2026-11-25 — The Main Agent asks with buttons, not prose
 
 - **Goal / hypothesis:** the owner asked for Codex/Claude Code-style
@@ -5922,7 +5831,6 @@ file keeps every attempt, including the ones that did not work.
   dispatch-shape decisions if overused; add a mobile answer channel if needed;
   keep one decision per call unless a multi-question UI is built.
 
-
 ### 2026-11-25 — Pending decisions are docked in every conversation, not only on the task page that owns the run
 
 - **Goal / hypothesis:** the owner reported that a needed confirmation disappeared
@@ -5973,7 +5881,6 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** from the trade-off — restrict to the main conversation
   or collapse if noisy; point at a future global inbox instead of duplicating;
   keep the dock if notifications gain a click-through to the decision.
-
 
 ### 2026-11-25 — MCP installs work under launchd; skills are installable and reach the Main Agent; every entry is a jump
 
@@ -6042,7 +5949,6 @@ file keeps every attempt, including the ones that did not work.
   always ships Node; remote skills when a signed source exists; keyed MCP
   entries once write-only secret inputs exist; inline lists if the jump slows
   routine checks.
-
 
 ### 2026-11-25 — The MCP marketplace is curated and pinned; tools jump to a detail page
 
@@ -6120,7 +6026,6 @@ file keeps every attempt, including the ones that did not work.
   secret inputs; persist `inputSchema` if third-party descriptions routinely
   lack `Args:`; return to inline lists if the jump slows routine checks.
 
-
 ### 2026-11-25 — Automatic checks decide completion; the prose review gate is gone
 
 - **Goal / hypothesis:** the owner chose "也默认接受" when asked whether
@@ -6160,7 +6065,6 @@ file keeps every attempt, including the ones that did not work.
   answer is wrong in a way the owner would have caught, restore the prose review
   for that class or add a mechanical check; keep the named-file/receipt checks.
 
-
 ### 2026-11-25 — Remove duplicate turn and memory implementations
 
 - **Goal / hypothesis:** reduce maintenance surface without changing client or memory contracts.
@@ -6170,7 +6074,6 @@ file keeps every attempt, including the ones that did not work.
 - **Benchmark run:** `node --experimental-strip-types benchmark/gate.ts --json /private/tmp/clone-ai-dedup-verify.K0Tvq3/gate-before.json` and `node --experimental-strip-types benchmark/gate.ts --json /private/tmp/clone-ai-dedup-verify.K0Tvq3/gate-after.json`. macOS arm64, Node 26.8.1, no provider; all `benchmark/gate` fixtures at `bf3f108` (13 verdict, 30 policy, 31 memory, 5 audit records including 4 labeled; audit hash `0ea6369035a9`), no split, seed or sampling. Both reports are identical and PASS: 100% agreement in all four suites. `npm run gate -- --json /private/tmp/clone-ai-dedup-gate-before-20261125.json` and `npm run gate -- --json /private/tmp/clone-ai-dedup-gate-after-20261125.json` on the active worktree used its in-progress fixture version (14 verdict, other counts unchanged) and produced identical reports with four pre-existing verdict-baseline deltas.
 - **Execution chain / pros and cons:** static reference check → compatibility cases → consolidation → isolated before/after and full runs; no workers or paid model calls. Focused runs took ~5.6 s each and the isolated full run ~9.4 s. The first local attempt hit loopback sandboxing and an in-progress planner parse error; retried with loopback permission and a clean snapshot. The active full run had 52 failures; the snapshot isolates this patch but does not validate other work in progress. Start from an isolated test baseline when the worktree is changing.
 - **Reversal condition:** restore an explicit legacy adapter if a supported consumer requires it; split only transport-specific lifecycle if needed, keeping input and endpoint defaults shared.
-
 
 ### 2026-11-25 — A pasted file becomes an attachment, not path text
 
@@ -6219,7 +6122,6 @@ file keeps every attempt, including the ones that did not work.
   the app, lower the caps and default to paths over a threshold; keep the
   reader and attach small files.
 
-
 ### 2026-11-25 — A read-only step finishes without a review; the conversation drops the process line
 
 - **Goal / hypothesis:** the owner asked why reading `doc_translate` "needed
@@ -6260,7 +6162,6 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off — if a read-only
   hallucination slips through, restore read-only review or require citation
   checks; keep write/external review.
-
 
 ### 2026-11-25 — The Main Agent opens a named file instead of asking for a paste
 
@@ -6352,7 +6253,6 @@ file keeps every attempt, including the ones that did not work.
   windowing and the prompt rule. If path insertion is noisier than attachments,
   keep the tool and revert the paste behavior to attachment-first.
 
-
 ### 2026-11-25 — The audit turn card becomes one tool jump; replies render as Markdown
 
 - **Goal / hypothesis:** the owner's screenshot of 设置 → 审计与轨迹 → 主 Agent
@@ -6410,7 +6310,6 @@ file keeps every attempt, including the ones that did not work.
   is replaced, keep the `window.cloneMarkdownForPreview` contract and update the
   test with it; do not fork a second renderer.
 
-
 ### 2026-11-25 — The main conversation shows the review of its own run, not a stale agent card
 
 - **Goal / hypothesis:** after the owner clicked 继续, the run produced a full
@@ -6452,7 +6351,6 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off — if the card gets noisy,
   cap/group older pending decisions; never return to an empty control surface.
 
-
 ### 2026-11-24 — The briefing shows learned places, not the request text that taught them
 
 - **Goal / hypothesis:** stop the Main Agent from repeating an old README request
@@ -6490,7 +6388,6 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off — if owners need the context,
   add a derived repository/folder label or show examples on demand; never put
   raw request text back into the every-turn briefing.
-
 
 ### 2026-11-24 — Every Kernel denial is an AI appeal, and the owner is the last authority
 
@@ -6553,7 +6450,6 @@ file keeps every attempt, including the ones that did not work.
   verdict per run/step/scope; if approvals become rubber stamps, tighten the
   prompt or remove the appeal.
 
-
 ### 2026-11-24 — A read-only request bypasses the LLM planner
 
 - **Goal / hypothesis:** a request that explicitly says read-only was planned by
@@ -6609,7 +6505,6 @@ file keeps every attempt, including the ones that did not work.
   route read-only through it behind a post-validation gate; if a read-only
   request must produce a file despite the marker, require a named target.
 
-
 ### 2026-11-24 — Child agents run automatically, and the desktop notifies the owner when a decision is needed
 
 - **Goal / hypothesis:** remove the false 默认禁止 label from the 子 Agent 边界
@@ -6653,7 +6548,6 @@ file keeps every attempt, including the ones that did not work.
   blocked or missed, move to the Swift shell's `UNUserNotificationCenter` or
   add a channel setting; if noisy, add quiet hours instead of removing the hook.
 
-
 ### 2026-11-24 — Owner-confirmed MCP install: probe, show, then write mcp.json
 
 - **Goal / hypothesis:** an owner who is missing a tool should be able to
@@ -6681,7 +6575,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** the probe makes supply-chain drift visible before the server is enabled; every failure happens before the write; the install card reuses the existing confirm dialog, `announce`, cards and risk pills instead of inventing new UI.
 - **Cons / next time:** there is no provenance or signature check — the probe verifies reachability and the tool list, not that the package is the one the owner meant. The route success path is not covered end-to-end because it would need the network; only the installer is. The probe runs the package unsandboxed, which is a real cost recorded in the trade-off. Next time, add a pinned catalog with a hash before offering one-click presets.
 - **Reversal condition:** copied from the trade-off entry — disable the probe and require an owner-supplied `tools/list` fixture (or put MCP servers back under Seatbelt) if a probed package runs unexpected code; remove the protected-root denial only together with a Kernel approval record if the agent is asked to install tools.
-
 
 ### 2026-11-24 — 全部放行 becomes the default; scopes and external confirmations stop
 
@@ -6755,7 +6648,6 @@ file keeps every attempt, including the ones that did not work.
   lower the domain to 自动执行/批准; if an external action executes with an
   implicit approval the owner did not expect, remove the risk waiver while
   keeping the no-scope grant.
-
 
 ### 2026-11-24 — Automatic execution is the default, judged by the model
 
@@ -6853,7 +6745,6 @@ file keeps every attempt, including the ones that did not work.
   Seatbelt profile, never by shrinking the root. If owners rely on union-of-grants,
   add an explicit grant marker instead of restoring `max()` aggregation.
 
-
 ### 2026-11-24 — The UI switches to the macOS system typeface
 
 - **Goal / hypothesis:** the owner says the app's type feels odd and not as
@@ -6888,7 +6779,6 @@ file keeps every attempt, including the ones that did not work.
   font metrics vary by OS, and the Windows/Linux fallback is untested. If more
   polish is wanted, the next pass is spacing and palette, not more font tricks.
 - **Reversal condition:** as the trade-off entry.
-
 
 ### 2026-11-24 — The audit reads tool calls in words, with JSON behind a toggle
 
@@ -6933,7 +6823,6 @@ file keeps every attempt, including the ones that did not work.
   the focused suites.
 - **Reversal condition:** as the trade-off entry.
 
-
 ### 2026-11-24 — A read-only review is not an external action
 
 - **Goal / hypothesis:** the owner asked why "只读审查 doc_translate 那 9 个未提交的
@@ -6977,7 +6866,6 @@ file keeps every attempt, including the ones that did not work.
   still silently ignored; surfacing ignored profiles in Settings is the next
   step. Next: a governed connector with a real profile and switch.
 - **Reversal condition:** as the trade-off entry.
-
 
 ### 2026-11-24 — A missing deliverable asks a judge, then the owner, instead of failing
 
@@ -7036,7 +6924,6 @@ file keeps every attempt, including the ones that did not work.
   it.
 - **Reversal condition:** as the two trade-off entries.
 
-
 ### 2026-11-24 — The memory page becomes a flat, search-first list
 
 - **Goal / hypothesis:** the owner asked whether five memory types were worth
@@ -7075,7 +6962,6 @@ file keeps every attempt, including the ones that did not work.
   comparison (the reversal condition).
 - **Reversal condition:** as the trade-off entry.
 
-
 ### 2026-11-24 — A memory the owner authored is standing context
 
 - **Goal / hypothesis:** the owner wrote "我是jiaoxiangyu,我的工作内容以此为展开" and
@@ -7111,7 +6997,6 @@ file keeps every attempt, including the ones that did not work.
   per-memory flag or digest-only recall if the standing section crowds the
   prompt or leaks context into unrelated turns; keep the owner filter, cap and
   secret filter.
-
 
 ### 2026-11-24 — A subagent row explains itself in the conversation
 
@@ -7153,7 +7038,6 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry — add a drawer for the
   full trace, remove the hint if it misleads, or collapse failures into a
   summary card; keep the explicit task-record link.
-
 
 ### 2026-11-24 — The composer's model and effort follow the conversation
 
@@ -7198,7 +7082,6 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry — remove the server
   store if the UI gains a stable origin; prune by live conversations if the file
   grows; keep the daemon as the source while the port is ephemeral.
-
 
 ### 2026-11-24 — A scoped reversible write under observe asks the owner once
 
@@ -7248,7 +7131,6 @@ file keeps every attempt, including the ones that did not work.
   exemption if one-step approvals become a rubber stamp; add a target list
   before any per-call channel; keep protected paths and unscoped writes denied.
 
-
 ### 2026-11-24 — Repair lane retry 2: read-only artifact review (failed on a worker timeout)
 
 - **Goal / hypothesis:** retry the artifact dead end a third time, with the
@@ -7278,7 +7160,6 @@ file keeps every attempt, including the ones that did not work.
   run with a smaller fix step, or to fix the planner issue — a read-only request
   should not be planned as an artifact-bearing write — as a separate
   optimization, which the decision deliberately excluded.
-
 
 ### 2026-11-24 — Repair lane retry: read-only artifact review (failed on a bilingual comment)
 
@@ -7312,7 +7193,6 @@ file keeps every attempt, including the ones that did not work.
   changed files must include a Chinese translation" (the only gate failure), or
   stop. The functional patch itself matched the decision.
 
-
 ### 2026-11-24 — Repair lane attempt: read-only artifact dead end (failed)
 
 - **Goal / hypothesis:** fix the dead-end reported by the owner: a read-only
@@ -7340,7 +7220,6 @@ file keeps every attempt, including the ones that did not work.
   (runtime-only review state, without the planner change) or to change the
   authority model (model-judged auto writes with an owner second confirmation)
   as a separate optimization.
-
 
 ### 2026-11-24 — The daemon records FSEvents operations, and noise stays out of the daily digest
 
@@ -7400,7 +7279,6 @@ file keeps every attempt, including the ones that did not work.
   event log if it confuses more than it explains; add a narrow allowlist (not a
   folder setting) if a filtered path is reported as work. Keep the `.gitignore`
   filter.
-
 
 ### 2026-11-24 — A bounded daily ledger gives the workspace a content-level day diff
 
@@ -7483,7 +7361,6 @@ file keeps every attempt, including the ones that did not work.
   folders; if content reaches a context the owner did not ask for, stop storing
   content and require an explicit per-day request.
 
-
 ### 2026-11-24 — The Main Agent writes the worker brief
 
 - **Goal / hypothesis:** the worker prompt has two authors and neither can state
@@ -7540,7 +7417,6 @@ file keeps every attempt, including the ones that did not work.
   that finish without the required evidence than the fixed template, restore the
   fixed boundary and keep only the task-specific brief.
 
-
 ### 2026-11-24 — Settings lists MCP servers, their tools and skills, with a load toggle
 
 - **Goal / hypothesis:** the settings page had no MCP or skill surface, so the
@@ -7596,7 +7472,6 @@ file keeps every attempt, including the ones that did not work.
   add a reviewed install flow; if skills become wired into the Main Agent turn,
   add a skill toggle; if servers must differ per workspace, add a workspace-
   scoped config and show the scope.
-
 
 ### 2026-11-23 — A sandboxed agent-exec server gives the worker a test loop
 
@@ -7669,7 +7544,6 @@ file keeps every attempt, including the ones that did not work.
   the `agent-exec` entry until a replacement sandbox exists; if the tools cause
   more unsafe/incorrect calls than useful ones, remove the entry; replace the
   hand-written server if a maintained MCP SDK or sandboxed exec domain arrives.
-
 
 ### 2026-11-22 — A bundled agent-tools MCP server gives workers search, git, time and web read
 
@@ -7749,7 +7623,6 @@ file keeps every attempt, including the ones that did not work.
   wrong or unsafe calls than useful ones; remove `fetch_url` if no step ever
   carries a network grant; replace the hand-written server if a maintained MCP
   SDK or a sandboxed exec domain arrives.
-
 
 ### 2026-11-20 — The conversation starts sooner, reads quieter, and offers the known effort levels
 
@@ -7840,7 +7713,6 @@ file keeps every attempt, including the ones that did not work.
   measure or the status treatment if the owner finds the reply too narrow or the
   left byline too quiet.
 
-
 ### 2026-11-20 — A verification failure says why, once
 
 - **Goal / hypothesis:** the audit found the composite summary duplicated
@@ -7891,7 +7763,6 @@ file keeps every attempt, including the ones that did not work.
   acceptable, report existence precisely. If a consumer relies on the duplicated
   prefix, keep a structured summary.
 
-
 ### 2026-11-19 — A provider stop is a failure, not a completed answer
 
 - **Goal / hypothesis:** the audit found that only `length`/`max_tokens` were
@@ -7933,7 +7804,6 @@ file keeps every attempt, including the ones that did not work.
   providers deliver stop notices with `stop`, handle them in the provider
   adapter.
 
-
 ### 2026-11-19 — A failed trace carries the step's instructions
 
 - **Goal / hypothesis:** the verifier repair's first lane run failed the
@@ -7973,7 +7843,6 @@ file keeps every attempt, including the ones that did not work.
   only the steps the failure names, or a sanitized plan plus a plan id. If
   redaction cannot keep up with the added fields, drop `scopes` before dropping
   instructions.
-
 
 ### 2026-11-19 — A first-send failure shows the owner-facing reason
 
@@ -8015,7 +7884,6 @@ file keeps every attempt, including the ones that did not work.
   language, send structured fields and render them per locale. If the ledger
   refresh becomes safe for a first send, remove the transient renderer and show
   the ledger card.
-
 
 ### 2026-11-19 — The turn answer reads as the section, not a log line
 
@@ -8070,7 +7938,6 @@ file keeps every attempt, including the ones that did not work.
   hard to scan, cap the reply's measure near 68 cjk characters rather than
   shrinking the type.
 
-
 ### 2026-11-19 — The sidebar lists conversations; a turn's runs are read in the audit
 
 - **Goal / hypothesis:** the owner could not tell runs apart in the sidebar —
@@ -8119,7 +7986,6 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off — if owners cannot find a
   running or scheduled run, add a status filter (or a dedicated 运行 view) in the
   audit rather than re-nesting runs in the sidebar.
-
 
 ### 2026-11-19 — Dev mode and launchd no longer run two sidecars on one clone home
 
@@ -8188,7 +8054,6 @@ file keeps every attempt, including the ones that did not work.
 - **Result entry:** [A clone home has one runtime, so the window attaches instead of waiting](../engineering/optimization-results.md#2026-11-19--a-clone-home-has-one-runtime-so-the-window-attaches-instead-of-waiting).
 - **Reversal condition:** copied from the trade-off entry.
 
-
 ### 2026-11-19 — The effort picker and the server disagree on level names; the lane could not start, so the owner approved a patch
 
 - **Goal / hypothesis:** the composer and Settings pickers list the levels the
@@ -8251,7 +8116,6 @@ file keeps every attempt, including the ones that did not work.
   that provider's declared levels (queried once per turn and cached) rather
   than restoring a fixed list.
 
-
 ### 2026-11-19 — The sidebar has one talk entry; the main conversation is a pinned row
 
 - **Goal / hypothesis:** the owner read 新请求 and 对话 as the same action. Remove
@@ -8304,7 +8168,6 @@ file keeps every attempt, including the ones that did not work.
   again, or that a blank request state must be reachable without a row, restore a
   separate 对话 entry — never a button and a row for the same thread at once.
 
-
 ### 2026-11-19 — The internal base is the machine root, not a folder
 
 - **Goal / hypothesis:** a task's tools, relative paths and verification should
@@ -8350,7 +8213,6 @@ file keeps every attempt, including the ones that did not work.
   derives a workspace-local checkpoint path; the factory path is the only
   production one.
 - **Reversal condition:** copied from the trade-off entry.
-
 
 ### 2026-11-19 — A failed run's lesson must cite the failure
 
@@ -8418,7 +8280,6 @@ file keeps every attempt, including the ones that did not work.
   become citable evidence with a kind verification cannot count as success,
   relax the citation requirement. If a benchmark shows more useful lessons
   dropped than wrong ones prevented, revisit the rule.
-
 
 ### 2026-11-19 — Model and effort are chosen in the composer, per conversation
 
@@ -8495,7 +8356,6 @@ file keeps every attempt, including the ones that did not work.
   unreliable for a provider, keep the fallback list and label the picker as
   advisory.
 
-
 ### 2026-11-19 — A failed turn is not hidden by its running child
 
 - **Goal / hypothesis:** the audit found `conversationStatus` returned `running`
@@ -8536,7 +8396,6 @@ file keeps every attempt, including the ones that did not work.
   child is active, require the failure to be newer than the child's last update
   or add a separate failure badge. If the combined preview is confusing, show
   the failure only in the conversation pane.
-
 
 ### 2026-11-19 — A failed run's reason reaches the model and the owner
 
@@ -8591,7 +8450,6 @@ file keeps every attempt, including the ones that did not work.
   category/scope. If readers need machine-readable causes, add fields instead of
   prose.
 
-
 ### 2026-11-19 — The no-progress guard counts each call across the turn
 
 - **Goal / hypothesis:** the post-incident audit reproduced two waiting shapes
@@ -8641,7 +8499,6 @@ file keeps every attempt, including the ones that did not work.
   the counting to read-only wait tools, or window the counts. If a provider
   rewrites results so identical calls no longer compare equal, fingerprint the
   pre-truncation result.
-
 
 ### 2026-11-19 — The verifier's real plan is the fixture: search locations are not file promises
 
@@ -8698,7 +8555,6 @@ file keeps every attempt, including the ones that did not work.
   evidence rather than deliverables, stop scanning instructions for file
   promises and rely on the step's declared scopes.
 
-
 ### 2026-11-19 — A read-only dispatch objective no longer plans as a write
 
 - **Goal / hypothesis:** the two `dispatch_task` runs in the 2026-11-19 loop
@@ -8751,7 +8607,6 @@ file keeps every attempt, including the ones that did not work.
   deliverable marker (an explicit `deliverables` field, or a "只写/只生成/只输出 +
   artifact" rule) rather than re-enabling bare verbs. If plans start naming a
   target for every deliverable, rely on `writeTarget` alone.
-
 
 ### 2026-11-19 — There is no configured working directory; a write names its targets
 
@@ -8820,7 +8675,6 @@ file keeps every attempt, including the ones that did not work.
   folder the request names, not a global setting), or a per-step working
   directory. If verification of scoped writes proves insufficient, widen the
   verifier to the step's scopes for diff and test contracts too.
-
 
 ### 2026-11-19 — The sidebar's top level is the conversation, with its tasks nested
 
@@ -8901,7 +8755,6 @@ file keeps every attempt, including the ones that did not work.
   owners need every Run as a top-level row, add a "tasks" view rather than
   removing the conversation parent.
 
-
 ### 2026-11-19 — Agent settings stop printing the loopback URL and the duplicate raw model id
 
 - **Goal / hypothesis:** the owner's two screenshots mark the Magpie loopback
@@ -8937,7 +8790,6 @@ file keeps every attempt, including the ones that did not work.
   pattern.
 - **Reversal condition:** see the trade-off entry; add a collapsed 连接详情
   disclosure if endpoint diagnosis from Settings becomes necessary.
-
 
 ### 2026-11-19 — A conversation table renders as a table and exports to CSV
 
@@ -9003,7 +8855,6 @@ file keeps every attempt, including the ones that did not work.
   exercised by a test.
 - **Reversal condition:** copied from the trade-off entry.
 
-
 ### 2026-11-19 — The verifier path fix was produced by the lane, refused by the protected-path gate, and merged by the owner
 
 - **Goal / hypothesis:** the recorded read-only investigation failed verification
@@ -9068,7 +8919,6 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** the trade-off's reversal condition; additionally, the
   owner may change the protected-path policy, which would make this a normal
   lane repair instead of an override.
-
 
 ### 2026-11-19 — A repeated tool call stops the turn locally, so a queued run is not polled
 
@@ -9144,7 +8994,6 @@ file keeps every attempt, including the ones that did not work.
   the guard to read-only tools, or fingerprint a progress field instead of the
   result text; if a provider rewrites tool results so identical calls no longer
   compare equal, fingerprint the pre-truncation result.
-
 
 ### 2026-11-19 — A conversation turn shows its result and evidence, and the process moves to the audit
 
@@ -9227,7 +9076,6 @@ file keeps every attempt, including the ones that did not work.
   restore one collapsed 过程 disclosure under the result — never the two full
   steps — or give the audit per-turn anchors.
 
-
 ### 2026-11-19 — A new request stays visible, a turn reads as an exchange, and today's work comes from learned folders
 
 - **Goal / hypothesis:** the owner reported three problems from one screenshot:
@@ -9299,7 +9147,6 @@ file keeps every attempt, including the ones that did not work.
   sidebar becomes noisy, group conversations with their tasks; if learned
   folders are noisy, add a forget action and a two-mention threshold."
 
-
 ### 2026-11-19 — Video frames come from AVFoundation, not the WebView media pipeline
 
 - **Goal / hypothesis:** a video was the slowest remaining attachment. The
@@ -9359,7 +9206,6 @@ file keeps every attempt, including the ones that did not work.
   asset duration before extraction. If the bridge's key matching proves fragile,
   pass the selected URLs to the page explicitly instead of matching by metadata.
 
-
 ### 2026-11-19 — The audit view stops waiting on the gateway's usage history
 
 - **Goal / hypothesis:** opening 设置 → 审计与轨迹 felt slow. The audit list joins
@@ -9410,7 +9256,6 @@ file keeps every attempt, including the ones that did not work.
   shorter timeout; if 1 s omits real usage too often, raise it or fetch usage
   asynchronously. If another client writes far more gateway rows, lower the
   limit or filter by the audit window instead of caching a larger payload.
-
 
 ### 2026-11-19 — The attachment panel appears in ~110 ms, not a sheet animation
 
@@ -9492,7 +9337,6 @@ file keeps every attempt, including the ones that did not work.
   warm causes a visible startup hitch or catches a click, move the warm to
   attach hover/focus or remove it. If a future macOS removes the sheet
   animation or anchors `begin`, re-measure and keep the faster presentation.
-
 
 ### 2026-11-19 — Attachments acknowledge the click first
 
@@ -9608,7 +9452,6 @@ file keeps every attempt, including the ones that did not work.
   scanned PDFs become a common input, revisit OCR with a varied multi-page
   fixture and a bounded worker model, and record the benchmark.
 
-
 ### 2026-11-19 — The browser preview entry is removed; the native window is the only UI
 
 - **Goal / hypothesis:** a second UI entry that looks exactly like the app and
@@ -9666,7 +9509,6 @@ file keeps every attempt, including the ones that did not work.
   test; a headless CI oracle should be a `port: 0` test harness, not a product
   surface.
 
-
 ### 2026-11-19 — Agent 协作 rows open the record that explains them
 
 - **Goal / hypothesis:** the main conversation aggregates subagents from several
@@ -9717,7 +9559,6 @@ file keeps every attempt, including the ones that did not work.
   transcript (or subagents become first-class sessions), open that detail
   instead of the parent task record; if hover links prove undiscoverable, add a
   persistent chevron rather than more colour.
-
 
 ### 2026-11-19 — Writes are scoped per step, not by workspace
 
@@ -9772,7 +9613,6 @@ file keeps every attempt, including the ones that did not work.
   root. If target extraction misses too often, add an explicit
   `request_write_scope` tool or per-call approval instead of widening the
   default.
-
 
 ### 2026-11-19 — The machine is the workspace for reads
 
@@ -9831,7 +9671,6 @@ file keeps every attempt, including the ones that did not work.
   files, or the product serves more than one person, require read scopes for
   outside roots and enable `strictReads`; keep the protected list.
 
-
 ### 2026-11-19 — A Main Agent can retrieve across task conversations
 
 - **Goal / hypothesis:** automatic context stays per conversation; a fact or
@@ -9874,7 +9713,6 @@ file keeps every attempt, including the ones that did not work.
   conversation; retrieval spends prompt tokens; the model must choose good terms;
   there is no semantic ranking or thread summary yet.
 - **Reversal condition:** see the trade-off entry.
-
 
 ### 2026-11-19 — One new request, routed to a Main Agent by Clone AI
 
@@ -9920,7 +9758,6 @@ file keeps every attempt, including the ones that did not work.
   one model call on ambiguous requests; the welcome hint is the only teaching
   surface.
 - **Reversal condition:** see the trade-off entry.
-
 
 ### 2026-11-19 — Agent settings show workers, not wiring
 
@@ -9969,7 +9806,6 @@ file keeps every attempt, including the ones that did not work.
   provider is registered, if roles need independent disabling for cost or
   policy, or if Magpie cannot discover an endpoint the owner needs and manual
   entry becomes the only way to point the app at a model gateway.
-
 
 ### 2026-11-19 — Readiness is published before the first maintenance pass
 
@@ -10117,7 +9953,6 @@ file keeps every attempt, including the ones that did not work.
   candidate the next start cannot rebuild (today the job stays journaled and is
   re-enqueued).
 
-
 ### 2026-11-18 — The list is tasks, decisions are per task, and the audit shows the assembly
 
 - **Goal / hypothesis:** after conversations became per-task, the sidebar still
@@ -10173,7 +10008,6 @@ file keeps every attempt, including the ones that did not work.
   The prompt-snapshot event now carries source paths and warnings (small, not
   the full prompt).
 - **Reversal condition:** see both trade-off entries.
-
 
 ### 2026-11-18 — Direct-answer evidence gap: the repair lane produced the fix after three attempts
 
@@ -10232,7 +10066,6 @@ file keeps every attempt, including the ones that did not work.
   the lane's report is written after the fact. The direct-answer observation is
   the worker's own text, not an independent artifact.
 - **Reversal condition:** copied from the trade-off entry.
-
 
 ### 2026-11-18 — A read-only request is answered instead of failing for a missing artifact
 
@@ -10301,7 +10134,6 @@ file keeps every attempt, including the ones that did not work.
   when its checkpoint proves no workspace change (checkpoint arbitration is
   unreachable on the in-process path).
 - **Reversal condition:** copied from the trade-off entry.
-
 
 ### 2026-11-18 — A finished task's objective stops becoming a memory candidate
 
@@ -10377,7 +10209,6 @@ file keeps every attempt, including the ones that did not work.
   `候选流程：` template; delete the cleanup once no pending `候选流程：` proposal
   remains and one release has passed.
 
-
 ### 2026-11-18 — Worker capacity becomes one budget per clone home
 
 - **Goal / hypothesis:** the Main Agent cap bounds model turns but not worker
@@ -10438,7 +10269,6 @@ file keeps every attempt, including the ones that did not work.
   live check — two tasks dispatching at once and reading the gate's active
   count — would make the worker-load claim measured rather than inferred.
 - **Reversal condition:** see the trade-off entry.
-
 
 ### 2026-11-18 — A conversation's main pane becomes a dispatch log
 
@@ -10516,7 +10346,6 @@ file keeps every attempt, including the ones that did not work.
   check with a real conversation rather than a mock model.
 - **Reversal condition:** see the trade-off entry.
 
-
 ### 2026-11-18 — A read-only request is one step, and its run uses the turn's workspace
 
 - **Goal / hypothesis:** an explicit read-only request ("只读取 README.md… 不要修改任何文件")
@@ -10570,7 +10399,6 @@ file keeps every attempt, including the ones that did not work.
   `NoMiningWorker` test failure in the shared checkout belongs to the other
   session's memory change, not this one.
 - **Reversal condition:** copied from the trade-off entry.
-
 
 ### 2026-11-18 — The Main Agent reads its workspace, and a review carries the answer
 
@@ -10655,7 +10483,6 @@ file keeps every attempt, including the ones that did not work.
   `propose_work_plan` retry succeeded. That planner/routing issue is not fixed
   here.
 - **Reversal condition:** copied from the trade-off entry.
-
 
 ### 2026-11-18 — Each task gets its own Main Agent, sized by the machine
 
@@ -10748,7 +10575,6 @@ file keeps every attempt, including the ones that did not work.
   the first cut, not after the review.
 - **Reversal condition:** copied from the trade-off entry.
 
-
 ### 2026-11-18 — The verification record stops repeating itself
 
 - **Goal / hypothesis:** the review list showed the step title on every row and
@@ -10779,7 +10605,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** old records without `unverifiedCriteria` keep their long
   summary; the UI's legacy rewrite is a prefix match on the old sentence.
 - **Reversal condition:** see the trade-off entry.
-
 
 ### 2026-11-18 — Approvals move to the main conversation
 
@@ -10825,7 +10650,6 @@ file keeps every attempt, including the ones that did not work.
   verification chain rather than the original authoring chain.
 - **Reversal condition:** see the trade-off entry.
 
-
 ### 2026-11-18 — A finished run keeps its verification, evidence and trace
 
 - **Goal / hypothesis:** the task record is where the owner asks what happened.
@@ -10865,7 +10689,6 @@ file keeps every attempt, including the ones that did not work.
   helpers (no real DOM). The authoring session was not observed.
 - **Reversal condition:** see the trade-off entry.
 
-
 ### 2026-11-18 — A checkout-served daemon serves the file, not its startup copy
 
 - **Goal / hypothesis:** an edit to the UI under a running daemon must reach the
@@ -10894,7 +10717,6 @@ file keeps every attempt, including the ones that did not work.
   client file now reaches the window immediately (intended, but visible).
 - **Reversal condition:** see the trade-off entry.
 
-
 ### 2026-11-18 — The owner's message renders Markdown
 
 - **Goal / hypothesis:** rendering the owner's bubble through the same
@@ -10922,7 +10744,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** visual whitespace is no longer byte-exact, and a very
   long pasted brief still makes a tall bubble (collapse remains agent-only).
 - **Reversal condition:** see the trade-off entry.
-
 
 ### 2026-11-18 — Automation runs in its own clone home
 
@@ -10967,7 +10788,6 @@ file keeps every attempt, including the ones that did not work.
   live runtime and automation (read-only).
 - **Reversal condition:** see the trade-off entry.
 
-
 ### 2026-11-18 — A per-row delete entry in the Agent-invocation list
 
 - **Goal / hypothesis:** the owner should be able to delete one invocation from
@@ -10996,7 +10816,6 @@ file keeps every attempt, including the ones that did not work.
   button; a keyboard user now needs one extra Tab to reach delete. If more
   actions arrive, an overflow menu is better.
 - **Reversal condition:** copied from the trade-off entry.
-
 
 ### 2026-11-18 — A Finder-launched app attaches to the loaded daemon
 
@@ -11037,7 +10856,6 @@ file keeps every attempt, including the ones that did not work.
   while the window runs still needs a relaunch; the `launchctl` call runs on the
   main thread at startup (milliseconds, but it is a process launch).
 - **Reversal condition:** see the trade-off entry.
-
 
 ### 2026-11-18 — Scanned PDFs and legacy .doc reach the model too
 
@@ -11083,7 +10901,6 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** see the trade-off — another engine if Vision is
   insufficient, `textutil` if AppKit fails, or a bounded worker if OCR becomes
   common.
-
 
 ### 2026-11-18 — The window retries its runtime and shows why it stopped
 
@@ -11135,7 +10952,6 @@ file keeps every attempt, including the ones that did not work.
   missed probes) is covered only by the source contract, not by the manual eval.
 - **Reversal condition:** see the trade-off entry.
 
-
 ### 2026-11-18 — A projection rebuild survives a raced status transition
 
 - **Goal / hypothesis:** the journal is shared and append-only; a reader must be
@@ -11169,7 +10985,6 @@ file keeps every attempt, including the ones that did not work.
   second process's claim; the real prevention is running the repair lane against
   an isolated `CLONE_AI_HOME`. That isolation is the next runbook change.
 - **Reversal condition:** copied from the trade-off entry.
-
 
 ### 2026-11-18 — Workers decide when to stop; the default round cap is gone
 
@@ -11209,7 +11024,6 @@ file keeps every attempt, including the ones that did not work.
   than a global default.
 - **Reversal condition:** copied from the trade-off entry.
 
-
 ### 2026-11-18 — The repair lane can carry the working agent's decision
 
 - **Goal / hypothesis:** a decision-level repair (reversing an older rule) cannot
@@ -11245,7 +11059,6 @@ file keeps every attempt, including the ones that did not work.
   next variable is the repair model, not the brief.
 - **Reversal condition:** copied from the trade-off entry.
 
-
 ### 2026-11-18 — The symmetry check sees paired halls wherever the contract puts them
 
 - **Goal / hypothesis:** the contract calls `buildings` the axial roster; a page
@@ -11265,7 +11078,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** two accepted shapes make the contract looser; the cleaner
   fix would be one roster field with an explicit category.
 - **Reversal condition:** copied from the trade-off entry.
-
 
 ### 2026-11-18 — The load-time view is graded on composition
 
@@ -11295,7 +11107,6 @@ file keeps every attempt, including the ones that did not work.
   structural check (roof profile, courtyard depth) rather than a larger number.
 - **Reversal condition:** copied from the trade-off entry.
 
-
 ### 2026-11-18 — The installed daemon resolves the workspace the app uses
 
 - **Goal / hypothesis:** a resident daemon started from the repository treated
@@ -11324,7 +11135,6 @@ file keeps every attempt, including the ones that did not work.
   used another — the config API should report the runtime's effective workspace,
   not only the stored one.
 - **Reversal condition:** copied from the trade-off entry.
-
 
 ### 2026-11-18 — A worker stops when the model stops; the default round cap is gone
 
@@ -11365,7 +11175,6 @@ file keeps every attempt, including the ones that did not work.
   plan rather than restoring a global default.
 - **Reversal condition:** copied from the trade-off entry.
 
-
 ### 2026-11-18 — A build-and-verify step gets 40 rounds, and interactive grading drops video-only checks
 
 - **Goal / hypothesis:** two defects made a good interactive model look like a
@@ -11404,7 +11213,6 @@ file keeps every attempt, including the ones that did not work.
   the pair moved to a soft check. The 40-round default is a stopgap for the
   planner not emitting `maxModelCalls`.
 - **Reversal condition:** copied from both trade-off entries.
-
 
 ### 2026-11-18 — An isolated worktree carries the owner's untracked inputs
 
@@ -11445,7 +11253,6 @@ file keeps every attempt, including the ones that did not work.
   surface them in the step's evidence. Untracked secrets can now enter the
   sandbox, which the trade-off records as the reversal condition.
 - **Reversal condition:** copied from the trade-off entry.
-
 
 ### 2026-11-18 — A path in prose is not a required input (repair lane: repaired)
 
@@ -11560,7 +11367,6 @@ file keeps every attempt, including the ones that did not work.
   should be understood before trusting a phase's status.
 - **Reversal condition:** copied from the trade-off entry.
 
-
 ### 2026-11-18 — Archived memories are one click away and can be deleted for good
 
 - **Goal / hypothesis:** the memory panel should let the owner reach the archived
@@ -11614,7 +11420,6 @@ file keeps every attempt, including the ones that did not work.
   but not changed here: it is a documented intentional rule, and per AGENTS.md
   rule 4 any fix must come from the repair lane.
 - **Reversal condition:** copied from the trade-off entry.
-
 
 ### 2026-11-18 — PDF and .docx become text before the model sees them
 
@@ -11675,7 +11480,6 @@ file keeps every attempt, including the ones that did not work.
   or PDFKit if unpdf fails, `mammoth` if the `.docx` reader fails, OCR only if
   scanned PDFs become common, or native document parts when the Gateway supports
   them.
-
 
 ### 2026-11-18 — Agent-invocation audit can be searched and soft-deleted
 
@@ -11753,7 +11557,6 @@ file keeps every attempt, including the ones that did not work.
   search latency makes tombstones insufficient; then add a locked
   compaction/redaction step.
 
-
 ### 2026-11-18 — Text documents ride in the turn instead of the workspace
 
 - **Goal / hypothesis:** the owner should be able to hand the agent a log, a
@@ -11811,7 +11614,6 @@ file keeps every attempt, including the ones that did not work.
   a governed attachment store, one vetted PDF extractor, or a lower cap if
   compaction becomes frequent.
 
-
 ### 2026-11-17 — The last two rounds are reserved for a final answer
 
 - **Goal / hypothesis:** a worker that has built and checked the artifact must
@@ -11841,7 +11643,6 @@ file keeps every attempt, including the ones that did not work.
   the tail must raise the budget, not remove the notice. The notice is prose; a
   future loop could force the last round to be answer-only.
 - **Reversal condition:** copied from the trade-off entry.
-
 
 ### 2026-11-18 — Shadowport one-query FPS capability benchmark
 
@@ -11880,7 +11681,6 @@ file keeps every attempt, including the ones that did not work.
   `waiting_review` remains the terminal status because the criteria are prose.
 - **Reversal condition:** copied from the trade-off entry.
 
-
 ### 2026-11-17 — Long builds queue instead of holding the chat turn
 
 - **Goal / hypothesis:** a one-sentence build should return the conversation
@@ -11918,7 +11718,6 @@ file keeps every attempt, including the ones that did not work.
   preview server; `dispatch_task` still blocks if a model picks it for a long
   task.
 - **Reversal condition:** copied from the trade-off entry.
-
 
 ### 2026-11-17 — A 40-call fallback budget produces a playable FPS from one sentence
 
@@ -11966,7 +11765,6 @@ file keeps every attempt, including the ones that did not work.
   would spend the budget better.
 - **Reversal condition:** copied from the trade-off entry.
 
-
 ### 2026-11-17 — Local browser verification via Playwright MCP
 
 - **Goal / hypothesis:** a worker that can open the page it just wrote, read the
@@ -12012,7 +11810,6 @@ file keeps every attempt, including the ones that did not work.
   first `npx` launch downloads the server. A per-call URL gate would be
   stronger than `--allowed-origins`.
 - **Reversal condition:** copied from the trade-off entry.
-
 
 ### 2026-11-17 — Desktop-only product surface
 
@@ -12084,7 +11881,6 @@ file keeps every attempt, including the ones that did not work.
   inside the desktop product; if an owner action cannot be expressed in the
   desktop UI, add it there before documenting a script as the entry point.
 
-
 ### 2026-11-17 — Detail becomes a graded contract in the Forbidden City benchmark
 
 - **Goal / hypothesis:** The owner judged the 24/24 re-run "建模的细节完全不够，跟一个
@@ -12123,7 +11919,6 @@ file keeps every attempt, including the ones that did not work.
   pavement in the lower-middle band. Both limits are stated in the trade-off.
 - **Reversal condition:** copied from the trade-off entry.
 
-
 ### 2026-11-17 — The verifier stops punishing honest disclosure
 
 - **Goal / hypothesis:** A complete, externally verified delivery was being
@@ -12161,7 +11956,6 @@ file keeps every attempt, including the ones that did not work.
   the evidence gap rule 4 exists to close; the negation heuristic is
   clause-scoped and could hide a deliverable in unusual phrasing.
 - **Reversal condition:** copied from the trade-off entry.
-
 
 ### 2026-11-17 — The Forbidden City 3D benchmark
 
@@ -12233,7 +12027,6 @@ file keeps every attempt, including the ones that did not work.
   bench can claim architectural quality.
 - **Reversal condition:** copied from the trade-off entry.
 
-
 ### 2026-11-13 — The four gaps the memory comparison found
 
 - **Goal / hypothesis:** A comparison against Claude Code 2.1.319's memory
@@ -12304,7 +12097,6 @@ file keeps every attempt, including the ones that did not work.
   on by default (it is off).
 - **Reversal condition:** copied from each trade-off entry.
 
-
 ### 2026-11-09 — Merging the repair line with the shared-loop line
 
 - **Goal / hypothesis:** local `main` and `origin/main` had diverged from the
@@ -12345,7 +12137,6 @@ file keeps every attempt, including the ones that did not work.
   workflow the remote host supported, revisit that one decision; the rest of
   the merge is structural.
 
-
 ### 2026-11-12 — Calibrating tokens from the provider instead of guessing
 
 - **Goal / hypothesis:** the previous entry replaced "length / 4" with a
@@ -12383,7 +12174,6 @@ file keeps every attempt, including the ones that did not work.
   providers sharing one clone home share one calibrator. I should have measured
   before writing the character-class version rather than after.
 - **Reversal condition:** copied from the trade-off entry.
-
 
 ### 2026-11-12 — Honest token accounting and a real MCP client
 
@@ -12426,7 +12216,6 @@ file keeps every attempt, including the ones that did not work.
   than resuming a session; no caller passes `deferUntil` yet, so the deferral
   path exists but is not used in production.
 - **Reversal condition:** copied from the trade-off entry.
-
 
 ### 2026-11-11 — Closing the audit's remaining high and medium defects
 
@@ -12472,7 +12261,6 @@ file keeps every attempt, including the ones that did not work.
   `REL-07`, `REL-10`, `F9`, `F13`) are still open; `dispatch_task` remains
   synchronous even though it is now cancellable; MCP has no HTTP handshake.
 - **Reversal condition:** copied from the trade-off entry.
-
 
 ### 2026-11-11 — Making the repair lane reviewable
 
@@ -12538,7 +12326,6 @@ file keeps every attempt, including the ones that did not work.
   should have run one defect end to end before writing five traces.
 - **Reversal condition:** see both trade-off entries.
 
-
 ### 2026-11-10 — Closing the audit's verified defects
 
 - **Goal / hypothesis:** a six-dimension audit against Claude Code 2.1.319 found
@@ -12590,7 +12377,6 @@ file keeps every attempt, including the ones that did not work.
   Those need their own change.
 - **Reversal condition:** copied from the trade-off entry.
 
-
 ### 2026-11-09 — Stop a running answer
 
 - **Goal / hypothesis:** the server could already cancel a turn, but the UI had
@@ -12621,7 +12407,6 @@ file keeps every attempt, including the ones that did not work.
   Keep one shared size rule for anything that can occupy that slot.
 - **Reversal condition:** if owners prefer a persistent send button beside a
   separate stop, split the controls again but keep the same abort path.
-
 
 ### 2026-11-09 — A live tool timeline in the chat
 
@@ -12658,7 +12443,6 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** if the timeline crowds the answer, make it collapsed
   by default behind a summary line.
 
-
 ### 2026-11-09 — A model-invocable dispatch_task tool
 
 - **Goal / hypothesis:** the Main Agent could describe work but could not start
@@ -12684,7 +12468,6 @@ file keeps every attempt, including the ones that did not work.
   the model cannot set per-step scopes through this tool; background dispatch,
   cancellation propagation and a completion notification are still ahead.
 - **Reversal condition:** see the trade-off entry.
-
 
 ### 2026-11-09 — Per-call permissions, context compaction, MCP, and skills
 
@@ -12740,7 +12523,6 @@ file keeps every attempt, including the ones that did not work.
   the attack surface grows faster than the capability, or if a real workflow
   needs a transport this host does not have.
 
-
 ### 2026-11-09 — Close the three review findings from the desktop repair round
 
 - **Goal / hypothesis:** the two merged desktop fixes are correct, but the review found three gaps that would let the same class of failure return: the regression cases never ran in CI, the memory fix only covered unchanged polls, and `write_file` refusing existing paths removed a normal capability.
@@ -12752,7 +12534,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** the review findings are now enforced rather than remembered; the residual focus bug cannot silently return; ordinary tasks can regenerate files again.
 - **Cons / next time:** the focus guard trades freshness while typing for edit safety; a detail that finishes loading during typing appears late. The `write_file` mode is an environment variable read in the repair process — if a future entry point builds the registry elsewhere, it must set the same variable.
 - **Reversal condition:** stated in each trade-off entry above.
-
 
 ### 2026-11-07 — Shared agent loop kernel and a green baseline
 
@@ -12804,7 +12585,6 @@ file keeps every attempt, including the ones that did not work.
   budget, and tool-result layers; if the kernel adds more complexity than it
   removes, restore a single-purpose Main Agent loop.
 
-
 ### 2026-11-06 — Repeated Main Agent comparison with medians
 
 - **Goal / hypothesis:** make the Pi-versus-native comparison able to rank
@@ -12838,7 +12618,6 @@ file keeps every attempt, including the ones that did not work.
   window. Use `--repeat 5` when p90 matters.
 - **Reversal condition:** see the trade-off entry.
 
-
 ### 2026-11-06 — Five-sample confirmation of the Main Agent comparison
 
 - **Goal / hypothesis:** replace the three-sample picture with the default five
@@ -12860,7 +12639,6 @@ file keeps every attempt, including the ones that did not work.
 - **Caveat:** one model, one machine, one hour, shared gateway. Treat this as a
   stable local comparison, not a universal ranking.
 - **Reversal condition:** see the trade-off entry.
-
 
 ### 2026-11-06 — Removing the Pi SDK from the Main Agent (stage 1 of 2)
 
@@ -12893,7 +12671,6 @@ file keeps every attempt, including the ones that did not work.
   external actions will have no provider until a governed connector exists.
 - **Reversal condition:** see the trade-off entry.
 
-
 ### 2026-11-06 — Removing the black-box CLI workers (stage 2 of 2)
 
 - **Goal / hypothesis:** finish the removal: no CLI worker, no provider recipe,
@@ -12921,7 +12698,6 @@ file keeps every attempt, including the ones that did not work.
   external actions have no provider, CLI-only capabilities are gone, and an
   install command can no longer help.
 - **Reversal condition:** see the trade-off entry.
-
 
 ### 2026-11-17 — The endpoint is persisted, and the key is write-only
 
@@ -12957,71 +12733,6 @@ file keeps every attempt, including the ones that did not work.
   inferred from the Swift environment forwarding, not observed.
 - **Reversal condition:** see the trade-off entry.
 
-## 2026-11-13 — The runtime becomes a launchd job
-
-- **Goal / hypothesis:** make the twin resident — running at login, surviving an
-  app quit and a crash — so "personal agent" is true when no window is open.
-- **Trade-off:** [launchd owns the runtime](../architecture/trade-offs.md#2026-11-13--the-runtime-is-a-launchd-job-and-the-app-is-only-a-window).
-- **Change:** `src/desktop/daemon-supervisor.ts` renders and installs a per-user
-  LaunchAgent (`RunAtLoad`, `KeepAlive`, `ThrottleInterval` 30, owner-only
-  plist). `scripts/install-daemon.mjs` installs, reloads, prints or uninstalls
-  it. `apps/desktop/macos/main.swift` stops spawning the daemon in resident
-  mode: it reads `~/.clone/companion-endpoint.json` (same `CLONE_HOME` resolution
-  as the daemon), attaches, and re-attaches when launchd restarts the job.
-  Quitting the app detaches instead of killing the runtime.
-- **Eval:** `test/daemon-supervisor.test.ts` — 7 tests: RunAtLoad/KeepAlive/
-  throttle present, XML metacharacters escaped, plist written 0600 and
-  idempotent, uninstall idempotent, argv identical to the shell's spawn, default
-  install location. `swiftc -parse -typecheck` on `main.swift` exits 0. Full
-  suite 684 tests / 684 pass; typecheck and `npm run gate` pass.
-- **Execution chain:** trade-off first; the pure plist renderer; the installer;
-  the Swift attach path; tests; docs. The first write attempt was refused by the
-  session's worktree guard (the checkout had moved to the origin repo), so the
-  files were written through the shell instead.
-- **Pros / cons:** the twin now exists without a window, and a crash comes back
-  on its own. The cost is honest: the app can no longer stop the runtime by
-  quitting, so taking it down needs the uninstall command; and the plist pins an
-  absolute node path, which a node upgrade invalidates until the installer is
-  re-run.
-- **Not verified:** no live `launchctl bootstrap` run in this session (it would
-  install a login item on the owner's machine); the plist is verified by
-  rendering and by `swiftc`, not by loading it.
-- **Reversal condition:** see the trade-off entry.
-
-## 2026-11-06 — Worker concurrency follows measured machine capacity
-
-- **Goal / hypothesis:** let dispatch use the machine fully instead of the
-  plan's shape, while keeping the hard limit with the Kernel rather than a
-  sampled model token.
-- **Trade-off:** [capacity](../architecture/trade-offs.md#2026-11-06--worker-concurrency-follows-measured-machine-capacity-capped-by-the-kernel).
-- **Change:** `src/core/capacity.ts` samples cores, 1-minute load and free
-  memory, computes a limit (auto: min of cores, a load-aware CPU budget and a
-  memory budget, ceiling 16), and exposes a counting `CapacityGate`. The runtime
-  acquires a slot around every single-agent execution and every subagent
-  dispatch; the assembly owns one gate so the queue and every wave share the
-  budget. `config.json` `maxConcurrentWorkers` pins a ceiling (0 = auto),
-  re-read on each acquire and exposed through `PATCH /api/config`. A read-only
-  `get_capacity` tool lets the Main Agent size a plan; the charter tells it to
-  call it.
-- **Eval:** `test/capacity.test.ts` — CPU-bound, memory-bound, load-sensitive,
-  owner pin capped by cores, gate never exceeds the limit and wakes waiters in
-  order, cancelled waits release their slot. Tool provenance includes
-  `get_capacity`. Full suite 525 tests / 525 pass; typecheck, gate and bilingual
-  docs pass.
-- **Execution chain:** trade-off first; pure function and gate; runtime
-  acquire/release at both execution entry points; factory-owned gate with a
-  live pin; settings endpoint; tool and charter; tests; docs.
-- **Pros / cons:** a 16-core idle host and a 2-core busy laptop now behave
-  differently, which is the point. Same-workspace write steps are still
-  serialized by the workspace lock, so capacity is a ceiling, not a promise of
-  parallelism for dependent or conflicting work. The formula is a heuristic,
-  not a measurement of the model endpoint's own concurrency limit.
-- **Not verified:** no load test on a large host, and the endpoint's own
-  concurrency/rate limits are unknown; a wide plan may queue at the provider
-  rather than at the Kernel.
-- **Reversal condition:** see the trade-off entry.
-
-
 ### 2026-11-06 — Second pass: the lane runs the five desktop traces again
 
 - **Goal / hypothesis:** with the three holes closed, the same five traces can produce patches whose case is green after the fix, and the lane refuses anything that is not.
@@ -13033,7 +12744,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** the post-fix check converted the earlier false-fixed run into a refusal, caught a case that was red only because its harness crashed, and caught a destructive whole-file rewrite; two real fixes came through the lane.
 - **Cons / next time:** the model cannot see `tsc` or the bilingual rule while writing the case, so a correct fix can still be refused by repo checks; the case needs either a pre-write lint in phase 1 or the working agent's mechanical pass. `write_file` refusing existing paths may block a legitimate full rewrite; that must go through `edit_file` with the full old content. A second retry of the three refused traces produced no mergeable patch either: archive and audit rewrote most of their UI file (127 and 315 deleted lines) while the case went green, and were stopped before committing — the new deletion gate now refuses both; gateway crashed before any assertion (`not-red`). The gateway and audit traces still have no patch; a further attempt should first require the model to define any helper it calls.
 - **Reversal condition:** see the edit-tool trade-off; if refusing existing paths blocks legitimate repairs, allow `write_file` for files under a size threshold instead, not for large UI scripts.
-
 
 ### 2026-11-06 — Close the three repair-lane holes found on the desktop attempts
 
@@ -13047,7 +12757,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** a scratch file with an unlisted name can still enter the diff (visible in `changed`); the deny-list is repository-shaped and should move to a manifest if scratch names grow; `edit_file` requires an exact excerpt, so a model that has not read the file cannot use it; the lane still does not re-run the case against the **served** checkout, only the worktree (the cherry-pick is the working agent's step).
 - **Reversal condition:** see the three trade-off entries.
 
-
 ### 2026-11-06 — Desktop defects handed to the repair lane with a Magpie worker
 
 - **Goal / hypothesis:** five observable defects in the desktop app's operating logic can be fixed through `clone-ai repair` with the native worker pointed at Magpie `deepseek/deepseek-v4.1-flash`, each with a failing regression case and a verified patch.
@@ -13058,7 +12767,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** the lane can now produce genuine red reproductions for UI code (`test/regression/` cases that run the real scripts in `node:vm`), and the failure reports name the exact gate.
 - **Cons / next time:** three holes block trusting the lane for desktop code: (1) after the fix it re-runs only `npm test` (which excludes `test/regression/`) and the typecheck, never the regression cases — a no-op or scratch-only change is reported as fixed; (2) `git add -A` stages `node_modules` (the ignore rule is `node_modules/`, which does not match the symlink) and any scratch files; (3) `write_file` is whole-file only, so a model fixing one line in a 118 KB script can replace it with a fragment, and neither the suite nor the typecheck notices. Fix those before the lane is used on UI files: re-run the hashed cases after the fix, stage only tracked paths plus `test/regression/`, and give the worker a search/replace edit tool with a size guard.
 - **Reversal condition:** see the per-bug trade-offs; the lane's own gate/write fixes are tracked in the two entries above.
-
 
 ### 2026-11-06 — The native worker takes an explicit round budget
 
@@ -13072,7 +12780,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** a bigger budget lets a model explore more without writing, so it must be paired with plan wording that makes the deliverable explicit. The eval does not measure a real repair, only the client's stopping behavior.
 - **Reversal condition:** see the trade-off entry — if native steps routinely finish within 12 rounds, remove the knob rather than keeping a misconfiguration surface.
 
-
 ### 2026-11-06 — The repair plan tells the worker how its step is judged
 
 - **Goal / hypothesis:** the same trace produced no reproduction at 12 rounds and a passing probe at 24. The worker was reading the repository as the goal instead of treating the reproduction file as the goal.
@@ -13084,7 +12791,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** the instruction now states the deliverable and forbids the failure mode observed twice, without raising the budget again; the criterion change is testable.
 - **Cons / next time:** wording is a soft control — a model can still ignore it, and the lane only learns that after spending the budget. This run exposed a **gate hole**: the lane never re-runs the regression case after the fix, so a no-op (or scratch-only) change is reported as fixed when the top-level suite happens to pass. That must be fixed in the lane (re-run the hashed cases and require them green before the protected-path check) before its "fixed" status can be trusted; until then the working agent runs the case itself. A second hole: `git add -A` staged the `node_modules` symlink and `.probe/` scratch files, so the staging step needs an explicit ignore list. A stronger design would reject the Run's evidence (a probe file that passes) before the red check; that requires a definition of "reproduction" the lane can evaluate.
 - **Reversal condition:** see the trade-off entry.
-
 
 ### 2026-11-06 — The repair lane becomes a clone-ai Run (AGENTS.md §4 made executable)
 
@@ -13098,7 +12804,6 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** the lane has not run end to end against a real model here — the automated smoke run stopped at phase 1 because the configured worker could not write files in that home, and no model patch was produced. The fallback suite command (no `package.json` `test` script) runs every `test/**/*.test.ts`; it was exercised only on a small fixture repository. `tsc --noEmit` in a worktree needs `node_modules`, which is symlinked from the served checkout — a checkout without installed dependencies falls back to the `npx tsc` path that prints a misleading banner (observable in the debug fixture, not in this repository).
 - **Reversal condition:** see the trade-off entry — if the Kernel path cannot express a repair, return the phases to a script while keeping the shared policy and trace modules.
 
-
 ### 2026-11-06 — MCP as a second tool source behind the existing gate
 
 - **Goal / hypothesis:** clone-ai's tool surface came only from `kernel-tools.ts` and `native-worker-factory.ts`. The owner asked for missing capabilities to be added through MCP without widening what a step may do.
@@ -13110,7 +12815,6 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** zero new dependencies; the risk authority is the owner's config, not the server's self-description; a provider without `--mcp-config` keeps working with built-in tools instead of failing the run.
 - **Cons / next time:** the CLI path hands the whole server to the provider when all of its declared tools pass the gate — the CLI cannot enforce per-call path checks, and the trade-off entry states that. Real third-party servers were not exercised; the only server used was the local fixture.
 - **Reversal condition:** see the trade-off entry — adopt a maintained SDK if resources, prompts, sampling or OAuth enter scope.
-
 
 ### 2026-11-06 — Settings speak in workers, and dispatch is visible
 
