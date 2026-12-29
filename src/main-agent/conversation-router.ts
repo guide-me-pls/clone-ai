@@ -35,6 +35,7 @@ import type { JournalStore } from "../core/journal.ts";
 import { redactSecretsInText } from "../core/secret-redaction.ts";
 import { createJournalStore } from "../core/sqlite-journal.ts";
 import { logJson } from "../observability/json-log.ts";
+import { activeTurnInput } from "./active-turn-input.ts";
 import { conversationIdOf, MAIN_AGENT_DEFAULT_CONVERSATION_ID } from "./conversation.ts";
 import { orderedProfiles } from "../workers/model-routing.ts";
 import { chatCompletionsUrl } from "../workers/api-endpoint.ts";
@@ -89,6 +90,7 @@ export async function routeConversation(options: RouteConversationOptions): Prom
   // doing": the most recent conversation is the only sensible referent.
   // 没有选中项但出现续接线索，仍表示"我们在做的那件事"：最近的对话是唯一合理的指代。
   if (candidate === undefined && continuation) candidate = latestConversation(records);
+  const candidateBusy = candidate !== undefined && activeTurnInput(options.dataDirectory, candidate) !== undefined;
 
   let decision: "new" | "continue";
   let source: RouteSource;
@@ -98,6 +100,10 @@ export async function routeConversation(options: RouteConversationOptions): Prom
     decision = "new";
     source = "rule";
     reason = "No conversation to continue, so a fresh request starts a new Main Agent.";
+  } else if (candidateBusy) {
+    decision = "new";
+    source = "rule";
+    reason = "The candidate conversation still has an active turn, so the new request starts a separate Main Agent.";
   } else if (continuation && !newIntent) {
     decision = "continue";
     source = "rule";

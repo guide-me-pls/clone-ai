@@ -1592,12 +1592,16 @@ function sessionMarkup(session, options = {}) {
   // Waiting for the owner is a state, not a footnote: a task that needs a
   // decision says so in the row, not only in its title.
   // 等待所有者是一种状态，不是脚注：需要决定的任务在行内明说，而不只写在标题里。
+  const pendingQuestion = session.kind === "conversation"
+    && (state.dashboard?.questions || []).some((question) => question.conversationId === session.id);
   const flag = session.status === "waiting_approval"
     ? `<span class="session-flag session-flag-approval">${escape(t("session-flag-approval"))}</span>`
     : session.status === "waiting_review"
       ? `<span class="session-flag session-flag-review">${escape(t("session-flag-review"))}</span>`
-      : "";
-  const needs = session.status === "waiting_approval" || session.status === "waiting_review";
+      : pendingQuestion
+        ? `<span class="session-flag session-flag-question">${escape(t("session-flag-question"))}</span>`
+        : "";
+  const needs = session.status === "waiting_approval" || session.status === "waiting_review" || pendingQuestion;
   const conversation = session.kind === "conversation";
   const pinned = conversation && session.pinned === true;
   const unread = conversation && typeof state.unreadSessions?.has === "function" && state.unreadSessions.has(session.id);
@@ -1657,6 +1661,10 @@ function renderSessions(rawSessions) {
     state.selectedId,
     [state.sessionTitleEditor?.id ?? null, state.sessionTitleEditor?.origin ?? null],
     state.unreadSessions ? [...state.unreadSessions].sort() : [],
+    (state.dashboard?.questions || [])
+      .map((question) => question.conversationId)
+      .filter((id) => typeof id === "string" && id.length > 0)
+      .sort(),
     rawSessions.map((session) => [
       session.id, session.title, session.status,
       session.updatedAt, session.kind, session.parentId, session.pinned === true,
@@ -6190,16 +6198,23 @@ function reviewMarkup(session) {
  * 模型正阻塞在这个问题上。把问题渲染成按钮，把所有者必须打字的一条回复变成一次点击，
  * 回合带着这个答案继续。
  */
-function questionMarkup() {
+function questionMarkup(session) {
   const questions = state.dashboard?.questions || [];
-  if (questions.length === 0) return "";
+  if (!session || questions.length === 0) return "";
+  const ownConversationId = session.kind === "conversation"
+    ? session.id
+    : session.conversationId ?? session.parentId ?? "";
   return questions.map((question) => {
+    const foreign = ownConversationId.length === 0 || question.conversationId !== ownConversationId;
     const choiceItems = Array.isArray(question.choices) ? question.choices : [];
     const choices = choiceItems.map((choice) => `<button class="question-choice" type="button" data-answer-question="${escape(question.id)}" data-question-choice="${escape(choice.id)}"><b>${escape(choice.label)}</b>${choice.description ? `<span>${escape(choice.description)}</span>` : ""}</button>`).join("");
     const other = question.allowOther
       ? `<button class="question-other-toggle" type="button" data-question-other="${escape(question.id)}">其他答案…</button><div class="question-other" data-question-other-box="${escape(question.id)}" hidden><input type="text" data-question-other-input="${escape(question.id)}" placeholder="输入你的答案" aria-label="输入你的答案"/><button class="secondary" type="button" data-question-other-submit="${escape(question.id)}">发送</button></div>`
       : "";
-    return `<section class="question-card" data-question="${escape(question.id)}"><div class="question-kicker">需要你选择 · 回答后继续</div><h2>${escape(question.question)}</h2><div class="question-choices" data-count="${choiceItems.length}">${choices}</div>${other}</section>`;
+    const openConversation = foreign && typeof question.conversationId === "string" && question.conversationId.length > 0
+      ? `<button class="question-other-toggle" type="button" data-open-conversation="${escape(question.conversationId)}">打开那个对话</button>`
+      : "";
+    return `<section class="question-card" data-question="${escape(question.id)}"${foreign ? ' data-question-foreign="true"' : ""}><div class="question-kicker">${foreign ? "需要你选择 · 来自其他任务" : "需要你选择 · 回答后继续"}</div><h2>${escape(question.question)}</h2><div class="question-choices" data-count="${choiceItems.length}">${choices}</div>${openConversation}${other}</section>`;
   }).join("");
 }
 
@@ -6495,7 +6510,8 @@ function decisionDock(session) {
   // auto-scroll could leave it off-screen.
   // 等待中的决定属于面板顶部，并在滚动时留在那里：放在长日志底部容易被错过，
   // 自动滚动也可能把它留在视口之外。
-  const cards = `${questionMarkup()}${approvalMarkup(session)}${globalApprovalMarkup(session)}${reviewMarkup(session)}${globalReviewMarkup(session)}`;
+  if (!session) return "";
+  const cards = `${questionMarkup(session)}${approvalMarkup(session)}${globalApprovalMarkup(session)}${reviewMarkup(session)}${globalReviewMarkup(session)}`;
   return cards.length === 0 ? "" : `<div class="decision-dock">${cards}</div>`;
 }
 function renderDecisionDock(session) {
