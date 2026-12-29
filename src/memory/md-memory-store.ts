@@ -1296,12 +1296,14 @@ export class GovernedMemorySource {
   readonly #maxResults: number;
   readonly #journal?: JournalStore;
   readonly #expandVariants: boolean;
+  readonly #minRatio?: number;
 
-  constructor(dataDirectory: string, maxResults = 4, journal?: JournalStore, expandVariants = false) {
+  constructor(dataDirectory: string, maxResults = 4, journal?: JournalStore, expandVariants = false, minRatio?: number) {
     this.#dataDirectory = dataDirectory;
     this.#maxResults = maxResults;
     this.#journal = journal;
     this.#expandVariants = expandVariants;
+    this.#minRatio = minRatio;
   }
 
   /**
@@ -1322,7 +1324,11 @@ export class GovernedMemorySource {
       : undefined;
     const governance = new MemoryGovernance({ store, journal: this.#journal ?? ownedJournal! });
     try {
-      const matches = await governance.recall(query, { maxResults: this.#maxResults, expandVariants: this.#expandVariants });
+      const matches = await governance.recall(query, {
+        maxResults: this.#maxResults,
+        expandVariants: this.#expandVariants,
+        ...(this.#minRatio === undefined ? {} : { minRatio: this.#minRatio }),
+      });
       // The whole entry crosses the boundary, not just its id and summary: the
       // context builder classifies by `type`, orders supersedes by `createdAt`
       // and drops `secret` by `sensitivity`. Narrowing it here is why every

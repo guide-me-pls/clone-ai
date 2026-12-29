@@ -259,6 +259,96 @@ function packItemsWithinBudget(
  * 4,000-character response budget or crossing the `knownAt` time boundary.
  * 读取引用的来源证据与有界邻居，不超过 4,000 字符预算，也不跨越 `knownAt` 时间边界。
  */
+/**
+ * Reads, for each requested memory id, its session's local conversation window with stable turn indices:
+ * returns `turns` (a contiguous slice of session turns with a unique id and exact timestamp) and `sourceTurnIds`
+ * (ids of the memory's own source evidence turns inside `turns`). Enforces `secret` and `knownAt` on every turn.
+ * 为每个锚点记忆读取所属会话的一段连续原话序列（稳定下标）及锚点源句 id 列表，严格过滤 secret 与 knownAt 边界。
+ */
+export async function readSessionWindowsBatch(input: {
+  dataDirectory: string;
+  memoryIds: readonly string[];
+  radius?: number;
+  knownAt?: string;
+}): Promise<Array<{
+  memoryId: string;
+  sessionKey: string;
+  turns: Array<{ turnId: string; speaker: string; at: string; text: string; isSource: boolean }>;
+}>> {
+  const ids = input.memoryIds.filter((id) => typeof id === "string" && id.trim().length > 0).slice(0, 40);
+  if (ids.length === 0) return [];
+  const radius = Math.min(6, Math.max(1, Math.floor(input.radius ?? 3)));
+  const knownBound = input.knownAt === undefined ? undefined : parseKnownBound(input.knownAt);
+  const journal = createJournalStore(input.dataDirectory);
+  const store = new MdMemoryStore({ dataDirectory: input.dataDirectory });
+  try {
+    const recorded = (await readTypes(journal, ["evidence.recorded"]))
+      .map(toItem)
+      .filter((item): item is RecordedEvidenceItem => item !== undefined && !item.isSecret);
+    const ledger = await readMainAgentTurnRecords(input.dataDirectory).catch(() => []);
+    const fullText = new Map<string, string>();
+    for (const item of recorded) fullText.set(item.evidenceId, restoreFullTurnText(item, ledger));
+    const isAfterBound = (it: RecordedEvidenceItem): boolean => {
+      if (knownBound === undefined) return false;
+      const t = Date.parse(it.at);
+      return Number.isFinite(t) && t > knownBound;
+    };
+
+    // Group all visible evidence by session key once, ordered naturally.
+    // 一次性将所有可见证据按会话 key 分组并按自然顺序排序。
+    const sessionGroups = new Map<string, RecordedEvidenceItem[]>();
+    const groupKeyOf = (it: RecordedEvidenceItem): string => sessionKey(it.locator) ?? `run:${it.runId ?? "none"}`;
+    for (const it of recorded) {
+      if (isAfterBound(it)) continue;
+      const k = groupKeyOf(it);
+      const arr = sessionGroups.get(k) ?? [];
+      arr.push(it);
+      sessionGroups.set(k, arr);
+    }
+    for (const arr of sessionGroups.values()) arr.sort(compareItems);
+
+    const out: Array<{ memoryId: string; sessionKey: string; turns: Array<{ turnId: string; speaker: string; at: string; text: string; isSource: boolean }> }> = [];
+    for (const mid of ids) {
+      const memory = await store.get(mid);
+      if (memory === undefined || memory.sensitivity === "secret" || memory.status !== "active") {
+        out.push({ memoryId: mid, sessionKey: "", turns: [] });
+        continue;
+      }
+      const sourceEvSet = new Set(memory.sourceEvidenceIds);
+      // Find session containing the first visible source evidence id
+      // 定位包含该记忆第一条可见源证据的会话分组。
+      let foundGroup: RecordedEvidenceItem[] | undefined;
+      let foundKey = "";
+      for (const [k, arr] of sessionGroups) {
+        if (arr.some((it) => sourceEvSet.has(it.evidenceId))) { foundGroup = arr; foundKey = k; break; }
+      }
+      if (foundGroup === undefined) { out.push({ memoryId: mid, sessionKey: "", turns: [] }); continue; }
+      const srcIndices = foundGroup.map((it, i) => (sourceEvSet.has(it.evidenceId) ? i : -1)).filter((i) => i >= 0);
+      if (srcIndices.length === 0) { out.push({ memoryId: mid, sessionKey: foundKey, turns: [] }); continue; }
+      const first = srcIndices[0]!;
+      const last = srcIndices[srcIndices.length - 1]!;
+      const start = Math.max(0, first - radius);
+      const end = Math.min(foundGroup.length - 1, Math.max(first, last + Math.min(2, radius)));
+      const slice = foundGroup.slice(start, end + 1);
+      out.push({
+        memoryId: mid,
+        sessionKey: foundKey,
+        turns: slice.map((it) => ({
+          turnId: it.evidenceId,
+          speaker: it.speaker ?? "speaker",
+          at: it.at,
+          text: capText(fullText.get(it.evidenceId) ?? it.summary, 800),
+          isSource: sourceEvSet.has(it.evidenceId),
+        })),
+      });
+    }
+    return out;
+  } finally {
+    await store.close();
+    (journal as { close?: () => void }).close?.();
+  }
+}
+
 export async function readSourceContext(input: {
   dataDirectory: string;
   memoryId?: string;
