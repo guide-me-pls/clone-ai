@@ -519,6 +519,16 @@ test/                            deterministic unit, regression and contract tes
 - **TypeBox** defines tool parameter schemas; Node's built-in test runner covers
   deterministic replay and policy tests.
 
+## Community and support
+
+- [Contributing](CONTRIBUTING.md) — development setup, checks, change rules and
+  pull-request expectations.
+- [Support](SUPPORT.md) — where to ask for help and what information to include.
+- [Security policy](SECURITY.md) — private vulnerability reporting and scope.
+- [Code of Conduct](CODE_OF_CONDUCT.md) — expected behavior and enforcement.
+- [Governance](GOVERNANCE.md) — current single-maintainer model and how
+  co-maintainers are added.
+
 ## Roadmap
 
 | Horizon | Focus | Status |
