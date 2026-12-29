@@ -1,0 +1,50 @@
+name: Feature request / 功能建议
+description: Propose a problem, capability or design improvement / 提出需求、能力或设计改进
+title: "[Feature] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Start with the problem and constraints before prescribing an implementation.
+        请先说明问题和约束，再讨论实现方式。
+
+        For security-sensitive ideas, read `SECURITY.md` first and do not post exploit details publicly.
+        涉及安全的设计请先阅读 `SECURITY.md`，不要在公开 Issue 中发布利用细节。
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case / 问题或使用场景
+      description: What are you trying to accomplish, and what is blocking you today?
+      placeholder: Describe the current limitation and who it affects. / 描述当前限制及影响对象。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed outcome or approach / 期望结果或建议方案
+      description: Describe the smallest useful outcome; implementation details are optional.
+      placeholder: What should the project do differently? / 项目应有哪些不同的行为？
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered / 考虑过的替代方案
+      placeholder: Existing workarounds or other designs. / 现有变通方案或其他设计。
+  - type: textarea
+    id: safety
+    attributes:
+      label: Safety, permission or privacy impact / 安全、权限或隐私影响
+      description: Does this affect authority, approvals, write scopes, evidence, storage or external actions?
+      placeholder: State any boundary change, or write "none known". / 说明边界变化，或写“暂未发现”。
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Pre-submission checks / 提交前确认
+      options:
+        - label: I searched existing issues and pull requests. / 我已搜索现有 Issue 和 PR。
+          required: true
+        - label: I removed secrets, personal data and private paths. / 我已移除密钥、个人数据和私有路径。
+          required: true
+        - label: This is not a security vulnerability report. / 这不是安全漏洞报告。
+          required: true

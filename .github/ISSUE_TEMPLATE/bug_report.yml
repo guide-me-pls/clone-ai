@@ -1,0 +1,75 @@
+name: Bug report / 缺陷报告
+description: Report a reproducible problem / 报告可复现的问题
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping improve clone-ai.
+        感谢你帮助改进 clone-ai。
+
+        Remove credentials, tokens, personal data and private paths before posting.
+        发布前请移除凭据、token、个人数据和私有路径。
+
+        Do **not** use this form for security vulnerabilities or Code of Conduct incidents.
+        安全漏洞或行为准则事件**不要**使用此表单，请查看 `SECURITY.md` / `CODE_OF_CONDUCT.md`。
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened? / 发生了什么？
+      description: Describe the actual behavior and the expected behavior.
+      placeholder: A concise description of the bug. / 简明描述缺陷。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps / 复现步骤
+      description: Use synthetic data and the smallest useful example.
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit / 版本或提交
+      placeholder: v0.1.0 or git commit SHA
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform / 平台
+      options:
+        - macOS (Apple Silicon)
+        - Windows
+        - Linux / other / 其他
+    validations:
+      required: true
+  - type: input
+    id: runtime
+    attributes:
+      label: Runtime and Node.js version / 运行时与 Node.js 版本
+      placeholder: Desktop app or source checkout; Node.js 26.x
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted logs or evidence / 脱敏日志或证据
+      description: Paste only the relevant error output, screenshots or trace summary.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Pre-submission checks / 提交前确认
+      options:
+        - label: I searched existing issues and pull requests. / 我已搜索现有 Issue 和 PR。
+          required: true
+        - label: I removed secrets, personal data and private paths. / 我已移除密钥、个人数据和私有路径。
+          required: true
+        - label: This is not a security vulnerability or Code of Conduct report. / 这不是安全漏洞或行为准则报告。
+          required: true
