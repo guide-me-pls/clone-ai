@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Support guide / 支持指南
+    url: https://github.com/guide-me-pls/clone-ai/blob/main/SUPPORT.md
+    about: Check setup, usage, support and reporting guidance / 查看安装、使用、支持与报告指南
+  - name: Report a security vulnerability privately / 私下报告安全漏洞
+    url: https://github.com/guide-me-pls/clone-ai/security/advisories/new
+    about: Do not disclose vulnerabilities in a public issue / 不要在公开 Issue 中披露漏洞
