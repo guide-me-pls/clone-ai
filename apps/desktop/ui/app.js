@@ -6705,6 +6705,9 @@ async function selectSession(id, { quiet = false, scrollToBottom = false, epoch 
   if (!quiet) notifyDesktopNavigation("conversation");
   if (state.selectedId !== id) {
     if (state.selectedId) state.drafts.set(state.selectedId, $("query").value);
+    // Switching away from an unsent new request stages its text in memory only.
+    // 从尚未发送的新请求切走时，只在内存中暂存它的文字。
+    else state.drafts.set("__new-request__", $("query").value);
     $("query").value = state.drafts.get(id) || "";
     resizeComposer();
     rememberCurrentScroll();
@@ -7815,6 +7818,9 @@ async function createSession(query) { const button = $("submit"); button.disable
   state.attachments = [];
   renderAttachments();
   $("query").value = ""; resizeComposer();
+  // Sending a new request consumes the staged new-request draft.
+  // 发送新请求会消耗已暂存的新请求草稿。
+  if (state.composingNew) state.drafts.delete("__new-request__");
   closeMentionMenu();
   document.body.classList.remove("empty-conversation");
   const inner = $("conversation-inner");
@@ -9794,7 +9800,7 @@ document.addEventListener("click", (event) => {
   selectSettingsSection("context");
 });
 $("memory-search-form").addEventListener("submit", (event) => { event.preventDefault(); const query = $("memory-search-query").value.trim(); if (query.length === 0) { announce("请输入内容来测试检索。", true); return; } void searchMemories(query); });
-$("new-session").addEventListener("click", () => { if (state.sessionTitleEditor) void finishSessionTitleEdit(false); if (voiceInput.state !== "idle") cancelVoiceInput({ restore: false }); closeSlashMenu(); closeComposerChoice({ focus: false }); closeContextPopover({ focus: false }); state.sessionEpoch += 1; notifyDesktopNavigation("conversation"); closeWorkbench(); closeSchedules(); closeSettings(); setSidebarOpen(false); rememberCurrentScroll(); const selected = (state.dashboard?.sessions || []).find((session) => session.id === state.selectedId); const selectedConversation = state.selectedId === MAIN_CONVERSATION_ID || (state.selectedId?.startsWith("conversation-") ?? false) || (state.selectedId?.startsWith("whatsapp:") ?? false) ? state.selectedId : selected?.conversationId ?? selected?.parentId; state.routeContext = selectedConversation ? { kind: "conversation", id: selectedConversation } : null; state.routing = false; if (state.selectedId) state.drafts.set(state.selectedId, $("query").value); state.composingNew = true; state.newConversationId = null; $("query").value = ""; resizeComposer(); state.selectedId = null; state.contextLedger = null; state.contextLedgerConversation = ""; renderContextTrigger(); localStorage.removeItem("clone-ai:selected-session"); syncComposer(); renderSessions(state.dashboard?.sessions || []); renderSession(null); $("query").focus(); });
+$("new-session").addEventListener("click", () => { if (state.sessionTitleEditor) void finishSessionTitleEdit(false); if (voiceInput.state !== "idle") cancelVoiceInput({ restore: false }); closeSlashMenu(); closeComposerChoice({ focus: false }); closeContextPopover({ focus: false }); state.sessionEpoch += 1; notifyDesktopNavigation("conversation"); closeWorkbench(); closeSchedules(); closeSettings(); setSidebarOpen(false); rememberCurrentScroll(); const selected = (state.dashboard?.sessions || []).find((session) => session.id === state.selectedId); const selectedConversation = state.selectedId === MAIN_CONVERSATION_ID || (state.selectedId?.startsWith("conversation-") ?? false) || (state.selectedId?.startsWith("whatsapp:") ?? false) ? state.selectedId : selected?.conversationId ?? selected?.parentId; state.routeContext = selectedConversation ? { kind: "conversation", id: selectedConversation } : null; state.routing = false; if (state.selectedId) state.drafts.set(state.selectedId, $("query").value); else state.drafts.set("__new-request__", $("query").value); state.composingNew = true; state.newConversationId = null; $("query").value = state.drafts.get("__new-request__") || ""; resizeComposer(); state.selectedId = null; state.contextLedger = null; state.contextLedgerConversation = ""; renderContextTrigger(); localStorage.removeItem("clone-ai:selected-session"); syncComposer(); renderSessions(state.dashboard?.sessions || []); renderSession(null); $("query").focus(); });
 $("submit").addEventListener("click", handleComposerActionClick);
 startComputerUseHudPolling();
 document.addEventListener("click", async (event) => {
