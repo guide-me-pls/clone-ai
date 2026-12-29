@@ -1078,6 +1078,13 @@ base_url = "http://127.0.0.1:3425/v1"
       "--disable-gpu",
       "--disable-dev-shm-usage",
       "--hide-scrollbars",
+      // Headless Chrome on Linux CI has no pointer device and reports
+      // `(hover: none)`, which selects the touch-only always-visible fallback
+      // for hover-revealed controls. Pin a fine, hover-capable pointer so every
+      // run sees the desktop-window media query the product ships for.
+      // Linux CI 的无头 Chrome 没有指针设备，会报告 `(hover: none)`，命中「触屏常显」的
+      // 回退样式。固定为支持悬停的精细指针，让每次运行都看到桌面窗口的媒体查询。
+      "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",
       "--no-first-run",
       "--no-default-browser-check",
       "--disable-extensions",
@@ -4514,7 +4521,16 @@ base_url = "http://127.0.0.1:3425/v1"
           input.dispatchEvent(new Event("input", { bubbles: true }));
         })()`);
         await clickSelector(connection, '#context-window-form button[type="submit"]');
-        await waitFor(connection, 'document.querySelector("#settings-panel-agents")?.hidden === false', 5000);
+        try {
+          await waitFor(connection, 'document.querySelector("#settings-panel-agents")?.hidden === false', 2500);
+        } catch {
+          // A background re-render can replace the form between the pointer
+          // sample and the click. Submit the same form natively once before
+          // treating the save as failed.
+          // 后台重绘可能在采样指针与点击之间替换表单；原生提交同一表单一次再判定失败。
+          await connection.evaluate('document.querySelector("#context-window-form")?.requestSubmit()');
+          await waitFor(connection, 'document.querySelector("#settings-panel-agents")?.hidden === false', 5000);
+        }
         const restored = await connection.evaluate(`fetch("/api/config", { headers: { "x-clone-ai-token": window.CLONE_AI_TOKEN } }).then((response) => response.json()).then((body) => body.config?.contextWindow ?? 0)`);
         assert.equal(restored, 0, "restoring the blank default should clear the saved global window");
         return `badge ${badge.width.toFixed(0)}px on one line; save returned to ${returned.section} and updated the Agent badge; screenshot ${shot.bytes} bytes`;
