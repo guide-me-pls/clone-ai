@@ -2,6 +2,7 @@ import type { AgentRole } from "../config/worker-settings.ts";
 import type { ArtifactContract, PlanStep, RiskClass, SubagentWorkOrder, WorkPlan } from "../core/contracts.ts";
 import type { UsageRecord } from "../observability/usage.ts";
 import { workOrderMaxDurationMs } from "../core/work-order-budget.ts";
+import { redactSecretsInText } from "../core/secret-redaction.ts";
 import { normalizeWorkerBrief } from "./worker-brief.ts";
 
 export type PlannedWork = Pick<WorkPlan, "summary" | "steps">;
@@ -165,7 +166,7 @@ export class OpenAIResponsesPlannerModel implements StructuredPlannerModel {
           instructions: plannerInstructions(),
           input: [{
             role: "user",
-            content: [{ type: "input_text", text: JSON.stringify(input) }],
+            content: [{ type: "input_text", text: redactSecretsInText(JSON.stringify(input)) }],
           }],
           tools: [createWorkPlanTool],
           // A planner without a structured proposal is not useful to the Runtime.

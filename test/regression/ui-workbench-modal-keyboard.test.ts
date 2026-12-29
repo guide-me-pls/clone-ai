@@ -5,19 +5,17 @@
  * left out of the shared focus containment: `setModalInert` and the global Tab
  * trap ignored `#workbench-modal`, so Tab could move focus into the app shell
  * behind the dialog and closing did not release the shell's inert state.
- * The workbench tab list also only had per-button key listeners instead of one
- * `.workbench-tabs` handler matching the drawer's `.workbench-dev-tabs`
- * pattern. Finally, the three-second autonomy poll kept requesting
+ * The starter-only workbench keeps that overlay contract without bringing back
+ * product tabs. Finally, the three-second autonomy poll kept requesting
  * `/api/autonomy` and re-rendering the banner while the window was hidden.
  *
  * 回归复现：ui-workbench-modal-keyboard
  *
  * 桌面工作台声明了 `role="dialog" aria-modal="true"`，却未被共享焦点隔离纳入：
  * `setModalInert` 与全局 Tab 陷阱都忽略了 `#workbench-modal`，Tab 焦点会逃进对话框
- * 背后的应用外壳，关闭时也未释放外壳的 inert 状态。工作台标签列表此前只在每个按钮上
- * 绑定键盘监听，而不是像抽屉的 `.workbench-dev-tabs` 那样在 `.workbench-tabs`
- * 容器上统一处理。最后，无人值守的三秒轮询在窗口隐藏时仍请求 `/api/autonomy`
- * 并重绘横幅。
+ * 背后的应用外壳，关闭时也未释放外壳的 inert 状态。只保留起点的工作台继续遵守这套
+ * 覆盖层契约，但不再引入产品页签。最后，无人值守的三秒轮询在窗口隐藏时仍请求
+ * `/api/autonomy` 并重绘横幅。
  */
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -46,7 +44,7 @@ function sliceFunction(source: string, name: string): string {
   return source.slice(start, close + indent.length + 3);
 }
 
-test("the workbench page uses the shared overlay state and keeps its tab keyboard", async () => {
+test("the starter-only workbench page uses the shared overlay state without product tabs", async () => {
   const app = await readUi("app.js");
   const html = await readUi("index.html");
   const modalStart = html.indexOf('id="workbench-modal"');
@@ -57,22 +55,8 @@ test("the workbench page uses the shared overlay state and keeps its tab keyboar
     /<section class="workbench-dialog" role="region" aria-labelledby="workbench-heading">/,
   );
   assert.doesNotMatch(modalHtml, /class="workbench-dialog"[^>]*aria-modal="true"/);
-  for (const [tab, id, panel] of [
-    ["deliverables", "workbench-tab-deliverables", "workbench-panel-deliverables"],
-    ["starters", "workbench-tab-starters", "workbench-panel-starters"],
-    ["health", "workbench-tab-health", "workbench-panel-health"],
-  ] as const) {
-    assert.match(
-      modalHtml,
-      new RegExp(`role="tab" id="${id}" aria-selected="(true|false)" aria-controls="${panel}" data-workbench-tab="${tab}" tabindex="(0|-1)"`),
-      `${tab} must expose a linked tab and panel`,
-    );
-    assert.match(
-      modalHtml,
-      new RegExp(`id="${panel}" role="tabpanel" aria-labelledby="${id}" data-workbench-panel="${tab}"`),
-      `${tab} panel must point back at its tab`,
-    );
-  }
+  assert.match(modalHtml, /id="workbench-starter-grid"/);
+  assert.doesNotMatch(modalHtml, /role="tab"|data-workbench-tab=|data-workbench-panel=/);
 
   const setModalInert = sliceFunction(app, "setModalInert");
   assert.match(setModalInert, /"workbench-modal"/, "setModalInert must count the workbench modal as open");
@@ -213,9 +197,8 @@ test("openWorkbench inert the workspace while closeWorkbench restores return foc
       modal.attrs["aria-hidden"] = "true";
       const settingsModal = { value: "true", getAttribute(name) { return name === "aria-hidden" ? this.value : null; } };
       const confirmModal = { value: "true", getAttribute(name) { return name === "aria-hidden" ? this.value : null; } };
-      const search = new HTMLElement("workbench-search");
-      const starterTab = new HTMLElement("starter-tab");
-      starterTab.dataset.workbenchTab = "starters";
+      const starterButton = new HTMLElement("starter-button");
+      const closeButton = new HTMLElement("workbench-close");
       const classes = new Set();
       const document = {
         activeElement: trigger,
@@ -224,27 +207,26 @@ test("openWorkbench inert the workspace while closeWorkbench restores return foc
           ? shell
           : selector === ".workspace" ? workspace
             : selector === ".workbench" ? workbench
-              : selector === '[data-workbench-tab="starters"]' ? starterTab : null,
+              : selector === "#workbench-starter-grid .workbench-starter .primary:not([disabled])" ? starterButton : null,
         querySelectorAll: () => [],
         contains: (node) => node instanceof HTMLElement && node.connected,
       };
-      const $ = (id) => ({ "workbench-modal": modal, "workbench-search": search, "settings-modal": settingsModal, "confirm-modal": confirmModal }[id]);
-      const state = { workbenchReturnFocus: null, workbench: {}, workbenchTab: "deliverables" };
-      const tabCalls = [];
+      const $ = (id) => ({ "workbench-modal": modal, "workbench-close": closeButton, "settings-modal": settingsModal, "confirm-modal": confirmModal }[id]);
+      const state = { workbenchReturnFocus: null, workbench: {} };
       const navigations = [];
       const pendingTimeouts = [];
+      const loadCalls = [];
       const window = { setTimeout: (callback) => { pendingTimeouts.push(callback); return 0; } };
       const composerFallbacks = [];
-      function setWorkbenchTab(tab) { tabCalls.push(tab); }
-      function loadWorkbench() { throw new Error("workbench is already loaded"); }
+      function loadWorkbench() { loadCalls.push(true); }
       function notifyDesktopNavigation(route) { navigations.push(route); }
       function focusComposerIfVisible() { composerFallbacks.push(true); }
       ${source}
-      ({ openWorkbench, closeWorkbench, state, shell, workspace, workbench, trigger, modal, settingsModal, confirmModal, starterTab, tabCalls, navigations, pendingTimeouts, composerFallbacks, document })
+      ({ openWorkbench, closeWorkbench, state, shell, workspace, workbench, trigger, modal, settingsModal, confirmModal, starterButton, closeButton, navigations, pendingTimeouts, composerFallbacks, loadCalls, document })
     `,
     {},
   ) as {
-    openWorkbench: (tab?: string, options?: { notify?: boolean }) => void;
+    openWorkbench: (options?: { notify?: boolean }) => void;
     closeWorkbench: () => void;
     state: { workbenchReturnFocus: HTMLElement | null };
     shell: { inert: boolean };
@@ -254,26 +236,26 @@ test("openWorkbench inert the workspace while closeWorkbench restores return foc
     modal: { attrs: Record<string, string> };
     settingsModal: { value: string };
     confirmModal: { value: string };
-    starterTab: { focused: boolean };
-    tabCalls: string[];
+    starterButton: { focused: boolean };
+    closeButton: { focused: boolean };
     navigations: string[];
     pendingTimeouts: Array<() => void>;
     composerFallbacks: boolean[];
+    loadCalls: boolean[];
     document: { activeElement: unknown };
   };
 
-  result.openWorkbench("starters");
+  result.openWorkbench();
   assert.equal(result.modal.attrs["aria-hidden"], "false");
   assert.equal(result.shell.inert, false, "opening the workbench page must leave the sidebar usable");
   assert.equal(result.workspace.inert, true, "opening the workbench page must inert the covered workspace");
   assert.equal(result.workbench.inert, true, "opening the workbench page must inert the developer rail");
   assert.equal(result.state.workbenchReturnFocus, result.trigger);
-  assert.equal(result.tabCalls.length, 1);
-  assert.equal(result.tabCalls[0], "starters");
+  assert.equal(result.loadCalls.length, 1, "opening the workbench revalidates its cached page");
   assert.equal(result.pendingTimeouts.length, 1);
   result.pendingTimeouts.shift()?.();
-  assert.equal(result.starterTab.focused, true);
-  assert.equal(result.document.activeElement, result.starterTab);
+  assert.equal(result.starterButton.focused, true);
+  assert.equal(result.document.activeElement, result.starterButton);
 
   result.trigger.focused = false;
   result.closeWorkbench();
@@ -286,7 +268,8 @@ test("openWorkbench inert the workspace while closeWorkbench restores return foc
   assert.ok(result.navigations.includes("conversation"));
 
   result.document.activeElement = result.trigger;
-  result.openWorkbench("deliverables");
+  result.openWorkbench();
+  assert.equal(result.loadCalls.length, 2, "reopening the workbench revalidates instead of reusing a stale cache");
   result.confirmModal.value = "false";
   result.trigger.focused = false;
   result.closeWorkbench();
@@ -295,100 +278,16 @@ test("openWorkbench inert the workspace while closeWorkbench restores return foc
   assert.equal(result.composerFallbacks.length, 1, "focus must fall back to the composer when the opener is inert");
 });
 
-test("the workbench dialog tablist handles arrows, Home and End without touching the drawer handler", async () => {
+test("the starter-only workbench has no product tablist while the developer drawer keeps its tab keyboard", async () => {
   const app = await readUi("app.js");
-  const start = app.indexOf('const workbenchModalTabList = $("workbench-modal")?.querySelector(".workbench-tabs");');
-  const end = app.indexOf("\n});\n", start);
-  assert.ok(start >= 0 && end > start, "the workbench tablist keydown handler must exist");
-  const block = app.slice(start, end + "\n});\n".length);
-  assert.match(block, /querySelector\("\.workbench-tabs"\)/);
-  assert.match(block, /event\.target\.getAttribute\("role"\) !== "tab"/);
-  assert.ok(block.includes('event.key === "ArrowRight"'), "the handler must advance on the next-tab key");
-  assert.ok(block.includes('event.key === "ArrowLeft"'), "the handler must retreat on the previous-tab key");
-  assert.ok(block.includes('event.key === "Home"'));
-  assert.ok(block.includes('event.key === "End"'));
-  assert.match(block, /setWorkbenchTab\(tab\.dataset\.workbenchTab/);
+  const html = await readUi("index.html");
+  assert.doesNotMatch(app, /workbenchModalTabList|setWorkbenchTab\(/);
+  assert.doesNotMatch(html, /data-workbench-tab=/);
   assert.ok(
     app.includes('$("workbench-dev")?.querySelector(".workbench-dev-tabs")?.addEventListener("keydown"'),
     "the drawer's separate tab handler must remain intact",
   );
-
-  const result = runInNewContext(
-    `
-      class HTMLElement {
-        constructor(label, role = "tab") {
-          this.label = label; this.attrs = { role }; this.dataset = { workbenchTab: label }; this.focused = false;
-        }
-        getAttribute(name) { return this.attrs[name] ?? null; }
-        focus() { this.focused = true; document.activeElement = this; }
-      }
-      const tabs = ["deliverables", "starters", "health"].map((tab) => new HTMLElement(tab));
-      const other = new HTMLElement("other", "button");
-      const handlers = {};
-      const container = {
-        addEventListener(type, handler) { handlers[type] = handler; },
-        querySelectorAll: (selector) => selector === "[data-workbench-tab]" ? tabs : [],
-      };
-      const document = {
-        activeElement: tabs[0],
-        querySelectorAll: (selector) => selector === "[data-workbench-tab]" ? tabs : [],
-      };
-      const $ = (id) => id === "workbench-modal"
-        ? { querySelector: (selector) => selector === ".workbench-tabs" ? container : null }
-        : null;
-      const selections = [];
-      function setWorkbenchTab(tab) { selections.push(tab); }
-      ${block}
-      ({ handler: handlers.keydown, tabs, other, selections, document })
-    `,
-    {},
-  ) as {
-    handler: (event: { key: string; target: unknown; preventDefault: () => void }) => void;
-    tabs: Array<{ focused: boolean }>;
-    other: { focused: boolean };
-    selections: string[];
-    document: { activeElement: unknown };
-  };
-  assert.equal(typeof result.handler, "function");
-
-  const press = (key: string, target: unknown): boolean => {
-    let prevented = false;
-    result.handler({ key, target, preventDefault: () => { prevented = true; } });
-    return prevented;
-  };
-  const nextKey = "ArrowRight";
-  const previousKey = "ArrowLeft";
-
-  assert.equal(press(nextKey, result.tabs[0]), true);
-  assert.equal(result.selections.at(-1), "starters");
-  assert.equal(result.document.activeElement, result.tabs[1]);
-
-  assert.equal(press(nextKey, result.tabs[1]), true);
-  assert.equal(result.selections.at(-1), "health");
-  assert.equal(result.document.activeElement, result.tabs[2]);
-
-  assert.equal(press(nextKey, result.tabs[2]), true);
-  assert.equal(result.selections.at(-1), "deliverables");
-  assert.equal(result.document.activeElement, result.tabs[0]);
-
-  assert.equal(press(previousKey, result.tabs[0]), true);
-  assert.equal(result.selections.at(-1), "health");
-  assert.equal(result.document.activeElement, result.tabs[2]);
-
-  assert.equal(press("Home", result.tabs[2]), true);
-  assert.equal(result.selections.at(-1), "deliverables");
-  assert.equal(result.document.activeElement, result.tabs[0]);
-
-  assert.equal(press("End", result.tabs[0]), true);
-  assert.equal(result.selections.at(-1), "health");
-  assert.equal(result.document.activeElement, result.tabs[2]);
-
-  const selected = result.selections.length;
-  assert.equal(press("x", result.tabs[1]), false, "unrelated keys must not be consumed");
-  assert.equal(result.selections.length, selected);
-  assert.equal(press(nextKey, result.other), false, "non-tab targets must be ignored");
-  assert.equal(result.selections.length, selected);
-  assert.equal(result.other.focused, false);
+  assert.match(app, /querySelectorAll\("\[data-workbench-dev-tab\]"\)/);
 });
 
 test("the autonomy poll skips hidden windows and refreshes when visibility returns", async () => {

@@ -23,7 +23,8 @@ import { readPersistedMainAgentEndpoint } from "./native-runtime.ts";
 import { readMainAgentTurnRecords, type MainAgentTurnRecord } from "./turn-audit.ts";
 
 export const CONVERSATION_TITLES_FILE = "conversation-titles.json";
-const MAX_TITLE_CHARS = 28;
+export const CONVERSATION_TITLE_MAX_CHARS = 10;
+export const MANUAL_CONVERSATION_TITLE_MAX_CHARS = 80;
 const MAX_ENTRIES = 500;
 /** Re-title after this many additional completed turns. 每新增这么多个已完成回合刷新一次标题。 */
 export const REGENERATE_EVERY_TURNS = 4;
@@ -35,6 +36,8 @@ export interface ConversationTitleRecord {
   /** Completed turns seen when this title was written. 写入该标题时看到的已完成回合数。 */
   upToTurnCount: number;
   model?: string;
+  /** Manual owner titles are exempt from automatic refresh. 所有者手动标题不参与自动刷新。 */
+  source?: "manual";
 }
 
 interface StoredFile {
@@ -64,11 +67,15 @@ export async function readConversationTitles(dataDirectory: string): Promise<Rec
     const clean: Record<string, ConversationTitleRecord> = {};
     for (const [id, value] of Object.entries(parsed.titles)) {
       if (value === null || typeof value !== "object" || typeof value.title !== "string" || value.title.trim().length === 0) continue;
+      const manual = (value as Partial<ConversationTitleRecord>).source === "manual";
+      const title = manual ? clipManualConversationTitle(value.title) : clipConversationTitle(value.title);
+      if (title.length === 0) continue;
       clean[id] = {
-        title: value.title.trim(),
+        title,
         updatedAt: typeof value.updatedAt === "string" ? value.updatedAt : "",
         upToTurnCount: Number.isFinite(value.upToTurnCount) ? value.upToTurnCount : 0,
         ...(typeof value.model === "string" ? { model: value.model } : {}),
+        ...(manual ? { source: "manual" as const } : {}),
       };
     }
     return clean;
@@ -86,11 +93,15 @@ export async function writeConversationTitle(
   record: ConversationTitleRecord,
 ): Promise<void> {
   if (!validId(conversationId)) return;
+  const manual = record.source === "manual";
+  const title = manual ? clipManualConversationTitle(record.title) : clipConversationTitle(record.title);
+  if (title.length === 0) return;
   const path = conversationTitlesFile(dataDirectory);
   const previous = writeQueues.get(path) ?? Promise.resolve();
   const write = previous.then(async () => {
     const titles = await readConversationTitles(dataDirectory);
-    titles[conversationId] = record;
+    if (!manual && titles[conversationId]?.source === "manual") return;
+    titles[conversationId] = { ...record, title, ...(manual ? { source: "manual" as const } : {}) };
     const rows = Object.entries(titles);
     if (rows.length > MAX_ENTRIES) {
       rows.sort((left, right) => right[1].updatedAt.localeCompare(left[1].updatedAt));
@@ -108,6 +119,75 @@ export async function writeConversationTitle(
 }
 
 /**
+ * Keep a title to the owner's ten-character budget, preferring a word boundary
+ * when the cut would split an ASCII word. 按所有者的十字预算裁剪标题；若会切断
+ * ASCII 单词，优先在空白或标点处收尾。
+ */
+function clipConversationTitle(value: string): string {
+  const normalized = String(value ?? "").replace(/\s+/g, " ").trim();
+  const chars = Array.from(normalized);
+  if (chars.length <= CONVERSATION_TITLE_MAX_CHARS) return normalized;
+  let clipped = chars.slice(0, CONVERSATION_TITLE_MAX_CHARS).join("");
+  const last = chars[CONVERSATION_TITLE_MAX_CHARS - 1] ?? "";
+  const next = chars[CONVERSATION_TITLE_MAX_CHARS] ?? "";
+  if (/[A-Za-z0-9]/.test(last) && /[A-Za-z0-9]/.test(next)) {
+    const boundary = Math.max(
+      clipped.lastIndexOf(" "),
+      clipped.lastIndexOf(","),
+      clipped.lastIndexOf("，"),
+      clipped.lastIndexOf(";"),
+      clipped.lastIndexOf("；"),
+      clipped.lastIndexOf("、"),
+      clipped.lastIndexOf(":"),
+      clipped.lastIndexOf("："),
+    );
+    if (boundary > 0) {
+      const candidate = clipped.slice(0, boundary).trim().replace(/[，,、;；:：\-—]+$/u, "").trim();
+      if (Array.from(candidate).length >= Math.ceil(CONVERSATION_TITLE_MAX_CHARS / 2)) clipped = candidate;
+    }
+  }
+  return clipped.trim().replace(/[，,、;；:：\-—]+$/u, "").trim();
+}
+
+function normalizeManualTitle(value: string): string {
+  return String(value ?? "")
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function clipManualConversationTitle(value: string): string {
+  return Array.from(normalizeManualTitle(value)).slice(0, MANUAL_CONVERSATION_TITLE_MAX_CHARS).join("").trim();
+}
+
+/** Normalize owner-written text and reject empty or over-budget titles. 规范化所有者输入的标题，并拒绝空标题或超长标题。 */
+export function cleanManualConversationTitle(raw: string): string | undefined {
+  const normalized = normalizeManualTitle(raw);
+  if (normalized.length === 0) return undefined;
+  if (Array.from(normalized).length > MANUAL_CONVERSATION_TITLE_MAX_CHARS) return undefined;
+  return normalized;
+}
+
+/** Persist an explicit owner rename so automatic title generation leaves it alone. 持久化显式手动重命名，使自动标题生成不再改写。 */
+export async function renameConversationTitle(
+  dataDirectory: string,
+  conversationId: string,
+  rawTitle: string,
+  now = new Date(),
+): Promise<ConversationTitleRecord | undefined> {
+  const title = cleanManualConversationTitle(rawTitle);
+  if (title === undefined) return undefined;
+  const record: ConversationTitleRecord = {
+    title,
+    updatedAt: now.toISOString(),
+    upToTurnCount: 0,
+    source: "manual",
+  };
+  await writeConversationTitle(dataDirectory, conversationId, record);
+  return record;
+}
+
+/**
  * Plain text to one title line, or undefined when the answer is unusable.
  * 把纯文本收敛成一行标题；答案不可用时返回 undefined。
  */
@@ -121,8 +201,8 @@ export function cleanConversationTitle(raw: string): string | undefined {
   line = line.replace(/[。.!！?？]+$/g, "").trim();
   if (line.length < 2 || /^[\p{P}\p{S}\s]+$/u.test(line)) return undefined;
   if (/^(?:抱歉|对不起|无法|sorry|cannot|i can(?:no|')?t|as an ai)/i.test(line)) return undefined;
-  const chars = Array.from(line);
-  return (chars.length > MAX_TITLE_CHARS ? chars.slice(0, MAX_TITLE_CHARS).join("") : line).trim();
+  const clipped = clipConversationTitle(line);
+  return clipped.length >= 2 && !/^[\p{P}\p{S}\s]+$/u.test(clipped) ? clipped : undefined;
 }
 
 function clip(value: string, limit: number): string {
@@ -136,10 +216,18 @@ function titleEligible(turn: MainAgentTurnRecord): boolean {
     && turn.text.trim().length > 0;
 }
 
-/** Completed or interrupted turns with an answer, newest kept. 有回答的已完成或已中断回合，保留最新若干条。 */
-export function titleSourceTurns(turns: readonly MainAgentTurnRecord[], limit = 5): Array<{ text: string; reply: string }> {
+function titleRequestEligible(turn: MainAgentTurnRecord): boolean {
+  return stripAttachmentManifest(turn.text).trim().length > 0;
+}
+
+/** Completed or interrupted turns with an answer, newest kept; includeStarted also accepts a running turn's request. 有回答的已完成或已中断回合，保留最新若干条；includeStarted 也接受运行中回合的用户请求。 */
+export function titleSourceTurns(
+  turns: readonly MainAgentTurnRecord[],
+  limit = 5,
+  options: { includeStarted?: boolean } = {},
+): Array<{ text: string; reply: string }> {
   return [...turns]
-    .filter(titleEligible)
+    .filter((turn) => titleEligible(turn) || (options.includeStarted === true && titleRequestEligible(turn)))
     .sort((left, right) => Date.parse(left.completedAt ?? left.startedAt) - Date.parse(right.completedAt ?? right.startedAt))
     .slice(-limit)
     .map((turn) => ({ text: stripAttachmentManifest(turn.text), reply: turn.reply ?? "" }));
@@ -151,11 +239,15 @@ export function conversationTitlePrompt(input: {
   currentTitle?: string;
 }): string {
   const exchange = input.turns
-    .map((turn, index) => `[${index + 1}] 用户：${clip(turn.text, 360)}\n助手：${clip(turn.reply, 360)}`)
+    .map((turn, index) => {
+      const lines = [`[${index + 1}] 用户：${clip(turn.text, 360)}`];
+      if (turn.reply.trim().length > 0) lines.push(`助手：${clip(turn.reply, 360)}`);
+      return lines.join("\n");
+    })
     .join("\n\n");
   return [
     "你是 Clone AI 的会话标题生成器。根据下面的对话，用一句极短标题概括这条对话在做什么（主题 + 目标）。",
-    "要求：不超过 18 个汉字或 32 个英文字符；像目录标题一样直接陈述；不要引号、句号或“对话关于”等套话；只输出标题本身。",
+    `要求：不超过 ${CONVERSATION_TITLE_MAX_CHARS} 个字（中英文、数字和空格都各按 1 个字计）；只保留最核心的主题与目标；像目录标题一样直接陈述；不要把 URL、文件路径或长编号直接当作标题；不要引号、句号或“对话关于”等套话；只输出标题本身（单行）。`,
     input.currentTitle ? `当前标题（可保留或改写）：${input.currentTitle}` : "",
     "对话（最近若干回合）：",
     exchange,
@@ -176,12 +268,14 @@ export interface GenerateTitleOptions {
   currentTitle?: string;
   /** Test seam; production uses the configured Main Agent endpoint. 测试注入；生产使用配置的主 Agent 端点。 */
   complete?: (prompt: string) => Promise<string>;
+  /** Include a running turn's request when no completed turn exists yet. 尚无已完成回合时也接受运行中回合的请求。 */
+  includeStarted?: boolean;
   now?: Date;
 }
 
 /** Ask the model for one title and return the record to store, or undefined. 向模型要一句标题并返回待存记录。 */
 export async function generateConversationTitle(options: GenerateTitleOptions): Promise<ConversationTitleRecord | undefined> {
-  const source = titleSourceTurns(options.turns);
+  const source = titleSourceTurns(options.turns, 5, { includeStarted: options.includeStarted === true });
   if (source.length === 0) return undefined;
   const prompt = conversationTitlePrompt({ turns: source, ...(options.currentTitle === undefined ? {} : { currentTitle: options.currentTitle }) });
   let raw: string;
@@ -229,8 +323,11 @@ export function scheduleConversationTitle(input: {
   stored?: ConversationTitleRecord;
 }): void {
   if (!validId(input.conversationId)) return;
+  if (input.stored?.source === "manual") return;
   const completed = input.turns.filter(titleEligible).length;
-  if (completed === 0) return;
+  const includeStarted = input.stored === undefined && completed === 0;
+  const hasRequest = input.turns.some(titleRequestEligible);
+  if (completed === 0 && !(includeStarted && hasRequest)) return;
   if (input.stored !== undefined && completed < input.stored.upToTurnCount + REGENERATE_EVERY_TURNS) return;
   const key = `${input.dataDirectory}\u0000${input.conversationId}`;
   if (inFlight.has(key)) return;
@@ -244,6 +341,7 @@ export function scheduleConversationTitle(input: {
         dataDirectory: input.dataDirectory,
         conversationId: input.conversationId,
         turns: input.turns,
+        includeStarted,
         ...(input.stored === undefined ? {} : { currentTitle: input.stored.title }),
       });
       if (record !== undefined) await writeConversationTitle(input.dataDirectory, input.conversationId, record);

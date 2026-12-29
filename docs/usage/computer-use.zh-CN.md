@@ -24,6 +24,22 @@
 缺少该声明的旧共享桌面条目会保留在文件中，但被标记为 disabled，加载器同时返回配置错误。
 重新安装为隔离后端之前，主 Agent 与 Worker 都不会拿到它的工具。
 
+## 默认开启
+
+电脑操作是这个 Agent 的主要能力，默认就是开启的，顶栏没有开关按钮：
+
+- `mcp.json` 中存在声明了 `isolation: "isolated"` 的 `computer-use` 条目时，桌面伴生
+  Daemon 启动时会直接把它设为 `enabled: true`，不需要点击任何开关；安装器也会写入
+  已启用的条目。
+- 没有该条目时不会虚构后端；`设置 → 工具与技能` 会列出目录状态与配置错误（如有），
+  安装器命令见下文。
+- 缺少 `isolation: "isolated"` 的旧共享桌面条目永远不会被启用，隔离闸门保持不变。
+- 在 `设置 → 工具与技能` 中关闭 `computer-use` 只对当前 Daemon 生效，下次启动会按默认
+  重新开启；设置页与该列表仍可用于查看安装状态和隔离错误。
+
+隔离电脑操作正在运行时，对话上方仍会显示活动条（“独立空间电脑操作”）与“停止电脑操作”
+按钮；它只表示正在运行什么，不是电脑操作开关。
+
 ## 隔离浏览器后端
 
 先预览配置：
@@ -44,21 +60,84 @@ node --experimental-strip-types scripts/install-computer-use.mjs \
 | 工具 | 风险 | 用途 |
 | --- | --- | --- |
 | `computer-use.screenshot` | read | 截取隔离视口，返回 PNG 以及 URL、标题、尺寸 |
+| `computer-use.snapshot` | read | 返回页面文本与带 `ref` 的可交互控件，不截图 |
 | `computer-use.navigate` | write | 在允许来源内打开 `http(s)` URL |
-| `computer-use.click` | write | 按视口像素点击，可指定按钮与点击次数 |
-| `computer-use.type` | write | 向当前聚焦控件输入文字 |
+| `computer-use.click` | write | 按 `ref` 或视口像素点击，可指定按钮与次数；返回指针反馈与带标记截图 |
+| `computer-use.fill` | write | 按 `ref` 聚焦并替换输入框/文本域/可编辑区域的值 |
+| `computer-use.type` | write | 向当前聚焦控件或指定 `ref` 输入文字 |
 | `computer-use.key` | write | 发送受限按键及可选修饰键 |
-| `computer-use.scroll` | write | 在视口像素位置滚动 |
-| `computer-use.drag` | write | 在视口内拖拽 |
+| `computer-use.scroll` | write | 在视口像素位置滚动；返回指针反馈与带标记截图 |
+| `computer-use.drag` | write | 在视口内拖拽；返回终点指针反馈与带标记截图 |
 | `computer-use.wait` | read | 等待 0–3000 ms 并返回新截图 |
-| `computer-use.act` | write | 一次按序执行最多 12 个上述动作 |
+| `computer-use.wait_for` | read | 在隔离视口等待画面变化/稳定，或按 `visible/hidden/text/url` 等待 DOM 条件 |
+| `computer-use.timeline` | read | 只以文本列出最近的因果动作状态变化，或用 `{stateId}` 回放一张保留的状态截图 |
+| `computer-use.act` | write | 一次按序执行最多 12 个上述动作（含 `wait_for`） |
+
+隔离浏览器默认采用 **`hybrid-delta`** 观测架构（`DEFAULT_ISOLATED_OBSERVATION`）。在已有 `snapshot` 基线时，会改变页面的动作仍返回新截图，并额外返回增量语义快照：只包含变化的页面文本与新增／移除／变化的控件、新的 ref 以及 URL／标题／焦点变化；不重复整页未变化内容和重复的 transition JSON。模型被明确告知使用新截图与增量回执验证，仅在需要未变化的整页上下文时才调用 `snapshot`。没有 snapshot 基线时不会隐式合成完整快照；截断快照、纯视觉或错误路径会安全回退。旧的 `hybrid`（`observation: "full"`）继续作为显式回退／A-B 基线；`adaptive`、`adaptive-snapshot`、`adaptive-delta`、`locator`、`compact` 与 `hybrid-notimeline` 只保留为 opt-in 实验 preset。
 
 `click`、`type`、`key`、`scroll`、`drag`、`navigate` 和 `act` 都返回新截图，模型可在同一
 回合确认可见结果。由于系统剪贴板与用户共享，`cmd/ctrl+c`、`v`、`x` 会被拒绝。每个 MCP
 服务器独占一个 Chrome 进程与一个临时 profile，服务器关闭时 profile 随之删除。
 
-该工作区在无头浏览器进程层面隔离，不是网络沙箱：它可以访问所有者显式允许来源下的 URL，
-页面代码仍按普通网页方式运行。
+浏览器后端也提供语义视角：`computer-use.snapshot` 返回紧凑的页面文本和交互控件
+`ref`（不返回图片）。普通表单、标签页、弹窗和读取页面文字时先用 `snapshot`，再把
+`ref` 放进 `click`/`fill`/`type`，可单独调用或放进同一个 `act` 批次。`ref` 只在当前
+文档有效；跳转后、或元素被移除后会返回过期错误，此时重新 `snapshot` 或用像素工具兜底。
+Canvas、红色视觉标注、拖拽和最终视觉核验仍使用 `screenshot` 与像素坐标；页面 DOM 中的
+视觉标注不会因语义快照而消失，但需要视觉判断时应显式查看截图。
+
+指针动作（`click`、`drag`、`scroll`）会返回一行 `Pointer feedback: {...}`，包含动作类型、
+视口坐标以及该点下真实 DOM 命中目标（`tag`、可选 `role` 与最多 80 个可见标签字符；绝不读取
+输入值）。返回的 PNG 会在同一点绘制红色准星，任何视觉模型都可据此校准下一步，不需要厂商
+专用提示词。标记只画在返回图像上，绝不进入页面 DOM；`wait_for` 仍对未加标注的原始帧做
+哈希。Canvas、WebGL、Shadow DOM 与跨域 iframe 可能只报告宿主元素或无标签。在 `act` 中，
+每个指针结果都有自己的 `pointer` 对象，最终截图标记最后一个指针动作。
+
+执行器仍会为 `timeline` 工具记录确定性的状态 `transition`。在显式 `full`/`hybrid` 模式下每个动作结果都携带它；默认 `hybrid-delta` 模式下，新截图与增量语义回执代替重复的 transition JSON，而 `timeline` 仍可查询完整因果历史：
+
+- `beforeStateId` / `afterStateId`、`changed` 和来自 `url`、`title`、`text`、
+  `controls`、`focus`、`visual` 的 `evidence`
+- 紧凑的 `delta`（新增/移除的文本与控件、URL/标题/焦点变化、视觉标记），以及
+  对会改变页面的动作在 `unchanged` 或仅视觉变化时给出的 `hint`
+
+连续相同的语义与视觉状态复用同一个状态 ID。时间线仅驻内存，限制为 60 条事件、
+24 条元数据状态和 6 张原始 PNG（最多 6,000,000 个 base64 字符）。
+`computer-use.timeline` 只以文本列出最近事件；`computer-use.timeline
+{"stateId":"s3"}` 回放一张保留的原始 PNG，不绘制落点准星，也不修改页面。它绝不记录
+输入文字参数或表单值，因此只改变输入框渲染内容的 `type`/`fill` 只报告 `visual`。
+图片被淘汰后回放会返回错误，但元数据仍保留在列表中。每个动作承担一次额外语义 DOM
+读取与原始捕获探针（本地数十毫秒，不增加模型回合），时间线元数据本身不额外附加图片；
+普通动作结果只带其正常截图（或默认 hybrid-delta 增量回执）。
+
+`wait_for` 借鉴了 Skydive 类代理的本地等待与验证循环，但只留在隔离浏览器内部。它接受
+`condition`、可选的 `timeoutMs`（100–10000，默认 3000）和 `stableMs`（0–2000，默认
+200）：
+
+- `changed`：当前视口不同于上一张返回的截图；在 `act` 批次中，比较基线是批次开始前的
+  截图。
+- `stable`：视口在 `stableMs` 内保持不变。
+- `settled`：视口相对该基线发生变化，随后在 `stableMs` 内保持不变。
+- `visible` / `hidden`：指定 `selector` 出现/可见或消失/隐藏。
+- `text`：可选 `selector`（默认 `body`）的文本包含 `text`。
+- `url`：当前 URL 包含 `urlContains`。
+
+只有 `wait_for` 运行期间才会轮询浏览器自己的无头视口（约每 60 ms 一次），空闲时没有
+连续采集。它不发送输入，也不使用任何宿主权限。超时是错误，但仍返回新截图；在 `act`
+中还会阻止后续动作运行。悬停或焦点框也算可见变化，画面相同也不代表异步工作一定结束，
+依赖该条件前应检查返回的截图。
+
+例如在同一个批次里等待延迟出现的界面，再点击它：
+
+```json
+{"actions":[
+  {"name":"click","x":300,"y":45},
+  {"name":"wait_for","condition":"changed","timeoutMs":2000},
+  {"name":"click","x":300,"y":120}
+]}
+```
+
+该工作区在无头浏览器进程层面隔离，可以访问所有者显式允许来源下的 URL，页面代码仍按普通
+网页方式运行。
 
 ## 远程 macOS guest 后端
 
@@ -94,6 +173,8 @@ node --experimental-strip-types --test \
 ```
 
 浏览器测试启动真实无头 Chrome 和回环夹具，检查独立进程/profile、PNG 截图、点击、输入、
-滚动、来源拒绝、剪贴板拒绝、批量 `act`、profile 清理与 stdio MCP 握手；Swift 测试编译
+滚动、来源拒绝、剪贴板拒绝、批量 `act`、延迟界面的 `wait_for`、超时即停、取消响应与
+动画稳定检测、指针命中元数据、红色准星像素、原始帧等待隔离、逐动作因果 transition、
+语义证据与纯视觉变化区分、有界状态回放、profile 清理与 stdio MCP 握手；Swift 测试编译
 `computer-use.swift`，验证缺少 `--isolated-guest` 时启动失败，运行安全/取消自检，并验证
 带该参数时的 MCP 握手。

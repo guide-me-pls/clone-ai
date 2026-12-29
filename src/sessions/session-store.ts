@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 interface DeletedConversation {
@@ -11,6 +11,7 @@ interface DeletedConversation {
 interface SessionIndex {
   deletedRunIds: string[];
   deletedConversations: DeletedConversation[];
+  pinnedConversationIds: string[];
 }
 
 /**
@@ -30,19 +31,19 @@ export class SessionStore {
   }
 
   async isDeleted(runId: string): Promise<boolean> {
-    return (await this.index()).deletedRunIds.includes(runId);
+    return this.exclusive(async () => (await this.index()).deletedRunIds.includes(runId));
   }
 
   async deletedRunIds(): Promise<Set<string>> {
-    return new Set((await this.index()).deletedRunIds);
+    return this.exclusive(async () => new Set((await this.index()).deletedRunIds));
   }
 
   async isConversationDeleted(id: string): Promise<boolean> {
-    return (await this.index()).deletedConversations.some((entry) => entry.id === id);
+    return this.exclusive(async () => (await this.index()).deletedConversations.some((entry) => entry.id === id));
   }
 
   async deletedConversations(): Promise<DeletedConversation[]> {
-    return (await this.index()).deletedConversations;
+    return this.exclusive(async () => (await this.index()).deletedConversations);
   }
 
   /**
@@ -54,40 +55,78 @@ export class SessionStore {
    * 同一步一起移除，并记录随之移除的 id，使恢复能精确还原这些。
    */
   async deleteConversation(id: string, childRunIds: string[], now = new Date().toISOString()): Promise<void> {
-    const index = await this.index();
-    if (index.deletedConversations.some((entry) => entry.id === id)) return;
-    const merged = new Set([...index.deletedRunIds, ...childRunIds]);
-    await this.write({
-      deletedRunIds: [...merged],
-      deletedConversations: [...index.deletedConversations, { id, childRunIds: [...childRunIds], at: now }],
+    await this.exclusive(async () => {
+      const index = await this.index();
+      if (index.deletedConversations.some((entry) => entry.id === id)) return;
+      // Only remember children that this conversation hide actually removes.
+      // A run hidden separately before its conversation must stay hidden when
+      // the conversation is later restored.
+      // 只记录本次隐藏对话真正新增隐藏的子项。此前被单独隐藏的 Run 在恢复对话时必须保持隐藏。
+      const alreadyDeleted = new Set(index.deletedRunIds);
+      const addedChildRunIds = childRunIds.filter((runId, position) => !alreadyDeleted.has(runId) && childRunIds.indexOf(runId) === position);
+      await this.write({
+        deletedRunIds: [...index.deletedRunIds, ...addedChildRunIds],
+        deletedConversations: [...index.deletedConversations, { id, childRunIds: addedChildRunIds, at: now }],
+        pinnedConversationIds: index.pinnedConversationIds,
+      });
     });
   }
 
   /** Restore a conversation and the runs that were hidden with it. 恢复对话以及随它隐藏的 Run。 */
   async restoreConversation(id: string): Promise<void> {
-    const index = await this.index();
-    const entry = index.deletedConversations.find((item) => item.id === id);
-    if (entry === undefined) return;
-    const freed = new Set(entry.childRunIds);
-    await this.write({
-      deletedRunIds: index.deletedRunIds.filter((runId) => !freed.has(runId)),
-      deletedConversations: index.deletedConversations.filter((item) => item.id !== id),
+    await this.exclusive(async () => {
+      const index = await this.index();
+      const entry = index.deletedConversations.find((item) => item.id === id);
+      if (entry === undefined) return;
+      const freed = new Set(entry.childRunIds);
+      await this.write({
+        deletedRunIds: index.deletedRunIds.filter((runId) => !freed.has(runId)),
+        deletedConversations: index.deletedConversations.filter((item) => item.id !== id),
+        pinnedConversationIds: index.pinnedConversationIds,
+      });
     });
   }
 
   async delete(runId: string): Promise<void> {
-    const index = await this.index();
-    if (index.deletedRunIds.includes(runId)) {
-      return;
-    }
-    await this.write({ deletedRunIds: [...index.deletedRunIds, runId], deletedConversations: index.deletedConversations });
+    await this.exclusive(async () => {
+      const index = await this.index();
+      if (index.deletedRunIds.includes(runId)) {
+        return;
+      }
+      await this.write({
+        deletedRunIds: [...index.deletedRunIds, runId],
+        deletedConversations: index.deletedConversations,
+        pinnedConversationIds: index.pinnedConversationIds,
+      });
+    });
   }
 
   /** Bring a deleted session back to the conversation list. 把已删除的会话恢复到会话列表。 */
   async restore(runId: string): Promise<void> {
-    const index = await this.index();
-    if (!index.deletedRunIds.includes(runId)) return;
-    await this.write({ deletedRunIds: index.deletedRunIds.filter((id) => id !== runId), deletedConversations: index.deletedConversations });
+    await this.exclusive(async () => {
+      const index = await this.index();
+      if (!index.deletedRunIds.includes(runId)) return;
+      await this.write({
+        deletedRunIds: index.deletedRunIds.filter((id) => id !== runId),
+        deletedConversations: index.deletedConversations,
+        pinnedConversationIds: index.pinnedConversationIds,
+      });
+    });
+  }
+
+  async pinnedConversationIds(): Promise<Set<string>> {
+    return this.exclusive(async () => new Set((await this.index()).pinnedConversationIds));
+  }
+
+  async setConversationPinned(id: string, pinned: boolean): Promise<void> {
+    await this.exclusive(async () => {
+      const index = await this.index();
+      const next = new Set(index.pinnedConversationIds);
+      if (pinned) next.add(id);
+      else next.delete(id);
+      if (next.size === index.pinnedConversationIds.length && [...next].every((value) => index.pinnedConversationIds.includes(value))) return;
+      await this.write({ ...index, pinnedConversationIds: [...next] });
+    });
   }
 
   private async index(): Promise<SessionIndex> {
@@ -105,22 +144,33 @@ export class SessionStore {
               return [{ id: value.id, childRunIds: children, at: value.at }];
             })
           : [],
+        pinnedConversationIds: Array.isArray(parsed.pinnedConversationIds)
+          ? parsed.pinnedConversationIds.filter((id): id is string => typeof id === "string")
+          : [],
       };
     } catch (error: unknown) {
       if (isMissingFile(error)) {
-        return { deletedRunIds: [], deletedConversations: [] };
+        return { deletedRunIds: [], deletedConversations: [], pinnedConversationIds: [] };
       }
       throw error;
     }
   }
 
   private async write(index: SessionIndex): Promise<void> {
-    const write = this.#writes.then(async () => {
-      await mkdir(dirname(this.#path), { recursive: true });
-      await writeFile(this.#path, `${JSON.stringify(index, null, 2)}\n`, "utf8");
-    });
-    this.#writes = write.then(() => undefined, () => undefined);
-    await write;
+    await mkdir(dirname(this.#path), { recursive: true });
+    const temporary = `${this.#path}.${process.pid}.${Date.now()}.tmp`;
+    await writeFile(temporary, `${JSON.stringify(index, null, 2)}\n`, "utf8");
+    await rename(temporary, this.#path);
+  }
+
+  /**
+   * Serialize a whole read-modify-write operation, not only the final write.
+   * 串行化整个读改写操作，而不只是最后一步写文件。
+   */
+  private exclusive<T>(operation: () => Promise<T>): Promise<T> {
+    const next = this.#writes.then(operation, operation);
+    this.#writes = next.then(() => undefined, () => undefined);
+    return next;
   }
 }
 

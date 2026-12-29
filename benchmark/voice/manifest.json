@@ -3,6 +3,31 @@
   "name": "clone-ai-voice-input",
   "version": "2026-12-28.voice.1",
   "split": "development",
+  "splitRule": "historical probe cases are the fixed regression baseline; self-designed and daily cases form the rotating coverage pool",
+  "fixed": [
+    "zh-doc-translate-pdf",
+    "zh-clone-ai-mcp",
+    "en-clone-ai-github",
+    "mixed-doc-translate-pdf"
+  ],
+  "rotating": [
+    "zh-api-codex",
+    "zh-claude-code-main",
+    "zh-short-github",
+    "zh-daily-meeting",
+    "zh-pdf-api",
+    "zh-deepseek-mcp",
+    "zh-workbuddy-doc",
+    "zh-codex-claude",
+    "en-mcp-api",
+    "en-deepseek-pdf",
+    "en-codex-doc",
+    "en-daily-reminder",
+    "mixed-clone-ai-github",
+    "mixed-mcp-api",
+    "mixed-deepseek-codex",
+    "mixed-claude-workbuddy"
+  ],
   "source": "macOS dictation pipeline eval: SFSpeechRecognizer preview plus local MLX Whisper final pass; audio synthesized locally with say and afconvert",
   "cases": [
     {

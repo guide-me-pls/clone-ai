@@ -1,16 +1,43 @@
 import AppKit
 import AVFoundation
+import Carbon.HIToolbox
 import Darwin
 import Foundation
 import UniformTypeIdentifiers
 import WebKit
 
-final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, NSToolbarDelegate {
+/**
+ * WKWebView that lets the window be dragged from its top lanes. With
+ * .fullSizeContentView the page covers the title bar and WKWebView reports
+ * mouseDownCanMoveWindow = false, so the blank 15 pt strip across the top (and
+ * the sidebar's traffic-light lane) would otherwise swallow every drag.
+ *
+ * 从顶部空白区拖动窗口的 WKWebView。.fullSizeContentView 下网页盖住了标题栏，而
+ * WKWebView 的 mouseDownCanMoveWindow 为 false；否则顶部 15 pt 空白条与侧栏的交通灯区
+ * 会把所有拖动都吃掉，窗口就拖不动了。
+ */
+final class DragAwareWebView: WKWebView {
+    override func mouseDown(with event: NSEvent) {
+        let height = window?.frame.height ?? bounds.height
+        let fromTop = height - event.locationInWindow.y
+        let sidebarLane = event.locationInWindow.x <= 220 && fromTop <= 44
+        if fromTop <= 15 || sidebarLane {
+            window?.performDrag(with: event)
+            return
+        }
+        super.mouseDown(with: event)
+    }
+}
+
+final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     private static let showWindowNotification = Notification.Name("ai.clone.desktop.show-window")
     private var window: NSWindow!
     private var webView: WKWebView!
-    private var navigationControl: NSSegmentedControl!
-    private let navigationItemIdentifier = NSToolbarItem.Identifier("CloneAINavigation")
+    private var statusItem: NSStatusItem?
+    private var globalHotKeyRef: EventHotKeyRef?
+    private var globalHotKeyHandlerRef: EventHandlerRef?
+    private static let globalHotKeySignature: OSType = 0x434C4E45
+    private static let globalHotKeyID: UInt32 = 1
     private let navigationTitles = ["对话", "定时任务", "工作台", "Agent", "记忆", "设置"]
     private var startupView: NSView!
     private var startupTitle: NSTextField!
@@ -136,6 +163,8 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
         installSignalHandlers()
         installDeveloperReloadWatcher()
         installMenu()
+        installStatusItem()
+        installGlobalHotKey()
         let webConfiguration = WKWebViewConfiguration()
         webConfiguration.userContentController.add(self, name: "cloneNavigation")
         webConfiguration.userContentController.add(self, name: "cloneFolderPicker")
@@ -143,6 +172,7 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
         webConfiguration.userContentController.add(self, name: "cloneVoice")
         webConfiguration.userContentController.addUserScript(WKUserScript(
             source: """
+            document.documentElement.classList.add("native-shell");
             window.CloneNative = {
               available: true,
               chooseDirectory: (purpose = "workspace") => window.webkit.messageHandlers.cloneFolderPicker.postMessage({
@@ -258,7 +288,7 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true
         ))
-        webView = WKWebView(frame: .zero, configuration: webConfiguration)
+        webView = DragAwareWebView(frame: .zero, configuration: webConfiguration)
         let voice = CloneVoiceInput()
         voice.onEvent = { [weak self] event in
             self?.publishVoiceEvent(event)
@@ -283,17 +313,22 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
         webView.uiDelegate = self
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1240, height: 820),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.title = developerRoot == nil ? "Clone AI" : "Clone AI · Dev"
         window.minSize = NSSize(width: 720, height: 520)
         window.isReleasedWhenClosed = false
+        // There is no toolbar: the sidebar owns navigation and runs to the
+        // window's top edge, so the title bar is transparent and only the
+        // traffic lights sit above the page.
+        // 没有工具栏：导航归侧栏所有并与窗口顶部齐平，标题栏透明，顶部只留交通灯。
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
         startupView = makeStartupView()
         window.contentView = startupView
         window.center()
-        installToolbar()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         showMessage(title: "正在启动 Clone AI", detail: "正在启动本地运行时，请稍候。")
@@ -319,12 +354,31 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
 
     @objc private func showExistingWindow(_ notification: Notification) {
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.window != nil else { return }
-            if !self.window.isVisible {
-                self.window.makeKeyAndOrderFront(nil)
-            }
-            NSApp.activate(ignoringOtherApps: true)
+            self?.presentMainWindow()
         }
+    }
+
+    /**
+     * Bring the work surface back from a closed window, the Dock or the menu
+     * bar status item. The window is retained after close, so this only has to
+     * undo minimization/hiding and activate the app.
+     * 从关闭的窗口、Dock 或菜单栏状态项恢复工作台。窗口关闭后仍被保留，因此这里只需
+     * 取消最小化/隐藏并激活应用。
+     */
+    private func presentMainWindow() {
+        guard let mainWindow = window else { return }
+        if mainWindow.isMiniaturized {
+            mainWindow.deminiaturize(nil)
+        }
+        if NSApp.isHidden {
+            NSApp.unhide(nil)
+        }
+        mainWindow.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    @objc private func showWindowFromStatusItem(_ sender: NSMenuItem) {
+        presentMainWindow()
     }
 
     // Closing the window hides the work surface, not the local runtime. The
@@ -332,10 +386,7 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag {
-            window.makeKeyAndOrderFront(nil)
-        }
-        NSApp.activate(ignoringOtherApps: true)
+        presentMainWindow()
         return true
     }
 
@@ -375,57 +426,8 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
         return .terminateNow
     }
 
-    private func installToolbar() {
-        navigationControl = NSSegmentedControl(
-            labels: navigationTitles,
-            trackingMode: .selectOne,
-            target: self,
-            action: #selector(navigateFromToolbar(_:))
-        )
-        navigationControl.segmentStyle = .rounded
-        navigationControl.controlSize = .large
-        navigationControl.font = NSFont.systemFont(ofSize: 12, weight: .medium)
-        let widths: [CGFloat] = [68, 92, 78, 68, 68]
-        for (index, width) in widths.enumerated() {
-            navigationControl.setWidth(width, forSegment: index)
-        }
-        navigationControl.selectedSegment = selectedNavigationIndex
-
-        let toolbar = NSToolbar(identifier: "CloneAIMainToolbar")
-        toolbar.delegate = self
-        toolbar.displayMode = .iconOnly
-        toolbar.allowsUserCustomization = false
-        toolbar.autosavesConfiguration = false
-        window.toolbarStyle = .unified
-        window.titleVisibility = .hidden
-        window.toolbar = toolbar
-    }
-
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.flexibleSpace, navigationItemIdentifier, .flexibleSpace]
-    }
-
-    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.flexibleSpace, navigationItemIdentifier]
-    }
-
-    func toolbar(
-        _ toolbar: NSToolbar,
-        itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
-        willBeInsertedIntoToolbar flag: Bool
-    ) -> NSToolbarItem? {
-        guard itemIdentifier == navigationItemIdentifier else { return nil }
-        let item = NSToolbarItem(itemIdentifier: itemIdentifier)
-        item.view = navigationControl
-        item.label = "导航"
-        item.paletteLabel = "主导航"
-        item.toolTip = "在对话、定时任务、Agent、记忆和设置之间切换"
-        item.visibilityPriority = .high
-        return item
-    }
-
-    @objc private func navigateFromToolbar(_ sender: NSSegmentedControl) {
-        navigate(to: sender.selectedSegment)
+    func applicationWillTerminate(_ notification: Notification) {
+        uninstallGlobalHotKey()
     }
 
     @objc private func navigateFromMenu(_ sender: NSMenuItem) {
@@ -437,7 +439,6 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
         // navigation callback from an earlier request.
         // 正在新建任务时，旧请求里迟到的导航回调不能把它替换掉。
         selectedNavigationIndex = 0
-        navigationControl?.selectedSegment = 0
         guard pageReady else {
             pendingNavigationIndex = 0
             return
@@ -456,7 +457,6 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
     private func navigate(to index: Int) {
         guard navigationTitles.indices.contains(index) else { return }
         selectedNavigationIndex = index
-        navigationControl?.selectedSegment = index
         guard pageReady else {
             pendingNavigationIndex = index
             return
@@ -506,7 +506,6 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
                 let previewSection = String(argument.dropFirst(previewPrefix.count))
                 let index = ["schedules", "workbench", "agents", "memory", "settings"].firstIndex(of: previewSection).map { $0 + 1 } ?? 0
                 selectedNavigationIndex = index
-                navigationControl?.selectedSegment = index
                 targetIndex = index
             }
             if let pending = pendingNavigationIndex {
@@ -539,7 +538,6 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
         default: index = 0
         }
         selectedNavigationIndex = index
-        navigationControl?.selectedSegment = index
     }
 
     private func handleFolderPickerMessage(_ message: WKScriptMessage) {
@@ -1163,7 +1161,7 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
         restartScheduled = false
         restartAttempts = 0
         lastExitSummary = ""
-        webView.frame = window.contentLayoutRect
+        webView.frame = window.contentView?.bounds ?? NSRect(origin: .zero, size: window.frame.size)
         window.contentView = webView
         webView.load(URLRequest(url: url))
         startHealthMonitor()
@@ -1389,7 +1387,7 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
             restartAttempts = 0
             lastExitSummary = ""
             sidecarStderr = ""
-            webView.frame = window.contentLayoutRect
+            webView.frame = window.contentView?.bounds ?? NSRect(origin: .zero, size: window.frame.size)
             window.contentView = webView
             webView.load(URLRequest(url: url))
             startHealthMonitor()
@@ -1591,6 +1589,116 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
         NSApp.windowsMenu = windowMenu
 
         NSApp.mainMenu = bar
+    }
+
+    /**
+     * The menu bar status item keeps the resident app reachable after its
+     * window is closed. Show Window reuses the same presentation path as the
+     * Dock reopen; Quit goes through NSApp.terminate so the delegate still
+     * detaches a launchd-owned resident daemon instead of killing it.
+     * 菜单栏状态项让常驻应用在窗口关闭后仍可访问。“显示窗口”复用与 Dock 重新打开相同
+     * 的呈现路径；“退出”走 NSApp.terminate，因此委托仍会断开由 launchd 托管的常驻
+     * Daemon，而不是将其杀死。
+     */
+    private func installStatusItem() {
+        guard statusItem == nil else { return }
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let button = item.button {
+            if let image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: "Clone AI") {
+                image.isTemplate = true
+                button.image = image
+                button.imagePosition = .imageOnly
+            } else {
+                button.title = "Clone AI"
+            }
+            button.toolTip = "Clone AI"
+        }
+        let menu = NSMenu(title: "Clone AI")
+        let show = NSMenuItem(title: "显示窗口", action: #selector(showWindowFromStatusItem(_:)), keyEquivalent: "")
+        show.target = self
+        menu.addItem(show)
+        menu.addItem(.separator())
+        let quit = NSMenuItem(title: "退出 Clone AI", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        quit.target = NSApp
+        menu.addItem(quit)
+        item.menu = menu
+        statusItem = item
+    }
+
+    /**
+     * Register Command+Shift+Space with Carbon so the resident window can be
+     * summoned from any app without Accessibility permission. Registration is
+     * best-effort: a conflicting shortcut leaves the app running without a
+     * global hotkey instead of crashing.
+     * 用 Carbon 注册 Command+Shift+Space，使常驻窗口无需辅助功能权限即可从任意应用
+     * 唤起。注册是尽力而为：快捷键冲突时应用继续运行、只是没有全局快捷键，不会崩溃。
+     */
+    private func installGlobalHotKey() {
+        guard globalHotKeyRef == nil, globalHotKeyHandlerRef == nil else { return }
+        var eventType = EventTypeSpec(
+            eventClass: OSType(kEventClassKeyboard),
+            eventKind: UInt32(kEventHotKeyPressed)
+        )
+        let userData = Unmanaged.passUnretained(self).toOpaque()
+        let handlerStatus = InstallEventHandler(
+            GetApplicationEventTarget(),
+            { _, event, userData -> OSStatus in
+                guard let userData else { return OSStatus(eventNotHandledErr) }
+                let desktop = Unmanaged<CloneAIDesktop>.fromOpaque(userData).takeUnretainedValue()
+                var hotKeyID = EventHotKeyID()
+                let parameterStatus = GetEventParameter(
+                    event,
+                    EventParamName(kEventParamDirectObject),
+                    EventParamType(typeEventHotKeyID),
+                    nil,
+                    MemoryLayout<EventHotKeyID>.size,
+                    nil,
+                    &hotKeyID
+                )
+                guard parameterStatus == noErr,
+                      hotKeyID.signature == CloneAIDesktop.globalHotKeySignature,
+                      hotKeyID.id == CloneAIDesktop.globalHotKeyID else {
+                    return OSStatus(eventNotHandledErr)
+                }
+                DispatchQueue.main.async {
+                    desktop.presentMainWindow()
+                }
+                return noErr
+            },
+            1,
+            &eventType,
+            userData,
+            &globalHotKeyHandlerRef
+        )
+        guard handlerStatus == noErr else {
+            globalHotKeyHandlerRef = nil
+            return
+        }
+        var hotKeyRef: EventHotKeyRef?
+        let registerStatus = RegisterEventHotKey(
+            UInt32(kVK_Space),
+            UInt32(cmdKey | shiftKey),
+            EventHotKeyID(signature: Self.globalHotKeySignature, id: Self.globalHotKeyID),
+            GetApplicationEventTarget(),
+            0,
+            &hotKeyRef
+        )
+        guard registerStatus == noErr, let hotKeyRef else {
+            uninstallGlobalHotKey()
+            return
+        }
+        globalHotKeyRef = hotKeyRef
+    }
+
+    private func uninstallGlobalHotKey() {
+        if let globalHotKeyRef {
+            UnregisterEventHotKey(globalHotKeyRef)
+        }
+        globalHotKeyRef = nil
+        if let globalHotKeyHandlerRef {
+            RemoveEventHandler(globalHotKeyHandlerRef)
+        }
+        globalHotKeyHandlerRef = nil
     }
 
     private func installSignalHandlers() {

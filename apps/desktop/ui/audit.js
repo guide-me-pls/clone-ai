@@ -14,7 +14,27 @@
     waiting_approval: ["等待审批", "warn"], waiting_review: ["等待复核", "warn"], created: ["已创建", "mute"],
   };
   const STAGE = { none: "无", planning: "规划", policy: "策略", execution: "执行", verification: "验证", cancelled: "取消", unknown: "未记录" };
+  const FAILURE_CATEGORY = {
+    launch_failed: "启动失败",
+    timeout: "超时",
+    aborted: "已中止",
+    nonzero_exit: "进程异常退出",
+    no_artifact: "未生成产物",
+    missing_credential: "缺少凭据",
+    missing_input: "缺少输入",
+    permission_denied: "权限不足",
+    network: "网络错误",
+    partial_side_effect: "部分生效",
+    unexpected_side_effect: "意外改动",
+    recovery_blocked: "无法安全恢复",
+    budget_exceeded: "超出预算",
+    no_progress: "没有进展",
+    unknown: "未知原因",
+  };
   const OUTCOME = { allowed: ["允许", "ok"], approval_required: ["需审批", "warn"], denied: ["拒绝", "bad"] };
+  const PROVIDER_LABEL = { native: "内置 Agent" };
+  const failureCategoryLabel = (category) => (typeof category === "string" && category.length > 0 ? FAILURE_CATEGORY[category] ?? category : undefined);
+  const providerLabel = (id) => (typeof id === "string" && id.length > 0 ? PROVIDER_LABEL[id] ?? id : id);
   const state = {
     data: null, turns: [], view: "overview", status: "all", provider: "all", query: "", showDeleted: true,
     selected: null, loading: false, error: null, raw: false, traces: new Map(),
@@ -250,6 +270,12 @@
     return `<div class="au-stat ${tone ? `au-stat-${tone}` : ""}"><span>${esc(label)}</span><strong>${esc(value)}</strong>${detail ? `<small>${esc(detail)}</small>` : ""}</div>`;
   }
 
+  const activeProviderIds = () => {
+    const ids = state.data?.activeProviders;
+    return Array.isArray(ids) ? ids : ["native"];
+  };
+  const isActiveProvider = (id) => activeProviderIds().includes(id);
+
   /* ---------- views ---------- */
   function overview() {
     const s = state.data.summary;
@@ -257,10 +283,10 @@
       return `<div class="au-empty-panel"><b>还没有运行记录</b><p>发起一个任务后，这里会出现通过率、耗时、失败阶段与网关费用。你也可以先查看云舟回合。</p><button type="button" class="au-btn" data-au-view="turns">查看云舟回合</button></div>`;
     }
     const failed = s.byStatus.failed ?? 0;
-    const providerRows = Object.entries(s.byProvider).map(([id, p]) => {
+    const providerRows = Object.entries(s.byProvider).filter(([id]) => isActiveProvider(id)).map(([id, p]) => {
       const done = p.completed + p.failed;
       const rate = done ? p.completed / done : null;
-      return `<tr><td><b>${esc(id)}</b></td><td>${p.runs}</td><td><span class="au-ratebar"><i style="width:${(rate ?? 0) * 100}%"></i></span> ${pct(rate)}</td><td>${p.failed}</td><td>${ms(p.medianDurationMs)}</td><td>${usd(p.costUsd)}</td><td>${p.gatewayErrors ? badge(`${p.gatewayErrors} 个网关错误`, "bad") : "—"}</td></tr>`;
+      return `<tr><td><b>${esc(providerLabel(id))}</b></td><td>${p.runs}</td><td><span class="au-ratebar"><i style="width:${(rate ?? 0) * 100}%"></i></span> ${pct(rate)}</td><td>${p.failed}</td><td>${ms(p.medianDurationMs)}</td><td>${usd(p.costUsd)}</td><td>${p.gatewayErrors ? badge(`${p.gatewayErrors} 个网关错误`, "bad") : "—"}</td></tr>`;
     }).join("");
     return `
       <div class="au-stats">
@@ -275,31 +301,32 @@
       <div class="au-grid">
         <section class="au-card"><h4>最近 14 天</h4>${dayChart(s.byDay)}</section>
         <section class="au-card"><h4>失败发生在哪一步</h4>${hbars(s.byFailureStage, STAGE)}<p class="au-note">规划→策略→执行→验证。「未记录」表示 Journal 里没有留下原因。</p></section>
-        <section class="au-card"><h4>失败类别</h4>${hbars(s.byFailureCategory)}</section>
-        <section class="au-card au-wide"><h4>各 Agent 工具对比</h4>${providerRows ? `<table class="au-table"><thead><tr><th>工具</th><th>运行</th><th>成功率</th><th>失败</th><th>中位耗时</th><th>费用</th><th>网关</th></tr></thead><tbody>${providerRows}</tbody></table>` : `<p class="au-empty">还没有执行记录。</p>`}<p class="au-note">费用与网关错误来自 Magpie，按时间窗口关联到执行，是推断而非精确归因。</p></section>
+        <section class="au-card"><h4>失败类别</h4>${hbars(s.byFailureCategory, FAILURE_CATEGORY)}</section>
+        <section class="au-card au-wide"><h4>各 Agent 工具对比</h4>${providerRows ? `<table class="au-table"><thead><tr><th>工具</th><th>运行</th><th>成功率</th><th>失败</th><th>中位耗时</th><th>费用</th><th>网关</th></tr></thead><tbody>${providerRows}</tbody></table>` : `<p class="au-empty">当前 Agent 工具还没有执行记录。</p>`}<p class="au-note">费用与网关错误来自 Magpie，按时间窗口关联到执行，是推断而非精确归因。</p></section>
       </div>`;
   }
 
   function runRow(r) {
     const why = r.outcome.reason && r.status !== "completed"
-      ? `<span class="au-run-reason"><b>${esc(STAGE[r.outcome.failureStage] ?? r.outcome.failureStage)}${r.outcome.failureCategory ? ` · ${esc(r.outcome.failureCategory)}` : ""}</b>${esc(r.outcome.reason.slice(0, 180))}</span>`
+      ? `<span class="au-run-reason"><b>${esc(STAGE[r.outcome.failureStage] ?? r.outcome.failureStage)}${r.outcome.failureCategory ? ` · ${esc(failureCategoryLabel(r.outcome.failureCategory))}` : ""}</b>${esc(r.outcome.reason.slice(0, 180))}</span>`
       : "";
     const label = r.label ? badge(r.label.verdict === "pass" ? "人工：合格" : "人工：不合格", r.label.verdict === "pass" ? "ok" : "bad") : "";
     return `<button type="button" class="au-run-item${r.runId === state.selected ? " is-selected" : ""}${r.deleted ? " is-deleted" : ""}" data-au-run="${esc(r.runId)}"${r.runId === state.selected ? ' aria-current="true"' : ""}>
       <span class="au-run-title">${esc(r.taskTitle || r.objective || r.runId.slice(0, 8))}</span>
       ${statusBadge(r.status)}${why}
-      <span class="au-run-foot"><span>${esc(providersOf(r).join(", ") || "—")}</span><span>${ms(r.durationMs)}</span><span>${usd(costOf(r))}</span><time>${stamp(r.createdAt)}</time>${r.deleted ? badge("已删除", "mute") : ""}${label}</span>
+      <span class="au-run-foot"><span>${esc(providersOf(r).map(providerLabel).join(", ") || "—")}</span><span>${ms(r.durationMs)}</span><span>${usd(costOf(r))}</span><time>${stamp(r.createdAt)}</time>${r.deleted ? badge("已删除", "mute") : ""}${label}</span>
     </button>`;
   }
 
   function runs() {
+    if (state.provider !== "all" && !isActiveProvider(state.provider)) state.provider = "all";
     const list = filtered();
-    const providers = [...new Set(records().flatMap(providersOf))];
+    const providers = [...new Set(records().flatMap(providersOf))].filter(isActiveProvider);
     const chips = [["all", "全部"], ["failed", "失败"], ["completed", "完成"], ["review", "待复核"], ["active", "进行中"]]
       .map(([v, l]) => `<button type="button" class="au-chip${state.status === v ? " is-on" : ""}" data-au-status="${v}">${l}</button>`).join("");
     const selected = records().find((r) => r.runId === state.selected);
     return `<div class="au-toolbar">${chips}
-        <select data-au-provider aria-label="按工具筛选"><option value="all">所有工具</option>${providers.map((p) => `<option value="${esc(p)}"${state.provider === p ? " selected" : ""}>${esc(p)}</option>`).join("")}</select>
+        <select data-au-provider aria-label="按工具筛选"><option value="all">所有工具</option>${providers.map((p) => `<option value="${esc(p)}"${state.provider === p ? " selected" : ""}>${esc(providerLabel(p))}</option>`).join("")}</select>
         <input type="search" data-au-query placeholder="搜索任务、原因、Run ID" value="${esc(state.query)}" />
         <label class="au-check"><input type="checkbox" data-au-deleted ${state.showDeleted ? "checked" : ""}/> 含已删除</label></div>
       <div class="au-split"><div class="au-list" role="list">${list.length ? list.map(runRow).join("") : `<p class="au-empty">没有符合条件的运行记录。</p>`}</div>
@@ -324,11 +351,11 @@
     return r.executions.map((e) => {
       const u = e.gatewayUsage;
       const tone = e.outcome === "failed" ? "bad" : e.outcome === "completed" ? "ok" : "info";
-      return `<div class="au-exec"><div class="au-exec-head"><b>${esc(e.providerId ?? "?")}</b><span>${esc(e.agentId ?? "")}${e.workOrderId ? ` · ${esc(e.workOrderId)}` : ""} · 步骤 ${esc(e.stepId)}</span>${badge(e.outcome === "failed" ? "失败" : e.outcome === "completed" ? "完成" : "未结束", tone)}<em>${ms(e.durationMs)}</em></div>
+      return `<div class="au-exec"><div class="au-exec-head"><b>${esc(providerLabel(e.providerId) ?? "?")}</b><span>${esc(e.agentId ?? "")}${e.workOrderId ? ` · ${esc(e.workOrderId)}` : ""} · 步骤 ${esc(e.stepId)}</span>${badge(e.outcome === "failed" ? "失败" : e.outcome === "completed" ? "完成" : "未结束", tone)}<em>${ms(e.durationMs)}</em></div>
         <div class="au-bar"><i class="au-fill-${tone}" style="width:${Math.max(3, ((e.durationMs ?? 0) / total) * 100)}%"></i></div>
         <div class="au-chips"><span>${e.progressEvents} 条进度</span>${e.usage ? `<span>精确用量 ${num(e.usage.inputTokens ?? 0)}↑ ${num(e.usage.outputTokens ?? 0)}↓ tokens</span>${e.usage.modelCalls !== undefined ? `<span>${e.usage.modelCalls} 次模型调用</span>` : ""}` : ""}${u ? `<span>${u.calls} 次模型调用</span><span>${num(u.inputTokens)}↑ ${num(u.outputTokens)}↓ tokens</span><span>${usd(u.costUsd)}</span><span>${esc(u.models.join(", "))}</span><span title="网关无法确认请求属于哪个 Run">按时间窗口推断</span>` : `<span>无网关数据</span>`}</div>
         ${toolCalls(e.tools)}
-        ${e.failure ? `<div class="au-callout au-callout-bad"><b>${esc(e.failure.category ?? "失败")}</b>${e.failure.exitCode != null ? ` · 退出码 ${esc(e.failure.exitCode)}` : ""}<pre>${esc(e.failure.message)}</pre></div>` : ""}
+        ${e.failure ? `<div class="au-callout au-callout-bad"><b>${esc(failureCategoryLabel(e.failure.category) ?? "失败")}</b>${e.failure.exitCode != null ? ` · 退出码 ${esc(e.failure.exitCode)}` : ""}<pre>${esc(e.failure.message)}</pre></div>` : ""}
         ${u?.errorSamples?.length ? `<div class="au-callout au-callout-warn"><b>网关返回的错误（${u.errors}）</b>${u.errorSamples.map((x) => `<pre>${esc(x.status)} ${esc(x.model ?? "")}\n${esc(x.message)}</pre>`).join("")}</div>` : ""}</div>`;
     }).join("");
   }
@@ -383,7 +410,7 @@
     return `<ul class="au-dispatch">${rows.map((row) => `<li>
       <time>${stamp(row.at)}</time>
       <b>${esc(row.agent)}</b>
-      <span>Provider ${esc(row.provider)} · 步骤 ${esc(row.stepId)} · 依据：${esc(row.source)}</span>
+      <span>Provider ${esc(providerLabel(row.provider))} · 步骤 ${esc(row.stepId)} · 依据：${esc(row.source)}</span>
       ${row.reason ? `<small>${esc(row.reason)}</small>` : ""}
     </li>`).join("")}</ul>`;
   }
@@ -415,7 +442,7 @@
 
   function detail(r) {
     const reason = r.status !== "completed" && r.outcome.reason
-      ? `<div class="au-callout au-callout-bad"><b>为什么没成功</b> · 阶段：${esc(STAGE[r.outcome.failureStage] ?? r.outcome.failureStage)}${r.outcome.failureCategory ? ` · 类别：${esc(r.outcome.failureCategory)}` : ""}<pre>${esc(r.outcome.reason)}</pre></div>` : "";
+      ? `<div class="au-callout au-callout-bad"><b>为什么没成功</b> · 阶段：${esc(STAGE[r.outcome.failureStage] ?? r.outcome.failureStage)}${r.outcome.failureCategory ? ` · 类别：${esc(failureCategoryLabel(r.outcome.failureCategory))}` : ""}<pre>${esc(r.outcome.reason)}</pre></div>` : "";
     const evidence = r.evidence.length ? r.evidence.map((e) => `<li>${badge(e.kind, "info")} ${esc(e.locator ?? "")} <small>${esc((e.summary ?? "").slice(0, 160))}</small></li>`).join("") : `<li class="au-empty">没有证据。</li>`;
     const plan = r.plan.map((p) => {
       const scopes = (p.scopes ?? []).map((s) => `${s.domain}:${s.access} ${s.resource}`).join("、");
@@ -452,7 +479,7 @@
       : `<p class="au-empty">没有发现需要改动的地方。</p>`;
     const actions = review.actions.length
       ? `<div class="au-actions-list">${review.actions.map((action) => `<div class="au-action${action.appliedAt ? " is-applied" : ""}">
-          <div><b>${esc(action.title)}</b>${action.reason ? `<span>${esc(action.reason)}</span>` : ""}<small>${esc(action.kind)}${action.providerId ? ` · ${esc(action.providerId)}` : ""} · ${action.from === undefined ? "默认" : esc(action.from)} → <code>${esc(action.value)}</code></small></div>
+          <div><b>${esc(action.title)}</b>${action.reason ? `<span>${esc(action.reason)}</span>` : ""}<small>${esc(action.kind)}${action.providerId ? ` · ${esc(providerLabel(action.providerId))}` : ""} · ${action.from === undefined ? "默认" : esc(action.from)} → <code>${esc(action.value)}</code></small></div>
           <div class="au-actions">${action.appliedAt
             ? `<span class="au-applied-mark">已应用</span><button type="button" class="au-btn" data-au-revert="${esc(action.id)}">撤销</button>`
             : `<button type="button" class="au-btn au-btn-primary" data-au-apply="${esc(action.id)}">应用</button>`}</div>
@@ -512,7 +539,7 @@
       </div>
       <p class="au-note">这里的评估不依赖模型打分：你对结果做「合格 / 不合格」的判定，系统把它和自己的验证结论对照。误判通过说明验证器放过了不该放过的结果，应当收紧验证标准。样本越多越可信。</p>
       <div class="au-grid">
-        <section class="au-card au-wide"><h4>待判定队列 <small>${num(queue.length)}</small></h4>${queue.length ? queue.map((r) => `<div class="au-queue"><div><b>${esc(r.taskTitle || r.runId.slice(0, 8))}</b> ${statusBadge(r.status)}<small>${esc(providersOf(r).join(", "))} · ${ms(r.durationMs)}</small></div><div class="au-actions"><button type="button" class="au-btn au-btn-ok" data-au-quick="pass" data-au-run="${esc(r.runId)}">合格</button><button type="button" class="au-btn au-btn-bad" data-au-quick="fail" data-au-run="${esc(r.runId)}">不合格</button><button type="button" class="au-btn" data-au-jump="${esc(r.runId)}">查看</button></div></div>`).join("") : `<p class="au-empty">没有待判定的运行。</p>`}</section>
+        <section class="au-card au-wide"><h4>待判定队列 <small>${num(queue.length)}</small></h4>${queue.length ? queue.map((r) => `<div class="au-queue"><div><b>${esc(r.taskTitle || r.runId.slice(0, 8))}</b> ${statusBadge(r.status)}<small>${esc(providersOf(r).map(providerLabel).join(", "))} · ${ms(r.durationMs)}</small></div><div class="au-actions"><button type="button" class="au-btn au-btn-ok" data-au-quick="pass" data-au-run="${esc(r.runId)}">合格</button><button type="button" class="au-btn au-btn-bad" data-au-quick="fail" data-au-run="${esc(r.runId)}">不合格</button><button type="button" class="au-btn" data-au-jump="${esc(r.runId)}">查看</button></div></div>`).join("") : `<p class="au-empty">没有待判定的运行。</p>`}</section>
         <section class="au-card au-wide"><h4>系统与你不一致的记录</h4>${dis.length ? dis.map((r) => `<div class="au-queue"><div><b>${esc(r.taskTitle || r.runId.slice(0, 8))}</b> ${statusBadge(r.status)} ${badge(r.label.verdict === "pass" ? "你：合格" : "你：不合格", r.label.verdict === "pass" ? "ok" : "bad")}<small>${esc(r.label.note ?? "")}</small></div><button type="button" class="au-btn" data-au-jump="${esc(r.runId)}">查看</button></div>`).join("") : `<p class="au-empty">暂无不一致。</p>`}</section>
       </div>`;
   }
@@ -872,8 +899,9 @@
     // Markdown 回复会带来看表格与代码控件；共享处理器在 app.js 且只作用于对话，审计在这里
     // 转发它们，而不是留下失效按钮。
     if ((el = pick("[data-copy-code]"))) {
-      const code = el.parentElement?.querySelector("code");
-      try { await navigator.clipboard.writeText(code?.textContent ?? ""); announce("已复制。"); } catch { announce("复制失败，请手动选中代码复制。", true); }
+      if (typeof window.copyMarkdownCode === "function") { await window.copyMarkdownCode?.(el); return; }
+      const code = el.parentElement?.querySelector("code, .md-diff__body");
+      try { await navigator.clipboard.writeText(code?.textContent ?? ""); announce("已复制。"); } catch { announce("复制失败，请重试。", true); }
       return;
     }
     if ((el = pick("[data-export-table]"))) {

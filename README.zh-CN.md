@@ -6,24 +6,23 @@
 
 [English](README.md) · **简体中文**
 
-`状态：初始 Runtime 骨架` · `许可证：MIT` · `核心：TypeScript + Node.js + Python`
+`状态：Beta` · `许可证：MIT` · `核心：TypeScript + Node.js + Python`
 
-部署：[Mac App](apps/desktop/README.zh-CN.md) · [WhatsApp 手机通道](docs/usage/mobile-whatsapp.zh-CN.md)
+部署：[桌面应用（macOS App / Windows 预览）](apps/desktop/README.zh-CN.md) · [WhatsApp 手机通道（手动配置）](docs/usage/mobile-whatsapp.zh-CN.md)
 
 **命名说明**：云舟（Cloudark）是 Clone AI 编排器的公开名称。`main-agent`、`/api/main-agent` 等内部标识符保留历史名称。
 
 ---
 
-## 当前安全边界
+## 执行与安全边界
 
-- 唯一的执行 Provider 是进程内的原生 Worker：每次工具调用都经过闸门——读取可以到达本机任何可读位置，受保护位置（凭据、浏览器档案与 Clone AI 自己的审计轨迹）除外；每个写入步骤必须携带 `files` 写 Scope，由权限引擎校验，可能需要所有者批准，且没有文件夹（包括工作区）默认可写。路径检查会解析符号链接。步骤声明的风险等级会限制它能拿到的工具——`read_only` 步骤不会获得写工具。Clone AI **不**为该 Worker 提供 OS 沙箱：它的工具就是边界。
-- 工具能力边界，而不是 OS 沙箱，才是执行契约：路径闸门、写 Scope、风险等级、审批与证据验证始终生效。测试执行与 `agent-exec` 命令保留项目正常进程环境，使仓库特定行为不被沙箱收窄。
-- 外部或不可逆动作完全无法执行。受治理的外部动作 Connector 尚未实现。
-- 无法自动核验的验收标准进入 `waiting_review`，由所有者在桌面对话或「审计与评估 → 运行记录」中查看证据并接受或拒绝。
+- 唯一的执行 Provider 是进程内的原生 Worker：每次工具调用都经过闸门——读取可以到达本机任何可读位置，受保护位置（凭据、浏览器档案与 Clone AI 自己的审计轨迹）除外；每个写入步骤必须携带 `files` 写 Scope，由权限引擎校验，可能需要所有者批准，且没有文件夹（包括工作区）默认可写。路径检查会解析符号链接。步骤声明的风险等级会限制它能拿到的工具——`read_only` 步骤不会获得写工具。执行安全由工具能力边界、路径闸门、写 Scope、风险等级、审批与证据验证共同保证。
+- 外部或不可逆动作需要精确的所有者批准与已配置的受治理动作连接器才能执行。动作连接器契约、Kernel 观测的 Receipt 路径与具体的 SMTP 邮件动作连接器已实现；日历与第三方动作集成尚未接线。
+- 无法自动核验的验收标准进入 `waiting_review`，由所有者在桌面对话或「审计与轨迹 → 运行记录」中查看证据并接受或拒绝。
 - 定时实例保存在 `schedules.sqlite3`；旧 `schedules.json` 只导入一次并保留为备份。启动后中断、结果不明的实例需要人工核对，不能自动重试。
 - 记忆与审计数据仍以本地 Markdown/SQLite 保存，未实现应用层加密或完整擦除。隐藏会话和归档记忆不等于删除数据；远程模型请求可能把相关上下文发送给服务商。
 - 任务提炼默认不提出候选：已完成任务的目标是工作单，不是记忆，提取标记记录 `count: 0`；只有 `CLONE_AI_MEMORY_MINING=all` 才会通过已配置端点运行模型提炼器并消耗一次模型调用。提炼失败会保留待重试任务，不会伪装成“没有候选”。
-- 取消会阻止旧执行者继续写入日志，并尝试停止 Worker；进程终止只是尽力而为，不能证明未隔离进程没有产生外部影响。
+- 取消会阻止旧执行者继续写入日志，并尝试停止 Worker；进程终止只是尽力而为，不能证明没有产生外部影响。
 - 涉及外部动作的任务中断或失败后不会自动重跑：工作区没有变化，也不能证明它没有产生外部动作。
 - 可选的 SMTP 日报记录持久发送状态；结果未知时应先核对邮箱，再决定重试或忽略。SMTP 接收不等于最终送达；远程 SMTP 必须使用 TLS，`reporting.json` 中的凭据仍是明文。
 - 云舟（Cloudark）不能用对话引文自行授权软件安装，也不能直接保存模型推断的目标、承诺或边界；这些结构化提议的独立用户审核尚未实现。已审核的记忆仍可在界面手动填写。
@@ -56,7 +55,7 @@ clone-ai 希望把这些持续性的工作放进一个由用户拥有的系统�
 | **机会发现** | 发现截止时间、冲突、被忽略的目标和有价值的时间窗口；提出下一步，而不在暗中执行。 |
 | **由策略治理的自主性** | 严格区分观察、推断、准备、审批、执行和验证。预测永远不是权限。 |
 | **以证据交付** | 把产物、外部效果、测试、回执或审批视为证据，而不是相信 Agent 自报的置信度。 |
-| **可替换的执行能力** | 使用独立 Agent Runtime、连接器和本地自动化，但不让其中任何一个拥有用户状态或授权。 |
+| **可替换的执行能力** | 执行留在受治理的 Worker 边界之后；进程内原生 Worker 是唯一执行 Provider，连接器与本地自动化仍在计划中。 |
 | **所有者控制的模型路由** | 维护一份有序、本地优先的 OpenAI 兼容模型 Profile 列表；只在可见输出之前的可重试失败时升级，并记录最终答复的 Profile 与每次尝试。没有隐藏价格优化器。 |
 | **上下文账本** | 把每个回合的上下文预算拆成 charter、项目指令、情境简报、记忆、技能、历史、工具与用户消息，并记录压缩前后 token。 |
 | **子 Agent 交接账本** | 完成的 Worker 把有界记录追加到 clone home 下的每工作区文件；后续子 Agent 以不可信背景数据读取，不需要消息总线，也不弄脏项目树。 |
@@ -64,15 +63,15 @@ clone-ai 希望把这些持续性的工作放进一个由用户拥有的系统�
 
 ## 它位于哪里
 
-clone-ai 位于独立 Agent Runtime、应用和工具之上。它不 Fork、嵌入或把任何一个 Runtime 当成子
-Agent。clone-ai 负责个人连续性、策略、记忆、规划和验证；被接入的 Runtime 只提供有边界的执行能力。
+clone-ai 位于应用、工具与执行 Provider 之上。它不 Fork、嵌入或把任何一个 Provider 当成子
+Agent。clone-ai 负责个人连续性、策略、记忆、规划和验证；原生 Worker 只提供有边界的执行能力。
 
 ```text
 你
   -> clone-ai：状态、规划、策略、验证
        -> 原生 Worker（进程内，逐次 Scope 校验）
-       -> 日历 / 文件 / 邮件 / 浏览器 / 应用 / API
-       -> 本地自动化和专用 Python Worker
+       -> 文件 / Git / 已配置的 MCP 服务器 / 隔离电脑操作工作区
+       -> 本地定时与维护脚本
 ```
 
 ## 执行提供方
@@ -82,15 +81,17 @@ Agent。clone-ai 负责个人连续性、策略、记忆、规划和验证；被
 
 | 提供方 | 预期职责 | 集成状态 |
 | --- | --- | --- |
-| **原生 Worker** | 进程内循环，每次工具调用按 Scope 放行；仅文件工具，报告精确 token 用量。 | 内建；需设置 `CLONE_AI_NATIVE_MODEL` 与 `CLONE_AI_NATIVE_BASE_URL` |
+| **原生 Worker** | 进程内循环，每次工具调用按 Scope 放行；文件工具与已启用的 MCP 服务器，报告精确 token 用量。 | 内建；需设置 `CLONE_AI_NATIVE_MODEL` 与 `CLONE_AI_NATIVE_BASE_URL` |
 
 黑盒 CLI Worker（Claude Code、Codex、Pi CLI、opencode）已移除：CLI 会把工具调用与凭据藏在 Kernel 之外。新增 Provider 意味着实现同等保证，而不是增加一条命令行。
 
 
 ## 从这里开始
 
-clone-ai 是一个架构优先的开源项目，目前已包含初始开发者 Runtime 骨架；可安装的个人数字分身产品
-尚未发布。可以先克隆仓库，关注或参与设计：
+clone-ai 处于 **Beta**：一个面向个人的本地优先桌面 Agent。本地 daemon、原生桌面客户端、
+持久记忆、任务规划、权限闸门、验证、模型账号、原生 Worker、电脑操作与评测套件都已实现，
+可以用于真实本地工作。macOS 提供自带运行时的应用，Windows 提供 Tauri 预览构建。Beta 期间
+API、打包与 Provider 集成仍可能变化。可以先克隆仓库，关注或参与设计：
 
 ```bash
 git clone https://github.com/guide-me-pls/clone-ai.git
@@ -98,12 +99,10 @@ cd clone-ai
 ```
 
 接下来可阅读[架构](#架构)、[路线图](#路线图)、[桌面应用](apps/desktop/README.zh-CN.md)，以及
-[初始 Runtime 骨架](docs/initial-runtime.zh-CN.md)。从源码构建并运行桌面产品：
+[运行时概览](docs/initial-runtime.zh-CN.md)。从源码构建并运行桌面产品：
 
 ```bash
 npm install --ignore-scripts
-npm test
-npm run typecheck
 npm run product:check
 npm run desktop:dev
 ```
@@ -112,7 +111,7 @@ npm run desktop:dev
 发布主张使用 `npm run bench:coding -- release --baseline <file> --run <file>`；它要求独立 holdout，并阻止任何逐题回退。见[发布门禁](docs/engineering/release-gate.zh-CN.md)。
 原生 Worker 的边界见 [本地设置](docs/usage/local-setup.zh-CN.md)。
 架构、已经走过的路线与下一阶段见 [Runtime 架构与路线](docs/runtime-architecture-and-route.zh-CN.md)。
-桌面工作台——成果、任务起点与运行状态——见 [工作台](docs/usage/workbench.zh-CN.md)。
+桌面工作台——任务起点与在对话内直接显示的结果——见 [工作台](docs/usage/workbench.zh-CN.md)。
 
 确定性 Adapter 仍保持可重复，便于学习、测试和重放；桌面 Runtime 根据本地设置，把有边界的
 WorkOrder 交给统一的受治理边界。WorkOrder 包含输入、能力要求、产物合同、风险、预算和无环依赖图。
@@ -120,7 +119,7 @@ WorkOrder 交给统一的受治理边界。WorkOrder 包含输入、能力要求
 记忆、Workspace 证据、崩溃恢复和最终完成判定都在 Provider 之外。Provider 自己的 `--resume` 只能
 是可选优化，不能成为事实来源。
 
-产品客户端是可安装的桌面数字分身，不提供浏览器产品入口。所有界面验收都在原生应用窗口中进行。详见[初始 Runtime](docs/initial-runtime.zh-CN.md#桌面端方向)。
+产品客户端是可安装的桌面数字分身，不提供浏览器产品入口。所有界面验收都在原生应用窗口中进行。详见[运行时概览](docs/initial-runtime.zh-CN.md#桌面端方向)。
 
 ### 运行 macOS 桌面应用（Apple Silicon）
 
@@ -340,11 +339,11 @@ Append-only Personal Journal
 | **Journal** | 有序的来源与生命周期事件。 | 只能追加。 |
 | **State Projections** | 目标、承诺、任务和权限的可重建当前视图。 | 派生。 |
 | **Durable Memory** | 值得带入未来决策的精选信息。 | 受治理、可纠正、可过期、可删除。 |
-| **Content Store** | 敏感或大体积内容的加密正文。 | 受保留策略和密码擦除控制。 |
+| **本地内容存储** | 用本地文件与 SQLite 保存载荷和产物。 | 受保留策略控制；未实现应用层加密与密码擦除。 |
 
 Agent 可以提出 MemoryCandidate，但只有 Runtime 在完成证据、策略、作用域、冲突和保留检查之后才能
-提升它。纠正会以新条目覆盖旧判断；遗忘会移除或通过销毁密钥抹除敏感正文，同时留下最小且不含敏感
-正文的审计 Tombstone。
+提升它。纠正会以新条目覆盖旧判断；遗忘会移除或归档该条目，同时留下最小且不含敏感正文的审计
+Tombstone；完整擦除尚未实现。
 
 ## 信任、隐私与安全
 
@@ -402,55 +401,46 @@ Python 应放在一个小而版本化的本地协议之后：第一版使用标�
 第一版不要引入 Go、Rust、分布式队列或 Kubernetes。只有在测量证明确实需要更强隔离、原生设备集成或
 性能关键组件时，再增加新的系统语言。
 
-### 建议的工程结构
+### 工程结构（Beta）
 
 ```text
 apps/
-|-- daemon/                      本地生命周期与调度进程
-`-- desktop/                     已安装本地客户端、托盘、审批与活动追踪
+`-- desktop/                     已安装桌面客户端（macOS Swift + Windows Tauri 预览）
 
-packages/
-|-- contracts/                   版本化领域类型与 Schema
-|-- journal/                     追加事件、重放、Snapshot
-|-- content-store/               加密内容、保留与删除
-|-- twin-state/                  self、goals、commitments、situations
-|-- memory/                      候选、召回、复查、审计
-|-- planning/                    opportunities、options、task graphs
-|-- context/                     有作用域的 ContextPacket 编译器
-|-- policy/                      authority、privacy、risk、approval、budget
-|-- execution/                   调度、重试、WorkReceipt
-|-- verification/                证据与验收检查
-|-- connectors/                  calendar、mail、files、browser、APIs
-|-- adapters/
-|   |-- claude-code/
-|   |-- codex/
-|   `-- pi/
-|-- observability/               Trace、审计、指标
-`-- testkit/                     Fake Connector、Runtime、故障
+src/
+|-- agent/                       共享循环状态机
+|-- application/                 Query 与 Run 入口
+|-- core/                        Journal、策略、Supervisor、验证
+|-- main-agent/                  Main Agent 回合循环与 Kernel 工具
+|-- workers/                     进程内原生 Worker 与 MCP 客户端
+|-- memory/                      记忆存储、召回、治理与提炼
+|-- mcp/                         MCP Host、注册表与内置服务器
+|-- skills/                      技能注册表与加载器
+|-- integrations/                模型账号与只读连接器
+|-- scheduling/                  定时与周期任务
+|-- companion-server.ts          本地 loopback 桌面运行时 API
+`-- ...                          audit、autonomy、config、desktop、eval、improvement、mobile、reporting、storage
 
-workers/python/
-|-- extraction/                  结构化与多模态提取
-|-- ranking/                     机会与选项排序
-|-- forecasting/                 时间与工作量预测
-`-- evaluation/                  重放与决策质量评估
+benchmark/                       评测套件、夹具与已记录结果
+docs/                            架构、使用与工程记录
+scripts/                         构建、安装与维护入口
+test/                            确定性单测、回归与契约测试
 ```
 
 ### 本地存储与进程模型
 
-- **SQLite WAL** 保存 Journal、状态投影、策略元数据和队列。
-- **加密的本地 Content Store** 保存敏感内容与大型产物。
-- **OS Keychain 集成** 保护本地加密密钥和 Connector 凭证。
-- **Node 子进程** 监管 CLI Agent 与 Python Worker，提供明确的超时、取消和结构化事件流。
-- **Zod** 在所有不可信的 Adapter、Connector 和 Worker 输入边界做运行时校验。
-- **Drizzle** 提供类型化持久化；**Pino** 与 **OpenTelemetry** 提供可追踪运行；**Vitest** 提供确定性的
-  重放与策略测试。
+- **SQLite WAL** 保存 Journal、定时任务与持久运行时状态。
+- **本地 Markdown/SQLite** 保存记忆与审计数据；未实现应用层加密与完整擦除。
+- **本地配置文件** 保存模型凭据与连接器设置；未实现 macOS Keychain 集成。
+- **原生 Worker** 在进程内运行；可选的 Python Worker 在引入时使用版本化的本地协议。
+- **TypeBox** 定义工具参数 Schema；Node 内建测试运行器覆盖确定性重放与策略测试。
 
 ## 路线图
 
 | 阶段 | 重点 | 状态 |
 | --- | --- | --- |
-| **现在** | 可信本地状态，以及从 Query 到可验证交付 | 架构与设计 |
-| **下一步** | 个人规划与主动准备 | 计划中 |
+| **现在** | 本地 Runtime、桌面客户端、记忆、定时、工作台、模型账号、原生 Worker、电脑操作与评测 | **Beta** |
+| **下一步** | 受治理的外部动作连接器、打包加固与跨设备同步 | 进行中 / 计划中 |
 | **以后** | 有边界的委托自主性，以及跨领域生活支持 | 研究中 |
 
 ### Phase 0 — 可信的个人状态
@@ -462,8 +452,8 @@ workers/python/
 
 ### Phase 1 — Query 到已验证交付
 
-从开发者与知识工作切入。一个 Query 能产出调研、代码、文档、计划、任务更新和带证据结果。分身接入
-本地文件、Git、日历与一个范围很窄的任务来源。
+从开发者与知识工作切入。一个 Query 能产出调研、代码、文档、计划、任务更新和带证据结果。Beta
+Runtime 接入本地文件、Git 与已配置的 MCP 工具；受治理的日历与邮件连接器仍在计划中。
 
 **证明：** 用户可以提出一个非平凡结果，中断过程，更换 Agent，再回到无需人工重建上下文的已验证
 WorkReceipt。
@@ -503,7 +493,7 @@ WorkReceipt。
 
 ## 桌面体验
 
-macOS App 是唯一的产品界面。对话、设置与审计视图覆盖所有所有者动作：
+原生桌面应用（macOS App 与 Windows Tauri 预览）是唯一的产品界面。对话、设置与审计视图覆盖所有所有者动作：
 
 - **对话** —— 侧栏按最近活跃列出对话（今天 / 更早），没有特殊的主对话置顶或专属名称；
   每个对话都可隐藏。在某个对话里输入就是继续它；"新请求"会经过路由器，判断
@@ -511,13 +501,15 @@ macOS App 是唯一的产品界面。对话、设置与审计视图覆盖所有�
   `search_history` 召回另一个任务的对话，每条结果都标出所属对话与时间。在需要决定的任务记录上
   批准或拒绝外部动作、接受或拒绝结果；等待中的任务置顶并带标签。一个任务在执行子任务，不会
   阻止开始另一个任务；并发云舟回合数量跟随机器实测容量。
-- **设置 → Agent** —— 模型端点、网关、推理强度与 Provider。
+- **设置 → 模型与账号** —— 订阅登录、API 导入、本地模型 Profile 与连接状态。
+- **设置 → Agent** —— 网关、内置 Worker 与运行时连接。
+- **设置 → 工具与技能** —— 邮箱连接向导（Gmail/Outlook/QQ/163/iCloud/自定义 SMTP）、MCP 服务器、技能与电脑操作安装状态。
 - **设置 → 权限与安全** —— 按域的自主档位（`observe` … `act_auto`）与所有者撰写的常设策略。
 - **设置 → 记忆与数据** —— 记忆库、受治理的变更与撤销，以及把所有者数据导出到 clone home
   之外的时间戳归档。
 - **设置 → 上下文** —— 压缩记录与完整历史搜索。
-- **设置 → 手机通道** —— WhatsApp 绑定与公网 Webhook 隧道。
-- **设置 → 审计与评估** —— Run、云舟回合（含每回合如何组装任务：路由、对话、历史窗口、
+- **设置 → 情境与配置** —— 当前情境与配置。
+- **设置 → 审计与轨迹** —— Run、云舟回合（含每回合如何组装任务：路由、对话、历史窗口、
   提示词材料、工具、历史检索与派发的 Run）、Agent 调用、坏案例日志、自检轮次、改进建议，以及
   取消正在运行的 Run。
 

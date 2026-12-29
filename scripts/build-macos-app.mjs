@@ -54,7 +54,7 @@ try {
     join(root, "apps", "desktop", "macos", "main.swift"),
     join(root, "apps", "desktop", "macos", "voice-input.swift"),
     join(root, "apps", "desktop", "macos", "voice-whisper.swift"),
-    "-framework", "AppKit", "-framework", "WebKit", "-framework", "Speech", "-o", executable,
+    "-framework", "AppKit", "-framework", "WebKit", "-framework", "Speech", "-framework", "Carbon", "-o", executable,
   ], {
     cwd: root,
     stdio: "inherit",

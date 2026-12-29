@@ -2,7 +2,7 @@
 
 [English](agent-tools-mcp.md)
 
-clone-ai 的原生 Worker 只有四个文件工具。它足以读写一个已经知道路径的文件，却不足以跨仓库
+clone-ai 的原生 Worker 内置文件系统工具。它足以读写一个已经知道路径的文件，却不足以跨仓库
 找符号、看 diff 或提交历史、知道今天的日期，或打开一个文档页面。本页安装 **`agent-tools`**：
 一个随 clone-ai 发布的小型 MCP 服务器，只补这些只读能力。
 
@@ -22,7 +22,7 @@ Node 内建模块，因此安装器可以把一份文件复制到 clone home，�
 | `agent-tools.fetch_url` | **network** | 一次 HTTP(S) GET，HTML 降为文本；拒绝私有地址 |
 
 没有声明任何写工具或 shell 工具。`git_commit` 与 `run_command` 刻意缺席：提交仍是修复通道的
-职责，而 shell 需要面向 Worker 的沙箱执行域，目前还没有。
+职责，任意命令应交给所有者白名单的 `agent-exec` 服务器，而不是这个只读服务器。
 
 读取工具可以提供给只读步骤。`fetch_url` 声明为 `network`，只有步骤声明了网络 Scope 才会出现；
 安装服务器本身不会授予网络。

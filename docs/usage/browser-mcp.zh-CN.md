@@ -2,7 +2,7 @@
 
 [English](browser-mcp.md)
 
-clone-ai 的原生 Worker 只有四个文件工具。它能写出一个页面，却不知道页面能不能跑。
+clone-ai 的原生 Worker 内置文件系统工具。它能写出一个页面，却不知道页面能不能跑。
 本页把**本地、由所有者开启的浏览器**接成 MCP 工具源：Worker 可以打开刚写好的页面、读控制台、
 断言状态，并给所有者留下一张截图。
 
@@ -26,7 +26,8 @@ clone-ai 的原生 Worker 只有四个文件工具。它能写出一个页面，
 
 `browser_run_code_unsafe`、文件上传、拖放**没有声明**；即使服务器提供，Worker 也看不到。
 
-Worker 看不见图片。截图是给所有者的；Worker 必须用 `browser_evaluate` 断言和控制台错误来验收。
+Worker 可以用 `view_image` 打开保存的截图；截图仍主要留给所有者，确定性验收应使用
+`browser_evaluate` 断言与控制台错误。
 
 ## 安装
 
@@ -87,8 +88,7 @@ node --experimental-strip-types benchmark/browser-preview.mjs --interactive
   `--allowed-origins`，但正如 Playwright 文档所说，这个开关不是安全边界。
 - `browser_navigate` 声明为 **read**，因为它是对所有者自己预览页面的本地观察。这样只读步骤
   不需要网络 Scope。`browser_evaluate` 与截图声明为 **write**，因为它们改变页面状态或创建文件。
-- 浏览器子进程由 Worker 的 MCP 客户端启动，步骤结束时关闭。它不是 OS 沙箱；工具声明与工作区
-  根目录才是边界。
+- 浏览器子进程由 Worker 的 MCP 客户端启动，步骤结束时关闭。工具声明与工作区根目录是边界。
 - 只对愿意让浏览器读取的开发工作区启用。不要把 `--workspace` 指向存有凭据的目录。
 - 首次启动需要联网下载 `npx` 包；之后服务器是本地的。
 

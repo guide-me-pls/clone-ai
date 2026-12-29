@@ -123,12 +123,15 @@ test("topbar and composer keep only essential chrome", async () => {
   assert.match(topbar, /subtitle\.hidden = true/);
   assert.match(topbar, /statusPill\.hidden = statusHidden/);
   assert.match(redesign, /\.topbar-title p \{ display: none; \}/);
+  assert.match(redesign, /\.topbar-title \{[^}]*grid-template-columns:\s*minmax\(\s*0,\s*1fr\s*\)/);
+  assert.match(redesign, /\.topbar-kicker \{(?=[^}]*overflow: hidden)(?=[^}]*text-overflow: ellipsis)(?=[^}]*white-space: nowrap)[^}]*\}/);
+  assert.match(redesign, /\.topbar-title h1 \{(?=[^}]*overflow: hidden)(?=[^}]*text-overflow: ellipsis)(?=[^}]*white-space: nowrap)(?=[^}]*min-width: 0)[^}]*\}/);
   assert.match(redesign, /\.workbench-dev-toggle \{[^}]*width: 30px/);
   assert.match(redesign, /\.status-pill \{[^}]*border-color: transparent/);
   assert.match(redesign, /\.composer-choice-trigger \{[^}]*height: 34px/);
 });
 
-test("autonomy collapses when off and completed agent work is a quiet disclosure", async () => {
+test("autonomy collapses when off and completed agent work leaves only final results", async () => {
   const app = await read("app.js");
   const redesign = await read("redesign.css");
   assert.match(app, /const compact = !data\.enabled;/);
@@ -151,6 +154,7 @@ test("autonomy collapses when off and completed agent work is a quiet disclosure
       displayAgentDetail: (agent: { summary?: string }) => agent.summary ?? "",
       providerLabel: (id: string) => id,
       state: { agentFocus: null },
+      outcomeCards: () => "",
       sessionParam: session,
     },
   ) as string;
@@ -160,9 +164,8 @@ test("autonomy collapses when off and completed agent work is a quiet disclosure
     status: "completed",
     subagents: [{ id: "agent-1", runId: "run-1", title: "整理", status: "completed", summary: "done", evidence: [] }],
   });
-  assert.match(quiet, /class="activity-card activity-card--quiet"/);
-  assert.match(quiet, /Agent 协作/);
-  assert.match(quiet, /1\/1 已完成/);
+  assert.equal(quiet, "");
+  assert.doesNotMatch(quiet, /Agent 协作|activity-card|整理/);
 
   const attention = markupFor({
     id: "conversation-1",
@@ -170,7 +173,8 @@ test("autonomy collapses when off and completed agent work is a quiet disclosure
     subagents: [{ id: "agent-1", runId: "run-1", title: "整理", status: "failed", summary: "failed", evidence: [] }],
   });
   assert.doesNotMatch(attention, /activity-card--quiet/);
-  assert.match(attention, /1 需要处理/);
+  assert.match(attention, /需要处理/);
+  assert.match(attention, /1 项没有完成/);
 });
 
 test("audit links reveal on hover and focus while the log head stays in flow", async () => {
@@ -185,7 +189,7 @@ test("audit links reveal on hover and focus while the log head stays in flow", a
   assert.match(redesign, /\.log-entry\[data-log-status="started"\] \.log-basis-actions/);
 
   const entryStart = app.indexOf("function logEntryMarkup");
-  const entryEnd = app.indexOf("function workLogMarkup", entryStart);
+  const entryEnd = app.indexOf("function turnLogMarkup", entryStart);
   assert.ok(entryStart >= 0 && entryEnd > entryStart, "logEntryMarkup must exist");
   assert.doesNotMatch(app.slice(entryStart, entryEnd), /log-step-label/);
   assert.match(components, /\.log-entry-head\s*\{[^}]*position:\s*static/);

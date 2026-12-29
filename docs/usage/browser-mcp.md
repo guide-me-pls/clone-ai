@@ -2,7 +2,7 @@
 
 [简体中文](browser-mcp.zh-CN.md)
 
-clone-ai's native worker has four file tools. That is enough to write a page, and
+clone-ai's native worker has built-in filesystem tools. That is enough to write a page, and
 not enough to know whether it runs. This page adds a **local, owner-enabled
 browser** as an MCP tool source, so a worker can open the page it just wrote,
 read the console, assert state, and hand the owner a screenshot.
@@ -28,8 +28,9 @@ ship or modify that server; it ships the policy around it.
 `browser_run_code_unsafe`, file upload and drag/drop are **not declared**; the
 worker cannot see them even though the server offers them.
 
-The worker cannot see an image. The screenshot exists for the owner; the worker
-must verify with `browser_evaluate` assertions and console errors.
+The worker can open a saved screenshot with `view_image`; the screenshot still
+exists primarily for the owner, and deterministic checks should use
+`browser_evaluate` assertions and console errors.
 
 ## Install
 
@@ -104,8 +105,8 @@ node --experimental-strip-types benchmark/browser-preview.mjs --interactive
   for a read-only step. `browser_evaluate` and screenshots are **write** because
   they change page state or create files.
 - The browser child process is started by the worker's MCP client and is closed
-  when the step ends. It is not an OS sandbox; the tool declaration and the
-  workspace root are the boundary.
+  when the step ends. The tool declaration and the workspace root are the
+  boundary.
 - Only enable it for a development workspace you are willing to let a browser
   read. Do not point `--workspace` at a directory holding credentials.
 - First launch needs network for `npx`; after that the server is local.

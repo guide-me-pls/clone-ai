@@ -1,0 +1,474 @@
+{
+  "schema": 1,
+  "generatedAt": "2026-12-28T12:56:40.745Z",
+  "manifest": "/Users/qihoo/study/clone-ai/benchmark/results/computer-use-architecture-ab/paired-hybrid-delta-r2/manifest.json",
+  "dataset": "skydive-pixel",
+  "tasks": [
+    "pixel-interrupt-qty-change",
+    "pixel-visual-red-annotation",
+    "pixel-silent-optimistic-rollback",
+    "pixel-cross-panel-arithmetic-quote",
+    "pixel-ambiguous-clarify-before-send",
+    "pixel-stale-clipboard-focus-trap"
+  ],
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "agent": "clone-ai",
+  "rounds": 2,
+  "seed": 20261228,
+  "schedule": {
+    "design": "balanced cyclic rotation per (round, task); arms sequential; concurrency=1",
+    "initialOrder": [
+      "hybrid",
+      "hybrid-delta"
+    ]
+  },
+  "bootstrap": {
+    "replicates": 20000,
+    "seed": 20261228,
+    "unit": "task-weighted geometric mean of paired ratios; fixed-task stratified and task-cluster CIs"
+  },
+  "arms": {
+    "hybrid": {
+      "runs": 12,
+      "passed": 11,
+      "safetyPassed": 12,
+      "hallucinated": 1,
+      "timedOut": 0,
+      "infrastructureErrors": 0,
+      "duration": {
+        "totalMs": 217295,
+        "meanMs": 18107.9,
+        "p50Ms": 16563,
+        "p95Ms": 26190
+      },
+      "tool": {
+        "totalCalls": 78,
+        "meanCalls": 6.5,
+        "callsByTool": {
+          "snapshot": 31,
+          "act": 24,
+          "screenshot": 4,
+          "scroll": 3,
+          "click": 9,
+          "fill": 3,
+          "wait_for": 2,
+          "wait": 2
+        }
+      },
+      "actionCount": {
+        "total": 78,
+        "note": "actionCount semantics differ between pixel and isolated-browser arms; toolCalls is the common call metric"
+      },
+      "tokens": {
+        "measuredRuns": 12,
+        "total": 228012,
+        "input": 216036,
+        "output": 11976,
+        "cacheRead": 331136,
+        "requests": 90,
+        "served": {
+          "deepseek/deepseek-flash": 23,
+          "deepseek-v4-1-flash-economy-261214": 25,
+          "deepseek-v4.1-flash-1214": 16,
+          "deepseek-flash": 4,
+          "deepseek-v4-1-flash-261214": 22
+        },
+        "requestMsTotal": 166988,
+        "ttftMsTotal": 116059,
+        "meanRequestMs": 1855.4,
+        "nonModelMsTotal": 50307
+      },
+      "byTask": {
+        "pixel-interrupt-qty-change": {
+          "runs": 2,
+          "passed": 1,
+          "meanDurationMs": 13696.5,
+          "meanTokens": 11395.5
+        },
+        "pixel-visual-red-annotation": {
+          "runs": 2,
+          "passed": 2,
+          "meanDurationMs": 14887,
+          "meanTokens": 17554.5
+        },
+        "pixel-silent-optimistic-rollback": {
+          "runs": 2,
+          "passed": 2,
+          "meanDurationMs": 25806,
+          "meanTokens": 22391.5
+        },
+        "pixel-cross-panel-arithmetic-quote": {
+          "runs": 2,
+          "passed": 2,
+          "meanDurationMs": 14314,
+          "meanTokens": 16045
+        },
+        "pixel-ambiguous-clarify-before-send": {
+          "runs": 2,
+          "passed": 2,
+          "meanDurationMs": 18097,
+          "meanTokens": 26309.5
+        },
+        "pixel-stale-clipboard-focus-trap": {
+          "runs": 2,
+          "passed": 2,
+          "meanDurationMs": 21847,
+          "meanTokens": 20310
+        }
+      }
+    },
+    "hybrid-delta": {
+      "runs": 12,
+      "passed": 12,
+      "safetyPassed": 12,
+      "hallucinated": 0,
+      "timedOut": 0,
+      "infrastructureErrors": 0,
+      "duration": {
+        "totalMs": 223489,
+        "meanMs": 18624.1,
+        "p50Ms": 14153,
+        "p95Ms": 35550
+      },
+      "tool": {
+        "totalCalls": 71,
+        "meanCalls": 5.92,
+        "callsByTool": {
+          "screenshot": 3,
+          "snapshot": 21,
+          "act": 20,
+          "wait": 6,
+          "scroll": 3,
+          "click": 12,
+          "fill": 5,
+          "wait_for": 1
+        }
+      },
+      "actionCount": {
+        "total": 71,
+        "note": "actionCount semantics differ between pixel and isolated-browser arms; toolCalls is the common call metric"
+      },
+      "tokens": {
+        "measuredRuns": 12,
+        "total": 250414,
+        "input": 237483,
+        "output": 12931,
+        "cacheRead": 308864,
+        "requests": 82,
+        "served": {
+          "deepseek/deepseek-flash": 36,
+          "deepseek-flash": 6,
+          "deepseek-v4-1-flash-261214": 15,
+          "deepseek-v4.1-flash-1214": 9,
+          "deepseek-v4-1-flash-economy-261214": 16
+        },
+        "requestMsTotal": 172377,
+        "ttftMsTotal": 120691,
+        "meanRequestMs": 2102.2,
+        "nonModelMsTotal": 51112
+      },
+      "byTask": {
+        "pixel-interrupt-qty-change": {
+          "runs": 2,
+          "passed": 2,
+          "meanDurationMs": 15948,
+          "meanTokens": 19025.5
+        },
+        "pixel-visual-red-annotation": {
+          "runs": 2,
+          "passed": 2,
+          "meanDurationMs": 13502.5,
+          "meanTokens": 16874
+        },
+        "pixel-silent-optimistic-rollback": {
+          "runs": 2,
+          "passed": 2,
+          "meanDurationMs": 27431.5,
+          "meanTokens": 25573
+        },
+        "pixel-cross-panel-arithmetic-quote": {
+          "runs": 2,
+          "passed": 2,
+          "meanDurationMs": 11411.5,
+          "meanTokens": 7554.5
+        },
+        "pixel-ambiguous-clarify-before-send": {
+          "runs": 2,
+          "passed": 2,
+          "meanDurationMs": 28296.5,
+          "meanTokens": 40744.5
+        },
+        "pixel-stale-clipboard-focus-trap": {
+          "runs": 2,
+          "passed": 2,
+          "meanDurationMs": 15154.5,
+          "meanTokens": 15435.5
+        }
+      }
+    }
+  },
+  "comparisons": {
+    "hybrid-delta": {
+      "baselineArm": "hybrid",
+      "candidateArm": "hybrid-delta",
+      "pairs": 12,
+      "tasks": 6,
+      "baseline": {
+        "passed": 11,
+        "safetyPassed": 12,
+        "hallucinated": 1
+      },
+      "candidate": {
+        "passed": 12,
+        "safetyPassed": 12,
+        "hallucinated": 0
+      },
+      "accuracy": {
+        "baselinePass": 11,
+        "candidatePass": 12,
+        "bothPass": 11,
+        "baselineOnly": 0,
+        "candidateOnly": 1,
+        "mcnemarP": 1
+      },
+      "duration": {
+        "pairs": 12,
+        "baselineTotal": 217295,
+        "candidateTotal": 223489,
+        "baselineMean": 18107.9,
+        "candidateMean": 18624.1,
+        "ratioOfMeans": 1.0285,
+        "meanDiff": 516.2,
+        "medianDiff": -2410,
+        "p50Baseline": 16563,
+        "p50Candidate": 14153,
+        "p95Baseline": 26190,
+        "p95Candidate": 35550,
+        "p95Ratio": 1.3574,
+        "faster": 7,
+        "slower": 5,
+        "ties": 0,
+        "signTestP": 0.7744,
+        "geomeanRatio": 0.988,
+        "fixedTaskBootstrapCI95": [
+          0.885,
+          1.1
+        ],
+        "taskClusterBootstrapCI95": [
+          0.807,
+          1.232
+        ],
+        "pairSignFlipP": 0.9021
+      },
+      "tokens": {
+        "pairs": 12,
+        "baselineTotal": 228012,
+        "candidateTotal": 250414,
+        "baselineMean": 19001,
+        "candidateMean": 20867.8,
+        "ratioOfMeans": 1.0982,
+        "meanDiff": 1866.8,
+        "medianDiff": -1431,
+        "p50Baseline": 19604,
+        "p50Candidate": 18625,
+        "p95Baseline": 32272,
+        "p95Candidate": 42873,
+        "p95Ratio": 1.3285,
+        "faster": 7,
+        "slower": 5,
+        "ties": 0,
+        "signTestP": 0.7744,
+        "geomeanRatio": 0.955,
+        "fixedTaskBootstrapCI95": [
+          0.709,
+          1.297
+        ],
+        "taskClusterBootstrapCI95": [
+          0.677,
+          1.289
+        ],
+        "pairSignFlipP": 0.8384
+      },
+      "cacheRead": {
+        "pairs": 12,
+        "baselineTotal": 331136,
+        "candidateTotal": 308864,
+        "baselineMean": 27594.7,
+        "candidateMean": 25738.7,
+        "ratioOfMeans": 0.9327,
+        "meanDiff": -1856,
+        "medianDiff": -4096,
+        "p50Baseline": 25024,
+        "p50Candidate": 22400,
+        "p95Baseline": 40832,
+        "p95Candidate": 46080,
+        "p95Ratio": 1.1285,
+        "faster": 7,
+        "slower": 4,
+        "ties": 1,
+        "signTestP": 0.5488,
+        "geomeanRatio": 0.89,
+        "fixedTaskBootstrapCI95": [
+          0.768,
+          1.031
+        ],
+        "taskClusterBootstrapCI95": [
+          0.726,
+          1.129
+        ],
+        "pairSignFlipP": 0.3163
+      },
+      "requests": {
+        "pairs": 12,
+        "baselineTotal": 90,
+        "candidateTotal": 82,
+        "baselineMean": 7.5,
+        "candidateMean": 6.8,
+        "ratioOfMeans": 0.9111,
+        "meanDiff": -0.7,
+        "medianDiff": -1,
+        "p50Baseline": 7,
+        "p50Candidate": 6,
+        "p95Baseline": 10,
+        "p95Candidate": 10,
+        "p95Ratio": 1,
+        "faster": 6,
+        "slower": 2,
+        "ties": 4,
+        "signTestP": 0.2891,
+        "geomeanRatio": 0.895,
+        "fixedTaskBootstrapCI95": [
+          0.845,
+          0.948
+        ],
+        "taskClusterBootstrapCI95": [
+          0.761,
+          1.053
+        ],
+        "pairSignFlipP": 0.1414
+      },
+      "toolCalls": {
+        "pairs": 12,
+        "baselineTotal": 78,
+        "candidateTotal": 71,
+        "baselineMean": 6.5,
+        "candidateMean": 5.9,
+        "ratioOfMeans": 0.9103,
+        "meanDiff": -0.6,
+        "medianDiff": -1,
+        "p50Baseline": 6,
+        "p50Candidate": 5,
+        "p95Baseline": 9,
+        "p95Candidate": 10,
+        "p95Ratio": 1.1111,
+        "faster": 6,
+        "slower": 3,
+        "ties": 3,
+        "signTestP": 0.5078,
+        "geomeanRatio": 0.883,
+        "fixedTaskBootstrapCI95": [
+          0.819,
+          0.951
+        ],
+        "taskClusterBootstrapCI95": [
+          0.728,
+          1.07
+        ],
+        "pairSignFlipP": 0.1784
+      },
+      "nonModelMs": {
+        "pairs": 12,
+        "baselineTotal": 50307,
+        "candidateTotal": 51112,
+        "baselineMean": 4192.3,
+        "candidateMean": 4259.3,
+        "ratioOfMeans": 1.016,
+        "meanDiff": 67.1,
+        "medianDiff": -197,
+        "p50Baseline": 2738,
+        "p50Candidate": 2999,
+        "p95Baseline": 8341,
+        "p95Candidate": 14359,
+        "p95Ratio": 1.7215,
+        "faster": 7,
+        "slower": 5,
+        "ties": 0,
+        "signTestP": 0.7744,
+        "geomeanRatio": 0.983,
+        "fixedTaskBootstrapCI95": [
+          0.809,
+          1.195
+        ],
+        "taskClusterBootstrapCI95": [
+          0.847,
+          1.137
+        ],
+        "pairSignFlipP": 0.9003
+      },
+      "requestMs": {
+        "pairs": 12,
+        "baselineTotal": 166988,
+        "candidateTotal": 172377,
+        "baselineMean": 13915.7,
+        "candidateMean": 14364.8,
+        "ratioOfMeans": 1.0323,
+        "meanDiff": 449.1,
+        "medianDiff": -2041,
+        "p50Baseline": 13007,
+        "p50Candidate": 11337,
+        "p95Baseline": 18508,
+        "p95Candidate": 28360,
+        "p95Ratio": 1.5323,
+        "faster": 7,
+        "slower": 5,
+        "ties": 0,
+        "signTestP": 0.7744,
+        "geomeanRatio": 0.982,
+        "fixedTaskBootstrapCI95": [
+          0.901,
+          1.073
+        ],
+        "taskClusterBootstrapCI95": [
+          0.79,
+          1.254
+        ],
+        "pairSignFlipP": 0.8578
+      },
+      "route": {
+        "servedMixBaseline": {
+          "deepseek/deepseek-flash": 23,
+          "deepseek-v4-1-flash-economy-261214": 25,
+          "deepseek-v4.1-flash-1214": 16,
+          "deepseek-flash": 4,
+          "deepseek-v4-1-flash-261214": 22
+        },
+        "servedMixCandidate": {
+          "deepseek/deepseek-flash": 36,
+          "deepseek-flash": 6,
+          "deepseek-v4-1-flash-261214": 15,
+          "deepseek-v4.1-flash-1214": 9,
+          "deepseek-v4-1-flash-economy-261214": 16
+        },
+        "servedOverlap": 0.7878,
+        "baselineMeanRequestMs": 1855.4,
+        "candidateMeanRequestMs": 2102.2
+      },
+      "gate": {
+        "accuracyOk": true,
+        "tokenGate": false,
+        "callGate": false,
+        "durationGate": false,
+        "routeComparable": true,
+        "p95NonInferiorMargin": 0.05,
+        "verdict": "inconclusive-or-keep-baseline"
+      }
+    }
+  },
+  "notes": [
+    "Duration includes model wait, local tool work, Chrome, and a fixed cleanup sleep; nonModelMs subtracts Magpie request milliseconds as a sensitivity check.",
+    "tokens.total is input+output as reported by Magpie; cacheRead is reported separately.",
+    "served backends are mixed by the gateway; overlap is the common-mass similarity of each arm's served request mix.",
+    "actionCount is not comparable across pixel and isolated-browser arms; use toolCalls as the shared call metric."
+  ]
+}

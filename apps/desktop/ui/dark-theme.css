@@ -422,7 +422,6 @@ html[data-theme="dark"] .md-table-wrap {
   background: var(--qw-surface);
 }
 
-html[data-theme="dark"] .md-copy,
 html[data-theme="dark"] .md-table-export {
   border-color: var(--qw-border);
   color: var(--qw-text-secondary);

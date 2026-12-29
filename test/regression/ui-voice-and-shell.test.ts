@@ -54,8 +54,8 @@ test("the composer uses one aligned tool rail with a quiet voice button and a co
   ]);
   assert.ok(html.indexOf('id="query"') < html.indexOf('id="voice-input"'));
   assert.ok(html.indexOf('id="voice-input"') < html.indexOf('id="composer-choice-trigger"'));
-  assert.ok(html.indexOf('id="composer-choice-trigger"') < html.indexOf('id="stop-turn"'));
-  assert.ok(html.indexOf('id="stop-turn"') < html.indexOf('id="submit"'));
+  assert.ok(html.indexOf('id="composer-choice-trigger"') < html.indexOf('id="submit"'));
+  assert.doesNotMatch(html, /id="stop-turn"/);
   assert.ok(html.indexOf('id="attach"') > html.indexOf('id="query"'));
   assert.match(html, /class="composer-toolbar"/);
   assert.match(html, /id="composer-choice-trigger"[^>]*aria-haspopup="dialog"/);
@@ -133,6 +133,21 @@ test("models page wires account import, API presets and one-click switching", as
   assert.match(css, /\.models-sources \{/);
   assert.match(locale, /"nav-models": "模型与账号"/);
   assert.match(locale, /"nav-models": "Models & accounts"/);
+});
+
+test("Agent settings leaves the Models & accounts entry to the left settings navigation", async () => {
+  const [app, css, html] = await Promise.all([
+    read("apps/desktop/ui/app.js"),
+    read("apps/desktop/ui/redesign.css"),
+    read("apps/desktop/ui/index.html"),
+  ]);
+  // The left settings navigation owns the single entry; Agent must not repeat it.
+  // 左侧设置导航是唯一入口；Agent 页不再重复渲染模型与账号卡片或文案。
+  assert.match(html, /id="settings-tab-models"[^>]*data-settings-section="models"/);
+  assert.match(html, /data-i18n="nav-models">模型与账号</);
+  assert.doesNotMatch(app, /agent-models-link|data-open-models-settings|打开模型与账号|模型与账号在单独的页面管理/);
+  assert.match(app, /description: "云舟、Magpie 与 Worker 的连接。"/);
+  assert.doesNotMatch(css, /\.agent-models-link\b/);
 });
 
 test("rich copy and voice state copy stay bilingual", async () => {

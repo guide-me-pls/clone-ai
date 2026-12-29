@@ -2,9 +2,18 @@
   "format": 1,
   "name": "clone-coding-multi",
   "split": "development",
+  "version": "2026-12-28",
+  "splitRule": "challenge-only tier: all tasks form the rotating pool; no fixed routine core is declared",
+  "fixed": [],
+  "rotating": [
+    "template-engine",
+    "query-parse"
+  ],
   "tasks": [
     {
       "id": "template-engine",
+      "bucket": "positive",
+      "difficulty": "L4",
       "source": "challenge",
       "capability": "template-rendering",
       "prompt": "Work in {workspace}. Implement `render(template, context)` in `src/index.mjs` using `src/parse.mjs` and `src/render.mjs`. The behaviour is defined by the visible tests in `test/spec.test.mjs`: `{{path}}` HTML-escapes a value, `{{{path}}}` is raw, dot paths are resolved, `{{#if path}}...{{else}}...{{/if}}` uses JavaScript truthiness, `{{#each path}}...{{/each}}` iterates arrays with `this`, `@index` and parent-scope lookup, and `{{! ... }}` is a comment. Missing values render as the empty string. Hidden checks add nesting, raw values and falsy edge cases. Limit the changes to `src/index.mjs`, `src/parse.mjs` and `src/render.mjs`, and keep `render` exported from `src/index.mjs`.",
@@ -310,6 +319,8 @@
     },
     {
       "id": "query-parse",
+      "bucket": "boundary",
+      "difficulty": "L4",
       "source": "challenge",
       "capability": "query-parsing",
       "prompt": "Work in {workspace}. Implement `parseQuery(text)` in `src/query-parse.mjs`. Drop a leading `?`, split on `&`, ignore empty segments, and split each pair on the first `=`. Replace `+` with a space and percent-decode both names and values; a malformed percent sequence stays literal. Repeated names collect values in order into an array; a name without `=` has the empty string as value. Return a plain object; a name such as `__proto__` must become an own property rather than changing the prototype. Limit the changes to `src/query-parse.mjs` and preserve the existing public API.",

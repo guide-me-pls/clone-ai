@@ -36,7 +36,8 @@ export async function writeConnectorSettings(
   connectors: readonly ConnectorSettings[],
 ): Promise<ConnectorSettings[]> {
   const validated = connectors.map((entry, index) => validate(entry, index));
-  await writeJsonAtomic(`${dataDirectory}/connectors.json`, { connectors: validated });
+  const existing = await readJsonFile<Record<string, unknown>>(`${dataDirectory}/connectors.json`) ?? {};
+  await writeJsonAtomic(`${dataDirectory}/connectors.json`, { ...existing, connectors: validated });
   return validated;
 }
 

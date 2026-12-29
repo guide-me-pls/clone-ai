@@ -47,7 +47,7 @@ attachment path (`run-task.ts --image`); `claude`, `codex` and `pi` work in a
 neutral temporary directory where the screenshot is copied as `screenshot.png`
 (never exposing the repository manifest). External Codex runs use a minimal
 temporary `CODEX_HOME` with only the Magpie provider and strip nested
-`CODEX_*` session/sandbox variables. Grounding is single-turn: the prompt
+`CODEX_*` session variables. Grounding is single-turn: the prompt
 forbids shell/filesystem tools and Pi runs with tools disabled. Without
 `--image-tools`, Clone AI runs with `--no-image-tools` so its raw single-turn
 baseline does not receive `view_image`.

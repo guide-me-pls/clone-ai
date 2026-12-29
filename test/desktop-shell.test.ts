@@ -60,8 +60,8 @@ test("the native desktop app is the only product entry", async () => {
   assert.match(componentsCss, /\.skydive-hud/);
   assert.match(buildScript, /ScreenCaptureKit/);
 
-  assert.match(macShell, /NSToolbar/);
-  assert.match(macShell, /NSSegmentedControl/);
+  assert.doesNotMatch(macShell, /NSToolbar/);
+  assert.match(macShell, /fullSizeContentView/);
   // Attachments carry text documents, PDF and .docx as well as images, and the
   // window accepts a dropped file instead of only a picker selection.
   // 附件除图片外也承载文本文档、PDF 与 .docx，窗口接受拖入文件，而不只是选择器选择。
@@ -189,4 +189,56 @@ test("both desktop runtimes are Node.js 26, and the daemon's minimum says so", a
   assert.match(buildScript, /MINIMUM_NODE_MAJOR = 26/);
   assert.match(buildScript, /< MINIMUM_NODE_MAJOR\) continue/);
   assert.doesNotMatch(buildScript, /codex-runtimes/);
+});
+
+test("navigation lives in the sidebar, the window has no toolbar, and the startup mark is the current logo", async () => {
+  const [macShell, indexHtml, redesignCss, appSource] = await Promise.all([
+    readFile(join(process.cwd(), "apps/desktop/macos/main.swift"), "utf8"),
+    readFile(join(process.cwd(), "apps/desktop/ui/index.html"), "utf8"),
+    readFile(join(process.cwd(), "apps/desktop/ui/redesign.css"), "utf8"),
+    readFile(join(process.cwd(), "apps/desktop/ui/app.js"), "utf8"),
+  ]);
+  // The floating toolbar capsule was rejected as ugly: the window has no
+  // toolbar at all, the sidebar owns the six destinations as quiet 32 pt rows
+  // with 8 pt corners and a 44 pt traffic-light lane in the native shell.
+  // 悬浮的工具栏胶囊被评“丑”：窗口不再有工具栏，六个目的地由侧栏用安静的 32 pt
+  // 圆角行承担（8 pt 圆角），原生壳在顶部留 44 pt 交通灯区。
+  assert.doesNotMatch(macShell, /NSToolbar/);
+  assert.doesNotMatch(macShell, /NSSegmentedControl/);
+  assert.match(macShell, /fullSizeContentView/);
+  assert.match(macShell, /titlebarAppearsTransparent = true/);
+  assert.match(macShell, /document\.documentElement\.classList\.add\("native-shell"\)/);
+  assert.match(macShell, /final class DragAwareWebView: WKWebView/);
+  for (const id of ["schedule-open", "workbench-open", "nav-agent", "nav-memory", "nav-settings"]) {
+    assert.match(indexHtml, new RegExp(`id="${id}"`), `missing sidebar destination ${id}`);
+  }
+  assert.match(indexHtml, /class="sidebar-nav"/);
+  assert.doesNotMatch(indexHtml, /id="nav-conversation"/, "the conversation destination is redundant with New request and the session list");
+  assert.doesNotMatch(indexHtml, /data-i18n="settings-lead"/, "the settings heading keeps no subtitle line");
+  assert.match(indexHtml, /data-i18n="side-nav-schedules">定时任务</);
+  assert.match(indexHtml, /data-i18n="workbench">工作台</);
+  assert.match(indexHtml, /data-i18n="side-nav-memory">记忆</);
+  assert.match(indexHtml, /data-i18n="side-nav-settings">设置</);
+  assert.match(redesignCss, /\.sidebar-nav \.nav-item \{[^}]*min-height: 32px/);
+  assert.match(redesignCss, /\.sidebar-nav \.nav-item \{[^}]*border-radius: 8px/);
+  assert.match(redesignCss, /\.sidebar-nav \.nav-item \{[^}]*font-size: 13px/);
+  assert.match(redesignCss, /html\.native-shell \.sidebar \{ padding-top: 50px; \}/);
+  assert.match(redesignCss, /\.sidebar-nav \.nav-item\.is-active[\s\S]*?font-weight: 600/);
+  assert.match(appSource, /function refreshSidebarNav\(\)/);
+  assert.match(appSource, /SIDEBAR_NAV_SECTIONS/);
+  assert.match(appSource, /\$\("nav-agent"\)\?\.addEventListener\("click"/);
+  assert.match(appSource, /\$\("nav-memory"\)\?\.addEventListener\("click"/);
+  assert.match(appSource, /\$\("nav-settings"\)\?\.addEventListener\("click"/);
+
+  // The startup card must show the shipped two-lobe logo (same art as
+  // icon.svg / AppIcon.icns), not the retired arrow glyph on a dark tile.
+  // 启动卡片必须显示产品当前的双瓣 logo（与 icon.svg / AppIcon.icns 同源），
+  // 而不是深色底上的旧箭头字形。
+  const startupMark = indexHtml.match(/<div class="startup-mark">[\s\S]*?<\/div>/)?.[0] ?? "";
+  assert.match(startupMark, /viewBox="0 0 512 512"/);
+  assert.match(startupMark, /M256 256 C 236 218/);
+  assert.match(startupMark, /startup-logo-blue/);
+  assert.doesNotMatch(indexHtml, /M16\.6 6\.8/);
+  assert.match(redesignCss, /\.startup-mark \{[^}]*background: transparent/);
+  assert.match(redesignCss, /\.startup-mark svg \{ width: 48px; height: 48px; \}/);
 });

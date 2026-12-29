@@ -16,12 +16,12 @@ test("settings removes observation sources and the permission-decision history f
   ]);
   assert.doesNotMatch(html, /id="connector-add"|id="connector-list"|observation-sources|connectors-note/);
   assert.doesNotMatch(html, /观察来源|选择目录…/);
-  assert.doesNotMatch(app, /api\/connectors|renderConnectors|addConnector|connector-list|connector-add/);
+  assert.doesNotMatch(app, /\/api\/connectors(?!\/email)|renderConnectors|addConnector|connector-list|connector-add/);
   assert.doesNotMatch(app, /最近的权限判定|authority-decisions|api\/authority\/decisions/);
   assert.doesNotMatch(locale, /observation-sources|connectors-note|connector-added|connector-duplicate/);
   assert.match(app, /const AUTHORITY_DEFAULT_LEVEL = "act_auto"/);
   assert.match(locale, /默认 Auto/);
-  assert.match(locale, /高危操作会停下等确认，确认后继续/);
+  assert.match(locale, /完全允许跳过确认/);
 });
 
 test("desktop selects use the shared custom chevron treatment in light and dark themes", async () => {

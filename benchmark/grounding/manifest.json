@@ -8,6 +8,8 @@
   "cases": [
     {
       "id": "OH23HT37NP-0",
+      "bucket": "positive",
+      "difficulty": "L2",
       "image": "images/osworld-g/OH23HT37NP.png",
       "size": [1920, 1080],
       "instruction": "Click the \"X\" button on the donations notification banner with the button \"donate\" at the top of the LibreOffice Impress window.",
@@ -16,6 +18,8 @@
     },
     {
       "id": "XQ52HJNEH5-2",
+      "bucket": "positive",
+      "difficulty": "L2",
       "image": "images/osworld-g/XQ52HJNEH5.png",
       "size": [1920, 1080],
       "instruction": "Click the \"Settings\" icon consists of a gear shape in the \"Properties\" panel on the right side of the LibreOffice Impress window.",
@@ -24,6 +28,8 @@
     },
     {
       "id": "07JVNIBSB9-1",
+      "bucket": "positive",
+      "difficulty": "L2",
       "image": "images/osworld-g/07JVNIBSB9.png",
       "size": [1920, 1080],
       "instruction": "Click the \"x\" button in the right corner of the blue bar labeled \"Help us make LibreOffice even better!\" to close it.",
@@ -32,6 +38,8 @@
     },
     {
       "id": "17VE1HC7Z9-0",
+      "bucket": "positive",
+      "difficulty": "L2",
       "image": "images/osworld-g/17VE1HC7Z9.png",
       "size": [1920, 1080],
       "instruction": "Click the button consists of a white sheet and a plus icon next to the \"Sheet1\" tab at the bottom of the LibreOffice Calc window to add a new sheet.",
@@ -40,6 +48,8 @@
     },
     {
       "id": "2ENZHM7E2X-2",
+      "bucket": "positive",
+      "difficulty": "L2",
       "image": "images/osworld-g/2ENZHM7E2X.png",
       "size": [1920, 1080],
       "instruction": "Click the \"X\" button in the top-left corner of the GIMP window to close the current image editing window.",
@@ -48,6 +58,8 @@
     },
     {
       "id": "0FOB4CLBT2-1",
+      "bucket": "positive",
+      "difficulty": "L2",
       "image": "images/osworld-g/0FOB4CLBT2.png",
       "size": [1920, 1080],
       "instruction": "Click the dropdown header with text \"afterdelay\" and a downward arrow, in the \"Commonly Used\" panel",
@@ -56,6 +68,8 @@
     },
     {
       "id": "6GNDSETVY9-0",
+      "bucket": "positive",
+      "difficulty": "L2",
       "image": "images/osworld-g/6GNDSETVY9.png",
       "size": [1920, 1080],
       "instruction": "Click the black \"Advanced Options\" checkbox with a white plus icon in it, in the \"Create a New Image\" window of GIMP",
@@ -64,6 +78,8 @@
     },
     {
       "id": "1GTGZ3A3V8-1",
+      "bucket": "positive",
+      "difficulty": "L2",
       "image": "images/osworld-g/1GTGZ3A3V8.png",
       "size": [1920, 1080],
       "instruction": "Click the star-shaped icon in the bottom-left corner of the first slide in the slide preview pane.",
@@ -72,6 +88,8 @@
     },
     {
       "id": "X85C51OAHA-1",
+      "bucket": "positive",
+      "difficulty": "L2",
       "image": "images/osworld-g/X85C51OAHA.png",
       "size": [1920, 1080],
       "instruction": "Click the \"Picture\" icon consists of two overlapping images in the right sidebar of LibreOffice Impress to switch to the Picture panel.",
@@ -80,6 +98,8 @@
     },
     {
       "id": "9GDGV3U5J4-0",
+      "bucket": "positive",
+      "difficulty": "L2",
       "image": "images/osworld-g/9GDGV3U5J4.png",
       "size": [1920, 1080],
       "instruction": "Click the \"Insert Audio or Video\" icon with a film shape in the toolbar of LibreOffice Impress.",
@@ -88,6 +108,8 @@
     },
     {
       "id": "ZX1JN9R9C5-2",
+      "bucket": "positive",
+      "difficulty": "L2",
       "image": "images/osworld-g/ZX1JN9R9C5.png",
       "size": [1920, 1080],
       "instruction": "On the top-left of the screen, click on the icon of a rope",
@@ -96,6 +118,8 @@
     },
     {
       "id": "2X4C2ZQ4NN-0",
+      "bucket": "positive",
+      "difficulty": "L2",
       "image": "images/osworld-g/2X4C2ZQ4NN.png",
       "size": [1920, 1080],
       "instruction": "a fire icon (🔥) located on the left side toolbar/sidebar of the Thunderbird email client",
@@ -104,6 +128,8 @@
     },
     {
       "id": "R20F17BPDI-3",
+      "bucket": "positive",
+      "difficulty": "L2",
       "image": "images/osworld-g/R20F17BPDI.png",
       "size": [1920, 1080],
       "instruction": "row 2, column 3 of “Symbol Shapes\" section (if we count from left to right, top to bottom)",
@@ -112,6 +138,8 @@
     },
     {
       "id": "KHXS7B1U44-6",
+      "bucket": "positive",
+      "difficulty": "L2",
       "image": "images/osworld-g/KHXS7B1U44.png",
       "size": [1920, 1080],
       "instruction": "Click on the thumbnail of the first image layer on the right toolbar",
@@ -120,6 +148,8 @@
     },
     {
       "id": "CSX8vMhbjY-0",
+      "bucket": "positive",
+      "difficulty": "L2",
       "image": "images/osworld-g/CSX8vMhbjY.png",
       "size": [1280, 720],
       "instruction": "Click the picture of the hat object in the middle of the second row on the human verification page.",
@@ -128,6 +158,8 @@
     },
     {
       "id": "ZNXMeuznz8-0",
+      "bucket": "positive",
+      "difficulty": "L2",
       "image": "images/osworld-g/ZNXMeuznz8.png",
       "size": [1280, 720],
       "instruction": "Click the right arrow button next to the calendar to move to the next month.",
@@ -136,6 +168,8 @@
     },
     {
       "id": "AQZO503SQJ-1",
+      "bucket": "positive",
+      "difficulty": "L2",
       "image": "images/osworld-g/AQZO503SQJ.png",
       "size": [1920, 1080],
       "instruction": "Click on the checkbox on the left of \"Allow growing\" in the left sidebar under the \"Crop\" tab",
@@ -144,6 +178,8 @@
     },
     {
       "id": "FQX7O9Z3HY-0",
+      "bucket": "positive",
+      "difficulty": "L2",
       "image": "images/osworld-g/FQX7O9Z3HY.png",
       "size": [1920, 1080],
       "instruction": "Click on the checkbox on the left of Split View in the bottom-left window",
@@ -152,6 +188,8 @@
     },
     {
       "id": "CK2N607SQT-2",
+      "bucket": "positive",
+      "difficulty": "L2",
       "image": "images/osworld-g/CK2N607SQT.png",
       "size": [1920, 1080],
       "instruction": "Click the downward arrow in the second row (\"G\" row) to lower the value of the \"G\" slider in the Color dialog box of GIMP.",
@@ -160,6 +198,8 @@
     },
     {
       "id": "8W1YGC8ZFK-0",
+      "bucket": "positive",
+      "difficulty": "L2",
       "image": "images/osworld-g/8W1YGC8ZFK.png",
       "size": [1920, 1080],
       "instruction": "Click the icon with a curved arrow points from a rectangle to a trapezoid in the left toolbar of the GIMP window.",

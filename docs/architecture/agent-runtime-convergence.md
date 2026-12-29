@@ -2,9 +2,10 @@
 
 **English** · [简体中文](agent-runtime-convergence.zh-CN.md)
 
-> **Historical design note (2026-11-06).** The Pi runtime has been removed; the
-> native loop in `src/main-agent/native-runtime.ts` is the only Main Agent. This
-> document preserves the earlier convergence reasoning. For the current
+> **Historical design note (2026-11-06).** The Pi runtime and black-box CLI
+> workers have been removed; the native loop in `src/main-agent/native-runtime.ts`
+> is the only Main Agent and the in-process native worker is the only executor.
+> This document preserves the earlier convergence reasoning. For the current
 > Claude Code comparison and the 95% roadmap, see
 > [Claude Code parity plan](../study/claude-code-parity.md).
 
@@ -24,9 +25,9 @@ Durable task loop (Clone AI)
   -> reaches a terminal task state
 ```
 
-The native loop powers Main's reasoning. Claude Code, Codex, OpenCode, and the
-native worker are executors. Sharing a loop contract with Main never makes an
-executor the default or gives it Main's authority.
+The native loop powers Main's reasoning. The in-process native worker is the
+only executor. Sharing a loop contract with Main never makes an executor the
+default or gives it Main's authority.
 
 ## Non-negotiable invariants
 
@@ -35,9 +36,8 @@ executor the default or gives it Main's authority.
    silently fall back to another Worker.
 3. Main owns long-term memory. Workers receive only a bounded `MemoryContext`.
 4. Every Worker invocation uses `sessionPolicy: "fresh"`.
-5. Every executor invocation is fresh: Claude Code, Codex, and OpenCode use
-   their no-resume flags, and the native worker starts a new in-process session.
-   Pi has been removed.
+5. Every executor invocation is fresh: the native worker starts a new
+   in-process session. Black-box CLI workers were removed.
 6. A `DispatchDecision` is persisted before spawning the Worker.
 7. A task finishes only through objective verification, not because the Worker
    claims it is finished.

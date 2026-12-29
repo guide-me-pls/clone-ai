@@ -32,6 +32,7 @@ import { CloneConfigStore } from "../config/clone-config.ts";
 import { resolveClonePaths } from "../config/clone-home.ts";
 import type { JournalEvent } from "../core/contracts.ts";
 import type { JournalStore } from "../core/journal.ts";
+import { redactSecretsInText } from "../core/secret-redaction.ts";
 import { createJournalStore } from "../core/sqlite-journal.ts";
 import { logJson } from "../observability/json-log.ts";
 import { conversationIdOf, MAIN_AGENT_DEFAULT_CONVERSATION_ID } from "./conversation.ts";
@@ -148,7 +149,7 @@ async function resolveCandidate(
 
 function latestConversation(records: readonly MainAgentTurnRecord[]): string | undefined {
   const latest = [...records]
-    .filter((record) => record.status === "completed")
+    .filter((record) => record.status === "completed" || record.status === "interrupted")
     .sort((left, right) => Date.parse(right.completedAt ?? right.startedAt) - Date.parse(left.completedAt ?? left.startedAt))
     .at(0);
   return latest === undefined ? undefined : conversationIdOf(latest.conversationId);
@@ -201,7 +202,7 @@ async function askModel(
           },
           {
             role: "user",
-            content: `Selected conversation (latest turns):\n${history}\n\nNew message:\n${clip(text, 2_000)}`,
+            content: redactSecretsInText(`Selected conversation (latest turns):\n${history}\n\nNew message:\n${clip(text, 2_000)}`),
           },
         ],
       }),

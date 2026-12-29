@@ -2,6 +2,12 @@ import { compileSituation, projectPersonalState } from "../state/state-projector
 import type { Situation } from "../state/personal-state.ts";
 import { renderObservationsAsFacts, type ConnectorReadResult } from "../connectors/connector.ts";
 import { sweepConnectors } from "../connectors/connector-registry.ts";
+import {
+  buildActionConnectorRegistry,
+  readActionConnectorSecrets,
+  readActionConnectorSettings,
+} from "../connectors/action-connector-registry.ts";
+import type { ConnectorActionDescriptor } from "../connectors/action-connector.ts";
 import type { JournalEvent } from "../core/contracts.ts";
 import type { JournalStore } from "../core/journal.ts";
 import { knownOwnerFolders, renderKnownFolders, type KnownFolder } from "./known-folders.ts";
@@ -105,6 +111,13 @@ export async function compileBriefing(input: BriefingInput): Promise<Briefing> {
       journal: input.journal,
       limitPerConnector: input.maxObservations ?? 10,
     })).results;
+  const actionConnectors = await readActionConnectorSettings(input.dataDirectory)
+    .then(async (settings) => buildActionConnectorRegistry(
+      settings,
+      process.env,
+      await readActionConnectorSecrets(input.dataDirectory),
+    )?.list() ?? [])
+    .catch(() => [] as readonly ConnectorActionDescriptor[]);
 
   // Folders are learned, not configured: the persisted turn ledger is the
   // source, so the twin knows where the owner works after the first request
@@ -125,8 +138,27 @@ export async function compileBriefing(input: BriefingInput): Promise<Briefing> {
     situation,
     observations,
     folders,
-    text: `${renderBriefing(situation, observations)}${folderText.length === 0 ? "" : `\n\n${folderText}`}${renderRecentWork(events, now, input.conversationId)}`,
+    text: `${renderBriefing(situation, observations)}${renderActionConnectors(actionConnectors)}${folderText.length === 0 ? "" : `\n\n${folderText}`}${renderRecentWork(events, now, input.conversationId)}`,
   };
+}
+
+/**
+ * Renders configured governed action connectors as facts the Main Agent can
+ * plan around. The worker still needs an approved external step and the
+ * Kernel still re-checks scopes and records the receipt.
+ * 把已配置的受治理动作连接器渲染成主 Agent 可以据此规划的事实。Worker 仍需要已批准的外部
+ * 步骤，Kernel 仍会复核 Scope 并记录回执。
+ */
+export function renderActionConnectors(actions: readonly ConnectorActionDescriptor[]): string {
+  if (actions.length === 0) return "";
+  const lines = actions.map((action) => {
+    const scopes = action.requiredScopes
+      .map((scope) => `${scope.domain}:${scope.resource}:${scope.access}`)
+      .join(", ");
+    const description = action.description.replace(/\s+/g, " ").trim();
+    return `- ${action.connectorId}/${action.action} — ${description} (risk ${action.risk}; required scope ${scopes})`;
+  });
+  return `\n\nConfigured governed action connectors (propose an external_side_effect step with a normal worker capability and the matching scope; exact owner approval is required):\n${lines.join("\n")}`;
 }
 
 /**

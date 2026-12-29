@@ -6,11 +6,12 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { readJsonFile, writeJsonAtomic } from "../src/config/json-file.ts";
-import { isolatedBrowserToolDeclarations } from "../src/mcp/isolated-browser-computer-use.ts";
+import { DEFAULT_ISOLATED_OBSERVATION, isolatedBrowserToolDeclarations } from "../src/mcp/isolated-browser-computer-use.ts";
 import { COMPUTER_USE_ISOLATION, COMPUTER_USE_SERVER_ID } from "../src/workers/mcp-client.ts";
 import { mergeMcpConfig } from "../src/integrations/mcp-config.ts";
 
 const SERVER_SOURCE = fileURLToPath(new URL("../src/mcp/isolated-browser-computer-use.ts", import.meta.url));
+const PNG_OVERLAY_SOURCE = fileURLToPath(new URL("../src/mcp/png-overlay.ts", import.meta.url));
 const REMOTE_HELPER_DEFAULT = "/usr/local/bin/CloneAIComputerUse";
 
 const { values } = parseArgs({ options: {
@@ -29,19 +30,24 @@ const { values } = parseArgs({ options: {
 const cloneHome = resolve(values["clone-home"] ?? join(homedir(), ".clone"));
 const path = join(cloneHome, "mcp.json");
 const browserServerPath = join(cloneHome, "mcp-servers", "isolated-browser-computer-use.ts");
+const pngOverlayPath = join(cloneHome, "mcp-servers", "png-overlay.ts");
 
 const browserToolRisks = {
   screenshot: "read",
+  snapshot: "read",
   navigate: "write",
   click: "write",
+  fill: "write",
   type: "write",
   key: "write",
   scroll: "write",
   drag: "write",
   wait: "read",
+  wait_for: "read",
+  timeline: "read",
   act: "write",
 };
-const browserTools = isolatedBrowserToolDeclarations().map((tool) => ({
+const browserTools = isolatedBrowserToolDeclarations(1280, 800, { observation: DEFAULT_ISOLATED_OBSERVATION }).map((tool) => ({
   ...tool,
   risk: browserToolRisks[tool.name],
 }));
@@ -123,6 +129,7 @@ if (values.url !== undefined || (values["allowed-origin"]?.length ?? 0) > 0) {
     const merged = mergeMcpConfig(await readJsonFile(path), server);
     await mkdir(dirname(browserServerPath), { recursive: true });
     await copyFile(SERVER_SOURCE, browserServerPath);
+    await copyFile(PNG_OVERLAY_SOURCE, pngOverlayPath);
     await writeJsonAtomic(path, merged);
     console.log(`Installed isolated browser computer-use in ${path}.`);
     console.log("The agent works in a disposable headless Chrome profile and never controls your desktop.");

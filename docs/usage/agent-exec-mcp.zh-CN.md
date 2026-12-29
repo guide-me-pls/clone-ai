@@ -2,10 +2,10 @@
 
 [English](agent-exec-mcp.md)
 
-原生 Worker 能读写、检索和编辑项目，却跑不了项目自己的测试。修 Bug 因此只能盲改：Worker
-改完代码就停下，修复通道事后再跑套件。本页安装 **`agent-exec`**：一个随 clone-ai 发布的
+原生 Worker 能读写、检索、编辑项目，也能通过内建 `run_tests` 运行 Node/pytest 测试，却跑不了
+任意项目命令或所有者定义的命令目录。本页安装 **`agent-exec`**：一个随 clone-ai 发布的
 MCP 服务器，只运行所有者在 `agent-exec.json` 里列出的命令，边界是所有者白名单与工作区。
-它就是 Worker 的“复现 → 修复 → 验证”回路。
+它把 Worker 的“复现 → 修复 → 验证”回路扩展到 typecheck、lint 与其他已批准的项目命令。
 
 ## Worker 能拿到什么
 
@@ -13,9 +13,13 @@ MCP 服务器，只运行所有者在 `agent-exec.json` 里列出的命令，边
 | --- | --- | --- |
 | `agent-exec.list_commands` | read | 列出所有者批准的命令（名字、argv、说明） |
 | `agent-exec.run_command` | **write** | 按名字运行一条命令；没有 shell，模型不提供 argv |
+| `agent-exec.start_command` | **write** | 启动一条已批准命令并返回 `sessionId` |
+| `agent-exec.poll_command` | read | 读取状态、有界输出与退出码；最多等待 10 秒 |
+| `agent-exec.stop_command` | **write** | 请求取消本步骤启动的命令会话 |
 
-`run_command` 声明为 `write`，因此只有 `reversible_write` 步骤会拿到它。只读步骤可以列命令，
-但不能运行。工具输出与其他 MCP 结果一样，由 MCP 客户端包裹为不可信观察。
+`run_command`、`start_command` 与 `stop_command` 声明为 `write`，因此只有 `reversible_write`
+步骤会拿到它们。只读步骤可以列命令和轮询，但不能启动或停止。工具输出与其他 MCP 结果一样，
+由 MCP 客户端包裹为不可信观察。
 
 ## 安装
 
@@ -87,9 +91,8 @@ clone home。`agent-exec.json` 里已有的命令会保留；检测到的命令�
   宿主机的有意动作。
 - **最小环境。** 命令只收到 `PATH`、`HOME`、`LANG`、`TMPDIR` 与 `CI`；没有模型密钥、云 token、
   数据库密码或其他环境凭据。
-- **能力边界，不是 OS 沙箱。** 命令在项目正常的进程环境中运行。白名单决定能运行什么，
-  工作区决定在哪里运行，MCP 客户端把输出当作不可信观察。需要网络、子进程或自有夹具的项目
-  不会被沙箱收窄。
+- **能力边界。** 命令在项目正常的进程环境中运行。白名单决定能运行什么，工作区决定在哪里
+  运行，MCP 客户端把输出当作不可信观察。需要网络、子进程或自有夹具的项目保持正常环境。
 - **超时与清理。** 每条命令默认 240 秒（最多 600 秒）；MCP 请求超时为 660 秒。超时会杀死
   命令的进程组；步骤结束时服务器会把自己的 SIGTERM 转发给仍在运行的命令。挂起的测试不能
   活过步骤。

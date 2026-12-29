@@ -36,7 +36,7 @@ node benchmark/grounding/run.mjs --manifest benchmark/grounding/manifest.pilot.j
 `--agent clone-ai` 通过 Clone AI 的真实图片附件链（`run-task.ts --image`）发送截图；
 `claude`、`codex` 与 `pi` 在中性临时目录工作，截图复制为 `screenshot.png`（不暴露仓库
 manifest）。外部 Codex 使用只含 Magpie provider 的最小临时 `CODEX_HOME`，并剥离嵌套的
-`CODEX_*` 会话/沙箱变量。Grounding 是单轮视觉判断：prompt 禁止 shell/文件系统工具，
+`CODEX_*` 会话变量。Grounding 是单轮视觉判断：prompt 禁止 shell/文件系统工具，
 Pi 显式禁用工具。不传 `--image-tools` 时，Clone AI 会带 `--no-image-tools` 运行，确保
 原始单轮基线不会获得 `view_image`。
 

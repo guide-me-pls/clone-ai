@@ -167,6 +167,42 @@ test("the native main agent includes prior turns from the ledger", async (t) => 
   assert.ok(body?.messages.some((message) => message.role === "assistant" && message.content === "Noted."));
 });
 
+test("a cancelled turn keeps its request in history so a bare continue has a referent", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "clone-ai-native-cancelled-history-"));
+  t.after(async () => rm(directory, { recursive: true, force: true }));
+  await appendMainAgentTurnRecord(directory, {
+    id: "cancelled-turn",
+    conversationId: "conversation-cancelled",
+    text: "修复标题过长的问题",
+    status: "interrupted",
+    startedAt: new Date(Date.now() - 60_000).toISOString(),
+    completedAt: new Date(Date.now() - 30_000).toISOString(),
+    error: "The turn was cancelled.",
+  });
+  let body: { messages: Array<{ role: string; content?: string }> } | undefined;
+  const fetchImpl = (async (_url: string, init: RequestInit) => {
+    body = JSON.parse(String(init.body)) as { messages: Array<{ role: string; content?: string }> };
+    return sseResponse([
+      { choices: [{ delta: { content: "继续处理。" } }] },
+      { choices: [{ delta: {}, finish_reason: "stop" }] },
+      { choices: [], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } },
+    ]);
+  }) as unknown as typeof fetch;
+
+  const result = await runNativeMainAgentTurn({
+    dataDirectory: directory,
+    conversationId: "conversation-cancelled",
+    text: "继续",
+    source: "cli",
+    endpoint: { baseUrl: "http://gateway", model: "m" },
+    fetchImpl,
+  });
+  assert.equal(result.reply, "继续处理。");
+  assert.ok(body?.messages.some((message) => message.role === "user" && String(message.content).includes("修复标题过长的问题")));
+  assert.ok(body?.messages.some((message) => message.role === "assistant" && String(message.content).includes("暂停")));
+  assert.ok(body?.messages.some((message) => message.role === "user" && message.content === "继续"));
+});
+
 test("a Kernel tool that refuses its domain outcome is audited as an error", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "clone-ai-native-tool-error-"));
   t.after(async () => rm(directory, { recursive: true, force: true }));
@@ -537,4 +573,54 @@ test("search_history retrieves another conversation and the turn records the pro
   } finally {
     (journal as { close?: () => void }).close?.();
   }
+});
+
+test("auto effort escalates the next Main Agent request after repeated tool failures", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "clone-ai-native-effort-"));
+  t.after(async () => rm(directory, { recursive: true, force: true }));
+  const bodies: Array<{ reasoning_effort?: string }> = [];
+  let calls = 0;
+  const toolCallResponse = (id: string) => sseResponse([
+    {
+      choices: [{
+        delta: {
+          tool_calls: [{
+            index: 0,
+            id,
+            type: "function",
+            function: { name: "definitely_not_a_tool", arguments: "{}" },
+          }],
+        },
+      }],
+    },
+    { choices: [{ delta: {}, finish_reason: "tool_calls" }] },
+    { choices: [], usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 } },
+  ]);
+  const fetchImpl = (async (_url: string, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)) as { reasoning_effort?: string });
+    calls += 1;
+    if (calls <= 2) return toolCallResponse(`missing-${calls}`);
+    return sseResponse([
+      { choices: [{ delta: { content: "Escalated and finished." } }] },
+      { choices: [{ delta: {}, finish_reason: "stop" }] },
+      { choices: [], usage: { prompt_tokens: 20, completion_tokens: 4, total_tokens: 24 } },
+    ]);
+  }) as unknown as typeof fetch;
+
+  const result = await runNativeMainAgentTurn({
+    dataDirectory: directory,
+    text: "Try to read a missing file.",
+    source: "cli",
+    endpoint: { baseUrl: "http://gateway", model: "m" },
+    fetchImpl,
+    effort: "low",
+    effortPolicy: "auto",
+    escalationEffort: "high",
+  });
+  assert.equal(result.error, undefined);
+  assert.equal(result.reply, "Escalated and finished.");
+  assert.equal(bodies.length, 3);
+  assert.equal(bodies[0]?.reasoning_effort, "low");
+  assert.equal(bodies[1]?.reasoning_effort, "low");
+  assert.equal(bodies[2]?.reasoning_effort, "high");
 });

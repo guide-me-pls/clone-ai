@@ -22,8 +22,10 @@ import test, { type TestContext } from "node:test";
 import {
   describeHistory,
   mainAgentSessionDirectory,
+  readConversation,
   searchHistory,
 } from "../src/main-agent/conversation-history.ts";
+import { appendMainAgentTurnRecord } from "../src/main-agent/turn-audit.ts";
 
 interface SeedEntry {
   id: string;
@@ -101,6 +103,23 @@ test("history search reports the shape of what it searched", async (t) => {
   // summary is what the model reads in their place, so it is not part of the gap.
   // e1 与 e2 在切点之前。e3 是压缩条目本身，模型读到的正是它的摘要，因此它不属于缺口。
   assert.equal(shape.entriesOutOfContext, 2);
+});
+
+test("an interrupted turn keeps its owner request in conversation history", async (t) => {
+  const dataDirectory = await scratch(t);
+  await appendMainAgentTurnRecord(dataDirectory, {
+    id: "cancelled-turn",
+    conversationId: "conversation-cancelled",
+    text: "修复标题过长的问题",
+    status: "interrupted",
+    startedAt: "2026-11-19T08:00:00.000Z",
+    completedAt: "2026-11-19T08:01:00.000Z",
+    error: "The turn was cancelled.",
+  });
+  const history = await readConversation(dataDirectory, 20, "conversation-cancelled");
+  assert.ok(history.some((message) => message.speaker === "user" && message.text.includes("修复标题过长的问题")));
+  const excerpts = await searchHistory(dataDirectory, "修复标题过长", { conversationId: "conversation-cancelled" });
+  assert.ok(excerpts.some((entry) => entry.excerpt.includes("修复标题过长")));
 });
 
 test("only the newest cut point decides what is out of context", async (t) => {

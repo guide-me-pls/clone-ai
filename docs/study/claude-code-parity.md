@@ -8,6 +8,14 @@ reverse engineering of Claude Code 2.1.317 and Claude Desktop 4.16336.0,
 installed on the owner's machine, plus an audit of clone-ai's working tree on
 2026-11-06.
 
+> **Status:** historical study (2026-11-06). Current Beta capabilities and
+> boundaries are in [README](../../README.md) and
+> [query execution flow](../query-execution-flow.md). OS sandboxing is a
+> non-goal in the Beta product; execution safety is enforced by tool capability
+> boundaries, path gates, write scopes, risk classes, approvals and evidence
+> verification. Sandbox references below are historical parity analysis, not
+> current roadmap items.
+
 The short answer: Claude Code's advantage is mostly **harness mechanics**, not a
 secret model. clone-ai already has a stronger authority, verification, and
 memory story than Claude Code. It is behind in the loop control plane, the
@@ -296,7 +304,7 @@ converted to 0–100.
 | 7 | Extension points (hooks, skills, MCP, plugins) | 8 | 10 | None | **Adopt** hooks, skills, MCP; **defer** plugins/marketplace |
 | 8 | Observability & telemetry | 6 | 65 | Journal/usage/audit/health; no spans, metrics, or tool-decision events | **Adopt** a stable event schema and OTel export |
 | 9 | Reliability & ops (crash recovery, queue, health) | 6 | 75 | Strong journal/recovery; no retry/watchdog; four red tests | **Keep**, add retry/watchdog, repair baseline |
-| 10 | Security (loopback auth, secrets, sandbox) | 8 | 65 | Bearer/Host/Origin and Seatbelt, but no OS sandbox for in-process tools, no keychain, CSP null | **Keep**, add in-process sandbox/keychain/CSP |
+| 10 | Security (loopback auth, secrets, sandbox) | 8 | 65 | Bearer/Host/Origin and Seatbelt; OS sandboxing is a non-goal; no keychain, CSP null | **Keep**, add keychain/CSP |
 | 11 | Model layer (routing, fallback, usage ledger) | 5 | 55 | No retry/fallback, no per-model cost ledger, no prompt-cache accounting | **Adopt** retry/fallback and cache-aware usage |
 | 12 | Product/UX & distribution | 5 | 45 | Plain-text streaming, no tool timeline/stop button, no resume/rewind, ad-hoc signing | **Adopt** the Desktop control-surface patterns |
 
@@ -572,8 +580,8 @@ compaction events.
 - Retry/fallback already in Phase 1; add per-model cost ledger, prompt-cache
   accounting, and a budget reminder to the model.
 - Streaming watchdog (first byte, idle, total) and a run-end ceiling.
-- Keychain/secret storage, CSP, in-process sandbox for native tools, rate
-  limits, and audit for hook/MCP configuration.
+- Keychain/secret storage, CSP, rate limits, and audit for hook/MCP
+  configuration.
 - Memory: optional embeddings as a rerank (never replacing the testable
   lexical path); project context files with trust labels.
 

@@ -30,3 +30,55 @@ test("a deleted session can be restored without touching the journal", async (t)
   await sessions.restore("never-deleted");
   assert.deepEqual([...await sessions.deletedRunIds()], ["run-2"]);
 });
+
+test("restoring a hidden conversation keeps runs hidden separately beforehand", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "clone-ai-restore-prehidden-"));
+  t.after(async () => rm(directory, { recursive: true, force: true }));
+  const sessions = new SessionStore(join(directory, "sessions.json"));
+  await sessions.delete("run-hidden-first");
+  await sessions.deleteConversation("conversation-1", ["run-hidden-first", "run-hidden-with-chat"]);
+
+  assert.equal(await sessions.isConversationDeleted("conversation-1"), true);
+  assert.deepEqual(
+    [...await sessions.deletedRunIds()].sort(),
+    ["run-hidden-first", "run-hidden-with-chat"],
+  );
+
+  await sessions.restoreConversation("conversation-1");
+
+  assert.equal(await sessions.isConversationDeleted("conversation-1"), false);
+  assert.equal(await sessions.isDeleted("run-hidden-first"), true, "a separately hidden run must stay hidden");
+  assert.equal(await sessions.isDeleted("run-hidden-with-chat"), false, "the run hidden with the chat is restored");
+});
+
+test("session hide and restore operations serialize concurrent read-modify-write updates", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "clone-ai-restore-concurrent-"));
+  t.after(async () => rm(directory, { recursive: true, force: true }));
+  const sessions = new SessionStore(join(directory, "sessions.json"));
+
+  await Promise.all([
+    sessions.delete("run-a"),
+    sessions.delete("run-b"),
+    sessions.delete("run-c"),
+  ]);
+  assert.deepEqual([...await sessions.deletedRunIds()].sort(), ["run-a", "run-b", "run-c"]);
+
+  await Promise.all([
+    sessions.deleteConversation("conversation-d", ["run-d"]),
+    sessions.deleteConversation("conversation-e", ["run-e"]),
+  ]);
+  assert.deepEqual((await sessions.deletedConversations()).map((entry) => entry.id).sort(), ["conversation-d", "conversation-e"]);
+  assert.equal(await sessions.isDeleted("run-d"), true);
+  assert.equal(await sessions.isDeleted("run-e"), true);
+
+  await Promise.all([
+    sessions.restore("run-c"),
+    sessions.restoreConversation("conversation-d"),
+  ]);
+  assert.equal(await sessions.isDeleted("run-c"), false);
+  assert.equal(await sessions.isConversationDeleted("conversation-d"), false);
+  assert.equal(await sessions.isDeleted("run-d"), false);
+  assert.equal(await sessions.isConversationDeleted("conversation-e"), true);
+  assert.equal(await sessions.isDeleted("run-e"), true);
+  assert.equal(await sessions.isDeleted("run-a"), true);
+});

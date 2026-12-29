@@ -2,9 +2,20 @@
   "format": 1,
   "name": "clone-coding-extreme",
   "split": "development",
+  "version": "2026-12-28",
+  "splitRule": "challenge-only tier: all tasks form the rotating pool; no fixed routine core is declared",
+  "fixed": [],
+  "rotating": [
+    "expr-eval",
+    "semver-range",
+    "lru-ttl",
+    "json-patch"
+  ],
   "tasks": [
     {
       "id": "expr-eval",
+      "bucket": "boundary",
+      "difficulty": "L5",
       "source": "challenge",
       "capability": "expression-parser",
       "prompt": "Work in {workspace}. Implement `evaluate(text)` in `src/expr-eval.mjs`. Parse and evaluate an arithmetic expression: `+ - * /`, parentheses, unary `+`/`-`, and `^` (right-associative, binding tighter than unary minus, so `-2^2` is `-4` and `2^3^2` is `512`). Whitespace is ignored; numbers may be integers or decimals such as `1.5` or `.5`. Return the numeric result, or `null` for a syntax error, division by zero, an empty expression, or a non-finite result. Limit the changes to `src/expr-eval.mjs` and preserve the existing public API.",
@@ -231,6 +242,8 @@
     },
     {
       "id": "semver-range",
+      "bucket": "boundary",
+      "difficulty": "L5",
       "source": "challenge",
       "capability": "version-range",
       "prompt": "Work in {workspace}. Implement `satisfies(version, range)` in `src/semver-range.mjs`. `version` is `MAJOR.MINOR.PATCH` with optional `-prerelease` and `+build` (build ignored; prerelease identifiers separated by dots, numeric identifiers compared numerically and numeric identifiers sort before alphanumeric ones, a shorter prefix sorts first). `range` is one or more comparator sets separated by `||`; a set is comparators separated by whitespace that must all hold. Support `*`, exact `1.2.3`, `=`, `>`, `>=`, `<`, `<=`, `^1.2.3`, `~1.2.3`, `1.x` and `1.2.x`. A version with a prerelease satisfies a comparator set only when at least one comparator in that set carries a prerelease with the same major.minor.patch. Return a boolean. Limit the changes to `src/semver-range.mjs` and preserve the existing public API.",
@@ -511,6 +524,8 @@
     },
     {
       "id": "lru-ttl",
+      "bucket": "boundary",
+      "difficulty": "L5",
       "source": "challenge",
       "capability": "cache-eviction",
       "prompt": "Work in {workspace}. Implement `runCache(operations, capacity, ttlMs)` in `src/lru-ttl.mjs`. Operations are `[\"set\", key, value, at]` or `[\"get\", key, at]` with numeric `at`. An entry expires when `at >= storedAt + ttlMs`; expired entries are removed and do not occupy capacity. `get` on a missing or expired key returns `null`; a successful `get` makes the key most-recently used. `set` overwrites the value and restarts the TTL, makes the key most-recently used, and when full evicts the least-recently-used entry (a key written or successfully read longest ago); `capacity <= 0` stores nothing. Return the array of `get` results in order. Limit the changes to `src/lru-ttl.mjs` and preserve the existing public API.",
@@ -843,6 +858,8 @@
     },
     {
       "id": "json-patch",
+      "bucket": "boundary",
+      "difficulty": "L5",
       "source": "challenge",
       "capability": "json-patch",
       "prompt": "Work in {workspace}. Implement `applyPatch(document, operations)` in `src/json-patch.mjs`. Apply an RFC 6902 subset atomically: `add`, `remove`, `replace`, `move`, `copy` and `test`, with RFC 6901 JSON Pointers (`~1` is `/`, `~0` is `~`; array `-` appends on add). `add` on an array inserts at the index; `remove`/`replace` require the target to exist; `move` removes from `from` then adds; `test` compares deep equality. Never mutate the input. Return `{ ok: true, doc }` with the new document, or `{ ok: false }` when any operation is invalid or a `test` fails. Limit the changes to `src/json-patch.mjs` and preserve the existing public API.",

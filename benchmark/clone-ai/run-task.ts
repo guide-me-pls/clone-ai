@@ -20,6 +20,8 @@ const workspace = flag("workspace");
 const prompt = flag("prompt");
 const model = flag("model");
 const effort = flag("effort", "high") ?? "high";
+const effortPolicy = flag("effort-policy", "fixed") === "auto" ? "auto" : "fixed";
+const escalationEffort = flag("escalation-effort", "high") ?? "high";
 const timeoutMs = Number(flag("timeout-ms", "240000"));
 const givenHome = flag("home");
 const tracePath = flag("trace");
@@ -27,6 +29,7 @@ const mcpConfigPath = flag("mcp-config");
 const imageToolsEnabled = !args.includes("--no-image-tools");
 const mcpWriteTools = args.includes("--mcp-write-tools");
 const pixelOnly = args.includes("--pixel-only");
+const mcpOnly = args.includes("--mcp-only");
 const requestTag = flag("request-tag");
 const imagePaths = flagAll("image");
 if (workspace === undefined || prompt === undefined || model === undefined) {
@@ -85,7 +88,9 @@ try {
     ...(imageToolsEnabled ? {} : { imageTools: false }),
     ...(mcpWriteTools ? { mcpWriteTools: true } : {}),
     ...(pixelOnly ? { pixelOnly: true } : {}),
+    ...(mcpOnly ? { mcpOnly: true } : {}),
     ...(requestTag !== undefined ? { requestTag } : {}),
+    ...(effortPolicy === "auto" ? { effortPolicy: "auto" as const, escalationEffort } : {}),
     ...(images.length > 0 ? { images } : {}),
   });
   if (result.reply) process.stdout.write(result.reply);

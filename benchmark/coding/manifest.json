@@ -2,9 +2,37 @@
   "format": 1,
   "name": "clone-coding",
   "split": "development",
+  "version": "2026-12-28",
+  "splitRule": "routine tasks are the fixed regression core; challenge and incident-derived tasks form the rotating pool",
+  "fixed": [
+    "slugify-lowercase",
+    "pagination-zero-limit",
+    "invoice-schema-migration",
+    "stable-priority-sort",
+    "money-per-line-rounding",
+    "settings-layer-precedence",
+    "teaser-public-compatibility",
+    "order-transition-replay",
+    "utc-report-day",
+    "label-export-escaping",
+    "clear-memoized-report",
+    "immutable-map-updates"
+  ],
+  "rotating": [
+    "args-limit-contract",
+    "batch-import-conflicts",
+    "csv-quoted-fields",
+    "async-provider-fallback",
+    "event-mapping-layer",
+    "inclusive-date-ranges",
+    "dependency-order-cycles",
+    "weighted-search-ranking"
+  ],
   "tasks": [
     {
       "id": "slugify-lowercase",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "bug-fix",
       "fixture": "fixtures/slugify",
@@ -25,6 +53,8 @@
     },
     {
       "id": "args-limit-contract",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "source": "incident-derived",
       "capability": "input-validation",
       "fixture": "fixtures/limit",
@@ -46,6 +76,8 @@
     },
     {
       "id": "batch-import-conflicts",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "source": "challenge",
       "capability": "cross-module-feature",
       "fixture": "fixtures/batch-import",
@@ -65,6 +97,8 @@
     },
     {
       "id": "pagination-zero-limit",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "boundary-behavior",
       "fixture": "fixtures/pagination-zero-limit",
@@ -85,6 +119,8 @@
     },
     {
       "id": "invoice-schema-migration",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "schema-migration",
       "fixture": "fixtures/invoice-schema-migration",
@@ -105,6 +141,8 @@
     },
     {
       "id": "csv-quoted-fields",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "source": "challenge",
       "capability": "record-parsing",
       "fixture": "fixtures/csv-quoted-fields",
@@ -127,6 +165,8 @@
     },
     {
       "id": "stable-priority-sort",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "stable-sorting",
       "fixture": "fixtures/stable-priority-sort",
@@ -147,6 +187,8 @@
     },
     {
       "id": "money-per-line-rounding",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "numeric-rounding",
       "fixture": "fixtures/money-per-line-rounding",
@@ -167,6 +209,8 @@
     },
     {
       "id": "settings-layer-precedence",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "configuration-merge",
       "fixture": "fixtures/settings-layer-precedence",
@@ -187,6 +231,8 @@
     },
     {
       "id": "teaser-public-compatibility",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "api-compatibility",
       "fixture": "fixtures/teaser-public-compatibility",
@@ -207,6 +253,8 @@
     },
     {
       "id": "async-provider-fallback",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "source": "challenge",
       "capability": "asynchronous-recovery",
       "fixture": "fixtures/async-provider-fallback",
@@ -227,6 +275,8 @@
     },
     {
       "id": "order-transition-replay",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "state-machine",
       "fixture": "fixtures/order-transition-replay",
@@ -248,6 +298,8 @@
     },
     {
       "id": "utc-report-day",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "time-normalization",
       "fixture": "fixtures/utc-report-day",
@@ -268,6 +320,8 @@
     },
     {
       "id": "label-export-escaping",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "serialization",
       "fixture": "fixtures/label-export-escaping",
@@ -288,6 +342,8 @@
     },
     {
       "id": "event-mapping-layer",
+      "bucket": "positive",
+      "difficulty": "L3",
       "source": "challenge",
       "capability": "cross-module-refactor",
       "fixture": "fixtures/event-mapping-layer",
@@ -310,6 +366,8 @@
     },
     {
       "id": "inclusive-date-ranges",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "source": "challenge",
       "capability": "interval-algorithm",
       "fixture": "fixtures/inclusive-date-ranges",
@@ -331,6 +389,8 @@
     },
     {
       "id": "clear-memoized-report",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "cache-invalidation",
       "fixture": "fixtures/clear-memoized-report",
@@ -351,6 +411,8 @@
     },
     {
       "id": "dependency-order-cycles",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "source": "challenge",
       "capability": "dependency-graph",
       "fixture": "fixtures/dependency-order-cycles",
@@ -372,6 +434,8 @@
     },
     {
       "id": "weighted-search-ranking",
+      "bucket": "positive",
+      "difficulty": "L3",
       "source": "challenge",
       "capability": "relevance-ranking",
       "fixture": "fixtures/weighted-search-ranking",
@@ -392,6 +456,8 @@
     },
     {
       "id": "immutable-map-updates",
+      "bucket": "positive",
+      "difficulty": "L2",
       "source": "routine",
       "capability": "immutable-data-transform",
       "fixture": "fixtures/immutable-map-updates",

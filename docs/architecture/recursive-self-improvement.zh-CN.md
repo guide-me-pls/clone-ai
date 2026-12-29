@@ -12,7 +12,7 @@
 
 **非目标**（每条附理由）：
 
-- *不自我修改代码、提示词、授权策略或沙箱规则。* Kernel 的保证（审批、路径网关、验证）之所以
+- *不自我修改代码、提示词、授权策略或执行边界。* Kernel 的保证（审批、路径网关、验证）之所以
   可信，正因为被改进的对象改不到它们。若环路能改，一条坏教训就能替自己扩权。
 - *不做无人值守的提升。* 提炼出的文本来自 Worker 输出，属于不可信输入（上下文构建器已按此对待）。
   所有者审核是唯一不依赖提炼器正确与否的控制点。
@@ -101,7 +101,7 @@
 
 ## 8. 分阶段
 
-1. **归因（只读）。** 实现 §4 的投影，并在桌面 **审计与评估 → 改进建议** 中呈现。
+1. **归因（只读）。** 实现 §4 的投影，并在桌面 **审计与轨迹 → 改进建议** 中呈现。
    价值：在投入其他之前，先看这条路值不值得继续。不需要新事件。
 2. **生命周期建议。** 把 §5 规则作为所有者决策呈现在记忆 UI。延后：要等阶段 1 积累到足够曝光。
 3. **聚类与 L1 提案。** §6。延后：需要足够的失败历史，单个所有者的量可能始终达不到。
@@ -130,7 +130,7 @@ src/improvement/improvement-service.ts
    dismiss()  -> improvement.dismissed
    ^
    |  后台维护循环（companion-server），先于闲置扫描
-   |  桌面：设置 → 审计与评估 → 改进建议（批准 / 驳回）
+   |  桌面：设置 → 审计与轨迹 → 改进建议（批准 / 驳回）
    |  API：GET /api/improvement，POST /api/improvement/suggestions/:id/(approve|dismiss)
 ```
 
@@ -144,7 +144,7 @@ src/improvement/improvement-service.ts
 - **环路只改记忆**，且走受治理的路径，因此归档/恢复使每次变更都可回滚。它没有通向代码、提示词
   或策略的路径。
 - **总开关：** `CLONE_AI_IMPROVEMENT=0` 停止扫描；已批准的记忆照常工作。
-- **未实现：** 桌面端建议界面（目前用 CLI 或 API）、重叠记忆的取代、自动化基准门禁。
+- **未实现：** 重叠记忆的取代、自动化基准门禁。
 
 ## 11. 首版环路落地之后新增的部分
 
@@ -153,9 +153,9 @@ src/improvement/improvement-service.ts
 - **对话提炼**（`src/memory/conversation-memory-worker.ts`、`conversation-memory-pipeline.ts`）。
   流水线收到的每个所有者回合都会写入一条 `memory.conversation.requested` 事件，并把所有者原文
   记为证据；维护循环按从旧到新的顺序把它们排空成普通的待审候选。Assistant 的文字永不被引用。
-  它拥有自己的 Worker 与流水线。原生循环目前尚未调用 `record()`，因此这条路径在生产中还没有
-  输入；恢复该调用属于修复通道的任务。提炼每个回合会花一次模型调用，因此在 `filtered` 下只为
-  含持久陈述信号的回合运行，`all` 下每个回合都运行。
+  它拥有自己的 Worker 与流水线。原生循环会从 `src/application/run-main-query.ts` 调用
+  `recordConversationTurn`，因此所有者回合会进入这条路径。提炼每个回合会花一次模型调用，
+  因此在 `filtered` 下只为含持久陈述信号的回合运行，`all` 下每个回合都运行。
 - **记忆推送**（`src/main-agent/memory-push.ts`）。与所有者消息匹配的已审核记忆被编译进
   Main Agent 本回合的 System Prompt（边界与 Worker 派发相同：只给摘要、有上限、secret 不外露、
   剥掉指令化文本），并以 run id `main-agent` 记为 `memory.recalled`，使 §4 的归因也能看到对话回合。
@@ -199,7 +199,7 @@ CLONE_AI_NATIVE_BASE_URL=<http://host:port>
 CLONE_AI_NATIVE_API_KEY=<可选>
 ```
 
-未配置模型时工厂返回空，Registry 继续使用沙箱化的 CLI Worker。已针对本机 OpenAI 兼容网关做过端到端验证：
+未配置模型时原生 Worker 不可用；请在「设置 → 模型与账号」配置模型账号。已针对本机 OpenAI 兼容网关做过端到端验证：
 Worker 列出空工作区、写入 `out/hello.txt`、读回确认后停止——每次调用都通过 Scope 闸门。
 
 ## 14. 个人 Agent 界面（2026-11-05）
@@ -208,8 +208,8 @@ Worker 列出空工作区、写入 `out/hello.txt`、读回确认后停止——
 - **冲突复核** —— `src/memory/conflict.ts` 提议退役复述记忆（`findConflicts`），并在召回集中去重复述（`dedupeContext`）。
   词重叠捕获不到取值改变；权衡记录如实记下这一局限。
 - **对话学习默认开启** —— `CLONE_AI_MEMORY_MINING`：未设置（`filtered`）= 对话回合含持久陈述信号时
-  提炼（待 `record()` 接线后生效），任务提炼保持静默；`off`=两条路径都关闭；`all`=每个任务与对话回合都提炼。
-- **Connector** —— 日历（ICS 文件或 https URL）与邮件（IMAP，只读），两者在无法运行时都会说明原因而不是显示为空。
+  提炼，任务提炼保持静默；`off`=两条路径都关闭；`all`=每个任务与对话回合都提炼。
+- **Connector** —— 日历（ICS 文件或 https URL）与邮件（IMAP，只读），两者在无法运行时都会说明原因而不是显示为空；受治理动作连接器在精确审批与 Kernel 回执之后提供 SMTP 邮件发送动作。
 - **对话附件** —— 按签名校验图片，交给会话 Prompt，绝不写入工作区。
 - **注意力列表** —— `GET /api/attention` 把承诺、待审项、建议、机会与观察合成一个按紧迫度排序的列表；每项都指向拥有它的服务。
 - **导出** —— **设置 → 记忆与数据 → 导出全部数据** 写出可读目录树与清单，清单明确声明归档未加密。

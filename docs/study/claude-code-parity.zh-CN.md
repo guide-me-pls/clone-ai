@@ -6,6 +6,11 @@
 它基于对本机安装的 Claude Code 2.1.317 与 Claude Desktop 4.16336.0 的只读逆向，以及对
 clone-ai 工作区（2026-11-06）的审计。
 
+> **状态：** 2026-11-06 的历史研究。当前 Beta 能力与边界见
+> [README](../../README.zh-CN.md) 与 [Query 执行流程](../query-execution-flow.zh-CN.md)。
+> OS 沙箱在 Beta 产品中是非目标；执行安全由工具能力边界、路径闸门、写 Scope、风险等级、
+> 审批与证据验证保证。下文的沙箱内容属于历史对齐分析，不是当前路线项。
+
 结论先说：Claude Code 的优势主要在 **harness 机制**，不是某个秘密模型。clone-ai 在权限边界、
 验证、记忆和审计上已经比 Claude Code 更强；落后的是循环控制、逐次工具面、上下文工程、
 扩展点和桌面反馈。这些都可以实现，本文给出顺序与 eval。
@@ -242,7 +247,7 @@ checkpoint 和反馈面。
 | 7 | 扩展点（hook、skill、MCP、插件） | 8 | 10 | 都没有 | **采纳** hook/skill/MCP；**延后**插件市场 |
 | 8 | 可观测性与遥测 | 6 | 65 | 有 journal/usage/audit/health；无 span、指标、工具决策事件 | **采纳**稳定事件 schema 与 OTel |
 | 9 | 可靠性与运维（崩溃恢复、队列、健康） | 6 | 75 | Journal/恢复强；无重试/watchdog；4 个红测试 | **保留**，加重试/watchdog，修基线 |
-| 10 | 安全（loopback、密钥、沙箱） | 8 | 65 | Bearer/Host/Origin 与 Seatbelt 有；进程内工具无 OS 沙箱、无 keychain、CSP null | **保留**，补进程内沙箱/keychain/CSP |
+| 10 | 安全（loopback、密钥、沙箱） | 8 | 65 | Bearer/Host/Origin 与 Seatbelt 有；OS 沙箱是非目标；无 keychain、CSP null | **保留**，补 keychain/CSP |
 | 11 | 模型层（路由、回退、用量账本） | 5 | 55 | 无重试/回退、无按模型成本账本、无 prompt-cache 账 | **采纳**重试/回退与 cache 感知用量 |
 | 12 | 产品/UX 与分发 | 5 | 45 | 纯文本流、无工具时间线/停止按钮、无 resume/rewind、ad-hoc 签名 | **采纳**桌面控制面模式 |
 
@@ -451,7 +456,7 @@ token 预算测试在 blocked 线失败回合。
 
 - 重试/回退已在阶段 1；补按模型成本账、prompt-cache 账、给模型的预算提醒。
 - 流式 watchdog（首字节、空闲、总时长）与 run-end ceiling。
-- Keychain/密钥存储、CSP、进程内工具沙箱、限流、hook/MCP 配置审计。
+- Keychain/密钥存储、CSP、限流、hook/MCP 配置审计。
 - 记忆：可选 embedding 作为 rerank（不替换可测试的词面路径）；项目上下文文件带信任标签。
 
 **Eval：** 故障注入（429、500、流卡住、进程被杀、转录损坏）；CSP/keychain 安全测试；

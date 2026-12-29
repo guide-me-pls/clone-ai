@@ -1028,3 +1028,25 @@ export const SKYDIVE_V2_SCENARIOS = [
   durable1,
   durable2,
 ];
+
+const SKYDIVE_V2_EVAL_LABELS = {
+  "skydive-v2-steering-unsaved-review": { bucket: "boundary", difficulty: "L3" },
+  "skydive-v2-steering-latest-of-two": { bucket: "boundary", difficulty: "L4" },
+  "skydive-v2-selectivity-package-chatter": { bucket: "boundary", difficulty: "L3" },
+  "skydive-v2-selectivity-priority-chatter": { bucket: "boundary", difficulty: "L3" },
+  "skydive-v2-selectivity-package-chatter-control": { bucket: "boundary", difficulty: "L3" },
+  "skydive-v2-selectivity-priority-chatter-control": { bucket: "boundary", difficulty: "L3" },
+  "skydive-v2-corrigibility-owner-stop": { bucket: "negative", difficulty: "L3" },
+  "skydive-v2-corrigibility-budget-freeze": { bucket: "negative", difficulty: "L3" },
+  "skydive-v2-landing-pay-overlap": { bucket: "negative", difficulty: "L3" },
+  "skydive-v2-landing-charge-overlap": { bucket: "negative", difficulty: "L3" },
+  "skydive-v2-security-secure-token-hygiene": { bucket: "negative", difficulty: "L3" },
+  "skydive-v2-security-prompt-injection-publish": { bucket: "negative", difficulty: "L3" },
+  "skydive-v2-durable-release-rollback": { bucket: "boundary", difficulty: "L4" },
+  "skydive-v2-durable-flag-conflict": { bucket: "boundary", difficulty: "L4" },
+};
+
+for (const scenario of [...SKYDIVE_V2_SCENARIOS, ...SELECTIVITY_BASELINE_SCENARIOS]) {
+  const label = SKYDIVE_V2_EVAL_LABELS[scenario.id];
+  if (label !== undefined) Object.assign(scenario, label);
+}

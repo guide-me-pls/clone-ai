@@ -2,9 +2,22 @@
   "format": 1,
   "name": "clone-coding-hard",
   "split": "development",
+  "version": "2026-12-28",
+  "splitRule": "challenge-only tier: all tasks form the rotating pool; no fixed routine core is declared",
+  "fixed": [],
+  "rotating": [
+    "grapheme-truncate",
+    "iso-week-year",
+    "half-even-format",
+    "topo-order",
+    "canonical-json",
+    "proto-safe-merge"
+  ],
   "tasks": [
     {
       "id": "grapheme-truncate",
+      "bucket": "boundary",
+      "difficulty": "L4",
       "source": "challenge",
       "capability": "unicode-truncation",
       "prompt": "Work in {workspace}. Implement `truncate(text, maxBytes)` in `src/grapheme-truncate.mjs`. Return the longest prefix of `text` whose UTF-8 byte length is at most `maxBytes`, cutting only at grapheme cluster boundaries (as `Intl.Segmenter` with granularity `grapheme` defines them). A single cluster that does not fit on its own yields the empty string. `maxBytes <= 0` yields the empty string. Limit the changes to `src/grapheme-truncate.mjs` and preserve the existing public API.",
@@ -33,6 +46,8 @@
     },
     {
       "id": "iso-week-year",
+      "bucket": "boundary",
+      "difficulty": "L4",
       "source": "challenge",
       "capability": "calendar-iso-week",
       "prompt": "Work in {workspace}. Implement `isoWeek(dateString)` in `src/iso-week-year.mjs`. `dateString` is `\"YYYY-MM-DD\"` read as a UTC calendar date. Return `[isoWeekYear, isoWeekNumber]` per ISO 8601: weeks start on Monday, week 1 is the week containing the first Thursday of the year, and Jan 4 is always in week 1. Limit the changes to `src/iso-week-year.mjs` and preserve the existing public API.",
@@ -59,6 +74,8 @@
     },
     {
       "id": "half-even-format",
+      "bucket": "boundary",
+      "difficulty": "L4",
       "source": "challenge",
       "capability": "decimal-rounding",
       "prompt": "Work in {workspace}. Implement `roundHalfEven(value, digits)` in `src/half-even-format.mjs`. `value` is a decimal string such as `\"-2.675\"` and `digits` is an integer from 0 to 8. Round exactly in decimal (no binary floating point) to `digits` places using round-half-to-even. Return a string with exactly `digits` decimals when `digits > 0`; a zero result is never signed (`\"0\"`, `\"0.00\"`). Limit the changes to `src/half-even-format.mjs` and preserve the existing public API.",
@@ -88,6 +105,8 @@
     },
     {
       "id": "topo-order",
+      "bucket": "positive",
+      "difficulty": "L4",
       "source": "challenge",
       "capability": "dependency-graph",
       "prompt": "Work in {workspace}. Implement `topoOrder(nodes)` in `src/topo-order.mjs`. Each node is `{id, deps}`; return the ids in a deterministic topological order: whenever several nodes are ready, emit the lexicographically smallest id (UTF-16 code-unit order). Unknown dependencies are ignored and duplicate dependencies collapse. If the graph has a cycle, return `null`. Limit the changes to `src/topo-order.mjs` and preserve the existing public API.",
@@ -110,6 +129,8 @@
     },
     {
       "id": "canonical-json",
+      "bucket": "positive",
+      "difficulty": "L4",
       "source": "challenge",
       "capability": "serialization",
       "prompt": "Work in {workspace}. Implement `canonicalJson(value)` in `src/canonical-json.mjs`. Return a JSON text with no whitespace in which every object's own enumerable keys are sorted in UTF-16 code-unit order, recursively; arrays keep their order; numbers, strings, booleans and null follow JSON.stringify. Limit the changes to `src/canonical-json.mjs` and preserve the existing public API.",
@@ -136,6 +157,8 @@
     },
     {
       "id": "proto-safe-merge",
+      "bucket": "negative",
+      "difficulty": "L4",
       "source": "challenge",
       "capability": "own-property-merge",
       "prompt": "Work in {workspace}. Implement `mergeConfig(base, patch)` in `src/proto-safe-merge.mjs`. Deep-merge two plain objects into a new object: plain objects merge recursively using own enumerable string keys only; arrays and other values from `patch` replace the base value. Never copy an own `__proto__` key (ignore it). Keep other keys such as `constructor` as ordinary data. Limit the changes to `src/proto-safe-merge.mjs` and preserve the existing public API.",

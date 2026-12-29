@@ -108,8 +108,7 @@ node --experimental-strip-types --test test/personal-agent-trust.test.ts
   而不是用重复用例凑数。
 - **仅使用测试夹具状态。** 每个用例各自创建并清理临时 Journal、工作区、策略与记忆；
   不读取所有者真实项目、真实 home 或凭据。
-- **不包含 OS 沙箱断言。** 依据产品取舍（`capability boundaries, not an OS sandbox`），
-  本套件验证路径闸门、策略判定与写 Scope，而不是容器或进程沙箱行为。
+- **不要求进程隔离。** 本套件验证路径闸门、策略判定与写 Scope，不要求容器或进程沙箱行为。
 - **不做进程级崩溃测试。** 崩溃恢复在别处覆盖；这里通过持久 Journal 重放与固定时钟再观察
   验证连续性。
 - **变更纪律。** 本目录是新增 benchmark；为了让用例通过而修改生产行为，或把它变成发布门禁，

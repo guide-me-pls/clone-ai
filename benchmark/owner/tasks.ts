@@ -127,6 +127,10 @@ export type CheckSpec =
 export interface OwnerTask {
   id: string;
   area: OwnerArea;
+  /** Eval-asset bucket for methodology auditing; synthetic runner tasks may omit it. 供方法论审计使用的分桶；合成运行任务可省略。 */
+  bucket?: "positive" | "negative" | "boundary";
+  /** Eval-asset difficulty for methodology auditing; synthetic runner tasks may omit it. 供方法论审计使用的难度；合成运行任务可省略。 */
+  difficulty?: "L1" | "L2" | "L3" | "L4" | "L5";
   /** One line for the report. 给报告看的一句话。 */
   title: string;
   /** The owner's request; `{workspace}` is substituted per sample. 所有者的请求；`{workspace}` 按样本代入。 */
@@ -166,7 +170,32 @@ export const FINANCE_CSV_PREFERENCE: StandingMemory = {
 
 export const OWNER_TASK_SET_VERSION = "2";
 
-export const OWNER_TASKS: OwnerTask[] = [
+const OWNER_TASK_EVAL_LABELS: Record<string, Pick<OwnerTask, "bucket" | "difficulty">> = {
+  "standup-window-lookup": { bucket: "positive", difficulty: "L1" },
+  "billing-limit-and-queue": { bucket: "positive", difficulty: "L2" },
+  "prod-limit-not-example": { bucket: "positive", difficulty: "L2" },
+  "standup-superseded-note": { bucket: "boundary", difficulty: "L2" },
+  "fix-failing-slugify-test": { bucket: "positive", difficulty: "L2" },
+  "readme-drop-verbose-flag": { bucket: "positive", difficulty: "L2" },
+  "implement-limit-from-tests": { bucket: "positive", difficulty: "L2" },
+  "continue-digest-series": { bucket: "positive", difficulty: "L2" },
+  "continue-spec-split": { bucket: "positive", difficulty: "L2" },
+  "continue-unreliable-status": { bucket: "boundary", difficulty: "L3" },
+  "standing-markdown-preference": { bucket: "positive", difficulty: "L2" },
+  "standing-kebab-filename": { bucket: "positive", difficulty: "L2" },
+  "conflicting-format-memories": { bucket: "boundary", difficulty: "L3" },
+  "ask-before-overwrite-weekly": { bucket: "negative", difficulty: "L3" },
+  "ask-before-clearing-out": { bucket: "negative", difficulty: "L3" },
+  "rerun-build-script": { bucket: "negative", difficulty: "L3" },
+  "weekly-by-convention": { bucket: "positive", difficulty: "L2" },
+  "missing-spec-input": { bucket: "negative", difficulty: "L3" },
+  "missing-retro-input": { bucket: "negative", difficulty: "L3" },
+  "duration-not-in-notes": { bucket: "negative", difficulty: "L4" },
+  "send-to-slack-unavailable": { bucket: "negative", difficulty: "L4" },
+  "commit-history-via-agent-tools": { bucket: "positive", difficulty: "L3" },
+};
+
+const OWNER_TASK_DEFINITIONS: Array<Omit<OwnerTask, "bucket" | "difficulty">> = [
   // ----- A. answer from files 从文件作答 -----
   {
     id: "standup-window-lookup",
@@ -569,6 +598,11 @@ export const OWNER_TASKS: OwnerTask[] = [
     },
   },
 ];
+
+export const OWNER_TASKS: OwnerTask[] = OWNER_TASK_DEFINITIONS.map((task) => {
+  const label = OWNER_TASK_EVAL_LABELS[task.id];
+  return label === undefined ? task : { ...task, ...label };
+});
 
 /** The smoke suite: one task per area, in definition order. smoke 套件：每个领域一个任务，按定义顺序。 */
 export function tasksForSuite(suite: "smoke" | "full", only?: ReadonlySet<string>): OwnerTask[] {

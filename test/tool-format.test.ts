@@ -18,6 +18,7 @@ type ToolDescription = { summary: string; params: ToolParam[] };
 const window: {
   CloneToolFormat?: {
     toolInputMarkup: (name: string, summary: string) => string;
+    toolInputHeadline: (name: string, summary: string) => string;
     describeTool: (description: string) => ToolDescription;
     paramsFromSchema: (schema: unknown) => ToolParam[];
   };
@@ -124,6 +125,26 @@ test("unknown tools keep a readable label and escape their values", () => {
   assert.match(html, /&lt;script&gt;x&lt;\/script&gt;/);
   assert.match(html, /beta/);
   assert.match(html, /原始参数/);
+});
+
+test("an owner question reads as a question with choices, not raw JSON", () => {
+  const summary = JSON.stringify({
+    allowOther: true,
+    choices: [
+      { label: "账号密码", description: "在输入框里填写" },
+      { label: "先跳过登录", description: "只做代码分析" },
+    ],
+    question: "需要登录哪个环境？",
+  });
+  assert.equal(window.CloneToolFormat!.toolInputHeadline("ask_owner", summary), "询问你：需要登录哪个环境？");
+  assert.equal(window.CloneToolFormat!.toolInputHeadline("read_file", '{"path":"/tmp/a.ts"}'), "读取文件：/tmp/a.ts");
+  assert.equal(window.CloneToolFormat!.toolInputHeadline("read_file", "not-json"), "调用 read_file");
+  const html = format("ask_owner", summary);
+  assert.match(html, /询问你：需要登录哪个环境？/);
+  assert.match(html, /选项/);
+  assert.match(html, /允许其他回答/);
+  assert.match(html, /说明/);
+  assert.ok(html.indexOf("账号密码") < html.indexOf("原始参数"));
 });
 
 test("malformed JSON falls back to the recorded text", () => {

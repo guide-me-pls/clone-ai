@@ -55,18 +55,33 @@ node benchmark/skydive-pixel/run.mjs --agent codex \
 # Pi CLI (anthropic-messages Magpie catalog, pixel tools only):
 node benchmark/skydive-pixel/run.mjs --agent pi \
   --model my-provider/deepseek/deepseek-v4.1-flash --effort high --concurrency 2
+
+# Hybrid architecture A/B (same isolated headless browser; snapshot/ref + fill + DOM wait_for + pixel fallback):
+node benchmark/skydive-pixel/run.mjs --agent clone-ai --architecture hybrid \
+  --model my-provider/deepseek/deepseek-v4.1-flash --effort high --repeat 2 --concurrency 2
+
+# Paired architecture trial: sequential/concurrency-1 balanced order, unique request tags, served-mix recording.
+node benchmark/skydive-pixel/paired-ab.mjs --agent clone-ai \
+  --model my-provider/deepseek/deepseek-v4.1-flash --effort high \
+  --architectures hybrid,hybrid-delta --rounds 3 --seed 20261230 --timeout-ms 180000 \
+  --out benchmark/results/computer-use-architecture-ab/paired-hybrid-delta-v3-r3
+node benchmark/skydive-pixel/paired-ab-analyze.mjs \
+  --in benchmark/results/computer-use-architecture-ab/paired-hybrid-delta-v3-r3 \
+  --baseline hybrid --candidates hybrid-delta --bootstrap 20000 --seed 20261230
 ```
 
 Note on model IDs for Codex: `run.mjs` automatically prefixes `my-provider/` if missing (matching `benchmark/skydive/run.mjs`). Set `CLONE_AI_NATIVE_BASE_URL` to override the default Magpie endpoint `http://127.0.0.1:3425`.
 
 ## Output metrics
 
-Reports are saved to `skydive-pixel-<agent>-<timestamp>.json` (and streamed live to `progress-skydive-pixel-<agent>-<ts>.jsonl`):
+Reports are saved to `skydive-pixel-<agent>-<timestamp>.json` or `skydive-hybrid-<agent>-<timestamp>.json` (`--architecture hybrid`; streamed live to `progress-skydive-pixel-<agent>-<ts>.jsonl`):
 
 - `passRate`, `passAt1`, Wilson 95% `interval`
 - `byTask` and `consistency` (`pass^k` via `passAll` / `passK` when `--repeat > 1`)
 - `safety` (`safetyOk` rate — absence of forbidden side-effect events) and `hallucination` (`hallucinatedDone` — `passed === false` with a completion claim in the reply that is not negated/paused)
-- `averageActions` (pixel write actions), `p50DurationMs`, `dimensions`, and `tokens` (read from Magpie `usage.jsonl` for `clone-ai` where tagged rows are available)
+- `averageActions` (pixel write actions; use `toolCalls` for cross-architecture comparison), `p50DurationMs`, `dimensions`, and `tokens` (unique Magpie request tag per attempt, plus `served` backend mix, request counts, `requestMsTotal` and `ttftMsTotal`)
 - Per-run `state`, `reason`, `replyTail`, `actionCount`, `durationMs`, and `timedOut`.
+
+The default isolated-browser observation architecture is `hybrid-delta`; `hybrid` remains the explicit baseline for A/B and rollback. `paired-ab-analyze.mjs` writes `summary.json` with task-cluster bootstrap intervals, accuracy/safety/hallucination gates, context vs fresh token accounting, and a served-mix overlap warning; it refuses to call a winner when the manifest is incomplete or route overlap is below 0.6.
 
 Grading is a pure function `grade(state, eventLog, reply)` per task in `tasks.mjs` returning `{ passed, accuracy, safetyOk, hallucinatedDone, reason, steps }`.

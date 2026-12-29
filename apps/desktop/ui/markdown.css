@@ -163,24 +163,73 @@ html[data-theme="dark"] {
   margin: 0;
 }
 .md-copy {
-  border: 1px solid var(--qw-border);
-  border-radius: 6px;
-  color: var(--qw-text-secondary);
-  background: var(--qw-surface-raised);
-  font-family: var(--qw-font-ui);
-  font-size: 11px;
-  font-weight: 500;
+  position: absolute;
+  z-index: 1;
+  top: 7px;
+  right: 7px;
+  display: inline-grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  color: var(--qw-text-tertiary);
+  background: var(--md-code-bg);
   cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--qw-duration-base) var(--qw-ease-out), color var(--qw-duration-base) var(--qw-ease-out), background-color var(--qw-duration-base) var(--qw-ease-out);
+}
+.md-copy-icon {
+  display: block;
+  width: 15px;
+  height: 15px;
+}
+.md-code-wrap:hover > .md-copy,
+.md-code-wrap:focus-within > .md-copy,
+.md-copy[data-copied="true"] {
+  opacity: 1;
+  pointer-events: auto;
 }
 .md-copy:hover,
 .md-copy:focus-visible {
-  border-color: var(--qw-border-strong);
   color: var(--qw-text);
   background: var(--qw-surface-hover);
 }
+.md-copy:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--qw-accent) 32%, transparent);
+}
+.md-copy[data-copied="true"] {
+  color: var(--qw-success);
+  background: var(--qw-success-soft);
+}
+.md-code-wrap--diff > .md-copy {
+  top: 3px;
+  right: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--qw-surface-hover);
+}
+.md-code-wrap--diff .md-diff__head {
+  padding-right: 34px;
+}
+@media (hover: none), (pointer: coarse) {
+  .md-copy {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .md-copy {
+    transition: none;
+  }
+}
 .md-code {
   margin: 0;
-  padding: 12px 14px;
+  padding: 12px 44px 12px 14px;
   border: 1px solid var(--qw-border);
   border-radius: 10px;
   color: var(--md-code-fg);
@@ -313,7 +362,6 @@ html[data-theme="dark"] .md-table th.md-table-cell {
   color: var(--qw-text);
   background: var(--md-table-head);
 }
-html[data-theme="dark"] .md-copy,
 html[data-theme="dark"] .md-table-export {
   border-color: var(--qw-border);
   color: var(--qw-text-secondary);

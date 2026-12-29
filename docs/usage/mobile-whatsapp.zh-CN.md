@@ -2,7 +2,7 @@
 
 [English](mobile-whatsapp.md) · **简体中文**
 
-Clone AI 可以从手机 WhatsApp 接收文本，并交给 Mac App 使用的同一个云舟
+Clone AI（Beta）可以从手机 WhatsApp 接收文本，并交给桌面 App 使用的同一个云舟
 执行。手机不会直接连接 Mac Runtime。
 
 ## 为什么选 WhatsApp，而不是 iMessage
@@ -30,25 +30,13 @@ iPhone WhatsApp
 ```
 
 桥与桌面窗口分离，拥有自己的 SQLite 收件箱，验证每个原始 Webhook 请求体，并且只接受
-白名单号码。App 内向导会把它作为独立的本地进程启动，因此关闭桌面窗口不会停止它；
-需要断开时，在同一个向导里点击“停止手机桥”。
+白名单号码。它可以作为独立的本地进程运行，因此关闭桌面窗口不会停止它；需要断开时停止该进程。
 
-## 在 App 内一键绑定
+## 当前界面状态
 
-最短路径是使用 App 内的向导：
-
-1. 点击左侧的 **连接手机**，或打开 **设置 → 手机通道**。
-2. 填写白名单 WhatsApp 号码、Phone Number ID、Access Token、App Secret；
-   生成 Verify Token，然后点击 **保存并启动手机桥**。
-3. 如果缺少 `cloudflared`，点击 **安装 cloudflared**。它会使用 Homebrew，
-   并且必须先在 App 内明确确认。
-4. 点击 **启动免费隧道**，复制生成的 HTTPS Webhook 地址，再复制 Verify Token。
-5. 到 Meta 的 WhatsApp 配置中粘贴以 `/webhook` 结尾的回调地址和 Verify Token，
-   订阅 `messages` 字段，然后用白名单手机号发一条 WhatsApp。
-
-App 内的清单会依次显示：凭据已保存、手机桥已运行、公网地址已生成、
-Meta 已完成 GET 验证、已经收到手机消息。Access Token 和 App Secret 在这套 UI 中是
-只写字段：保存到权限为 `0600` 的 `~/.clone/whatsapp.env`，状态接口永不回显。
+App 内的 **连接手机** 入口目前从产品界面隐藏。WhatsApp 桥与其配置路径仍然可用；请使用
+下方的手动配置（或 `scripts/install-whatsapp-bridge.mjs`）。凭据仍保存在权限为 `0600`
+的 `~/.clone/whatsapp.env`，状态接口永不回显。
 
 ## 手动配置 Meta
 
@@ -67,8 +55,8 @@ export WHATSAPP_ALLOWED_NUMBERS='+8613800000000'
 
 多个所有者用逗号分隔。白名单必须配置；空白名单会拒绝所有发送者。
 
-旧的命令行 LaunchAgent 安装器仍可用于恢复和无 GUI 的场景。App 内向导是新的主路径；
-两者只能选一个，不能让两个桥同时争用同一端口和收件箱。
+旧的命令行 LaunchAgent 安装器仍可用于恢复和无 GUI 的场景。它与 App 管理的桥只能选一个，
+不能让两个桥同时争用同一端口和收件箱。
 
 ```bash
 npm run mobile:install

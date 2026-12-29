@@ -11,6 +11,168 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-29 —— 邮箱连接向导：Provider 预设与本地密钥表
+
+- **主张。** 设置 → 工具 现在包含 **连接邮箱** 向导，支持 Gmail/Google、Outlook/Microsoft、QQ 邮箱、163 邮箱、iCloud 与自定义 SMTP。每个预设通过原生 `openURL` 桥打开服务商登录与授权码页面，预填 SMTP host/port/TLS，把动作声明保存到 `connectors.json`，并把授权码存入 0600 的 `connectors-secrets.json` 密钥表。`/api/connectors/email` 只返回脱敏状态；Runtime 解析 `passwordEnv` 时先看环境变量，再看本地密钥表。
+- **证据。** 新增 `test/email-connector-setup.test.ts` **3/3 通过** 与 `test/regression/ui-email-connector.test.ts` **1/1 通过**；`test/companion-config-api.test.ts` **31/31 通过**；`npm run typecheck` 退出 0；`npm run lint:tests` **387 文件 clean**；`npm run product:check` **READY**（`.clone-ai/product/readiness-2026-12-29T02-17-11-496Z.json`）；真实 Chrome `npm run browser:e2e -- --out /private/tmp/clone-browser-email-connector` **48/48 检查、40 张截图、33.6 秒、0 console error**。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--邮箱连接向导使用-provider-预设与本地密钥表) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-29--邮箱连接向导provider-登录链接与本地密钥表)
+
+## 2026-12-29 —— 对话只展示最终回答，不展示工具活动
+
+- **主张。** 对话视图现在只渲染所有者的请求、最终回答（运行中仅显示已运行时间）、必须作答的决定卡，以及最终成果预览。任务更新（`work-*`）、Memory、执行计划、Agent 关注卡、证据、核验结果与本地执行轨迹不再出现在对话；它们继续完整保留在任务记录与 设置 → 审计与轨迹。
+- **证据。** 新增 `test/regression/ui-conversation-final-answer-only.test.ts` **0/3 → 3/3 通过**；相关 UI 套件 **82/82 通过**；app.js 与 desktop-browser-check.mjs 的 `node --check` 退出 0；`npm run typecheck` 退出 0；`npm run lint:tests` **382 文件 clean**；`npm run gate` **PASS**（baseline 未变）。真实 Chrome `npm run browser:e2e -- --out /private/tmp/clone-browser-final-answer-only` → **48/48 检查、40 张截图、35.4 秒、0 console error**（Chrome `159.0.8154.113`）；`conversation-outcome-first` 验证 0 条任务更新行、对话内 0 个活动卡、无过程标签且最终成果卡保留；已检查截图 `/private/tmp/clone-browser-final-answer-only/conversation-outcome-first.png`（64,231 字节）。非沙盒全量 `npm test` **2714/2715 通过**；唯一失败是并发新增的未跟踪 `test/regression/ui-models-tutorial-reflow.test.ts`（英文注释）与本改动无关。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-29--对话只展示最终回答不展示工具活动) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-29--对话只展示最终回答与成果)
+
+## 2026-12-28 —— 隔离浏览器默认采用 hybrid-delta 增量观测
+
+- **主张。** 隔离浏览器现在默认使用 `hybrid-delta`：每个会改变页面的动作保留新截图，并在已有 snapshot 基线时额外返回增量语义快照（变化的文本、控件与新 ref）；不重复整页未变化内容和重复的 transition JSON。3 轮配对 Skydive Pixel A/B 中，准确率／安全保持 **18/18**、幻觉 **0**，墙钟几何均值降为基线 **0.887×**（任务聚类 95% CI [0.831, 0.961]），context token **0.879×**、工具调用 **0.853×**、p95 墙钟 **0.945×**。未缓存输入+输出为 1.028×，本地非模型时间 1.035×，所以收益来自更少的模型轮次与上下文，不是 CPU 或缓存单价收益。
+- **证据。** 命令 `node benchmark/skydive-pixel/paired-ab.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --architectures hybrid,hybrid-delta --rounds 3 --seed 20261230 --timeout-ms 180000 --out benchmark/results/computer-use-architecture-ab/paired-hybrid-delta-v3-r3` → **18/18 对 18/18**，36 次完整运行，均值墙钟 20,374.8 → 18,216.6 ms，p50 17,104 → 15,185 ms，p95 36,285 → 34,286 ms，context token 872,213 → 778,291，调用 119 → 103，请求 137 → 121，served 混用重叠 0.937；`paired-ab-analyze.mjs` 判定 `met-wall-time-gate`。确定性测试 `node --experimental-strip-types --test test/isolated-browser-computer-use.test.ts` **10/10 通过**；结果文件 `benchmark/results/computer-use-architecture-ab/paired-hybrid-delta-v3-r3/summary.json`。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](../engineering/optimizations.zh-CN.md)
+
+## 2026-12-28 —— SMTP 邮件动作连接器接入 Runtime
+
+- **主张。** 具体受治理的 SMTP 邮件动作现在可用：`connectors.json` 的 `actions` 配置 `email-action/send`，`createRuntimeAssembly` 构建 `ConnectorActionRegistry`，`/api/connectors` 往返声明，主 Agent 简报列出动作及其所需的 `network:<host>:write` Scope。发送仍需要已批准的 `external_side_effect` 步骤；Kernel 复核 Scope 并记录回执。凭据从 `passwordEnv` 解析，绝不存进配置。
+- **证据。** 新增 `test/email-action-connector.test.ts` **6/6 通过**；聚焦连接器／简报／API／提示词套件 **80/80 通过**；`npm run lint:tests` **380 文件 clean**；`npm run typecheck` 退出 0；`npm run gate` PASS；`npm run product:check` **READY**（`.clone-ai/product/readiness-2026-12-28T13-35-37-839Z.json`）；`npm run browser:e2e -- --out /private/tmp/clone-browser-smtp-action-check` **48/48 检查、40 张截图、37.2 秒、0 console error**。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--smtp-邮件是第一个接线的动作连接器) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--smtp-邮件动作连接器接入-runtime-与简报)
+
+## 2026-12-28 —— macOS 常驻存在增加菜单栏状态项与全局快捷键
+
+- **主张。** macOS 原生壳现在保留菜单栏状态项（“显示窗口”／“退出”），并通过 Carbon 注册 Command+Shift+Space 从任意应用唤起常驻窗口，无需辅助功能授权。“显示窗口”复用既有呈现路径；“退出”走 `NSApp.terminate`，因此 launchd 托管的常驻 Daemon 会被断开而不是杀死。快捷键注册是尽力而为，退出时注销。
+- **证据。** 带 `-framework Carbon` 的 Swift 编译退出 0；`test/desktop-menu-bar.test.ts` + `test/desktop-global-shortcut.test.ts` + 桌面壳／启动测试 **15/15 通过**；`npm run typecheck` 退出 0；`npm run lint:tests` **379 文件 clean**；`npm run gate` PASS；最终 `npm run product:check` **READY**（`.clone-ai/product/readiness-2026-12-28T12-46-45-755Z.json`）；最终 `npm run browser:e2e -- --out /private/tmp/clone-browser-final-beta-check` **48/48 检查、40 张截图、33.1 秒、0 console error**。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--macos-常驻存在使用菜单栏状态项与-carbon-全局快捷键) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--macos-常驻存在增加菜单栏状态项与-carbon-全局快捷键)
+
+## 2026-12-28 —— 受治理动作连接器契约与 Kernel 回执路径
+
+- **主张。** 外部动作现在有独立的受治理契约：只有已批准的 `external_side_effect` 或 `irreversible` 步骤且 Scope 覆盖已配置动作时，Worker 才会拿到生成的 `connector_action` 工具。Kernel 重新核对审批、风险与 Scope，拒绝重复回执，派生稳定 operation id，并记录带持久 locator 的 Kernel 来源回执。日历与第三方集成仍未接线；SMTP 邮件动作在下一则记录中接入。
+- **证据。** 新增 `test/connector-actions.test.ts` **9/9 通过**；聚焦连接器／运行时／Worker／不变量套件 **74/74 通过**；`npm run typecheck` 退出 0；`npm run lint:tests` **379 文件 clean**；`npm run gate` PASS；最终 `npm run product:check` **READY**；最终浏览器检查 **48/48**。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--受治理动作连接器使用-kernel-拥有的回执路径) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--受治理动作连接器契约与-kernel-回执路径)
+
+## 2026-12-28 —— 评测固定/轮换成员依据既有来源声明
+
+- **主张。** 既有 source/provenance 已区分稳定回归核心与轮换挑战池的套件现在声明 `fixed`/`rotating` 成员；只有挑战／事故用例的层级标为仅轮换，`computer-use-long/manifest.authority.json` 是任务选择器而非 holdout 数据集。`eval:audit` 警告从 **171 降到 165**，**0 error**，**863 用例不变**；未编造 holdout 证明字段，未删除用例。
+- **证据。** 改动后 `node --experimental-strip-types scripts/eval-audit.mjs --json` → 165 warnings、0 error；`dataset.fixed_rotating_missing` 32 → 22，`dataset.fixed_rotating_incomplete` 0 → 5，`dataset.holdout_proof_missing` 9 → 8；`npm run eval:audit -- --split-hygiene` → 553 用例、0 error、0 warning；`node --experimental-strip-types --test test/eval-methodology.test.ts test/eval-methodology-holdout.test.ts` **19/19 通过**；`npm run gate` PASS；`npm run typecheck` 退出 0；最终 `npm run product:check` **READY**。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--评测固定轮换成员依据既有来源声明) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--评测固定轮换成员依据既有来源声明)
+
+## 2026-12-28 —— 代码块复制改为安静的纯图标控件
+
+- **主张。** 围栏代码块与审计 Markdown 回复把描边 `复制` 药丸换成右上角 28px 无边框纯图标操作。它默认隐藏且不拦截指针，悬停／聚焦才显示（触屏常显）；代码右侧预留 44px 槽位，避免长行滑到控件下面；复制成功后切换为对勾图标与 `已复制` 标签／状态，1.5 秒后恢复复制图标与标签。
+- **证据。** 新增 `test/regression/ui-code-copy-affordance.test.ts` **0/3 → 3/3 通过**；聚焦 UI 套件 **95/95 通过**；app.js、audit.js 与 desktop-browser-check.mjs 的 `node --check` 退出 0；`npm run typecheck` 退出 0；`npm run lint:tests` **379 文件 clean**；`npm run gate` **PASS**（baseline 未变）；非沙盒 `npm test` **2704/2704 通过**（48.9 秒）。真实 Chrome `npm run browser:e2e -- --out /private/tmp/clone-browser-code-copy-final` → **48/48 检查、40 张截图、35.7 秒、0 console error**（Chrome `159.0.8154.113`）；`code-block-copy-icon` 验证悬停显现、44px 槽位、剪贴板值 `echo ready`、对勾图标／状态与 1.5 秒恢复；报告 `/private/tmp/clone-browser-code-copy-final/report.json`；已检查截图 `/private/tmp/clone-browser-code-copy-final/code-copy-hover.png`（58,497 字节）。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--代码块复制改为安静的纯图标操作) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--代码块复制改为安静的纯图标操作)
+
+## 2026-12-28 —— 发往模型的请求在离机前本地脱敏
+
+- **主张。** 每个模型请求离开 Clone AI 前，高置信度凭据都会被替换为 `[REDACTED]`：Main Agent 与 Worker 循环消息（system／user／assistant 文本、推理字段、工具调用参数、工具结果），以及标题／记忆／裁判补全、会话路由、自我评审、语音校对和 LLM Planner。本地工具与文件仍使用真实值，JSON 结构保留，`token = getToken()` 或 `apiKey = process.env.OPENAI_API_KEY` 这类普通代码引用也保持不变。Magpie 的 RTK 仍是独立的 token 压缩集成；本层同时保护直连与订阅 Provider 路径。
+- **证据。** 新增 `test/model-secret-redaction.test.ts`（**4/4 通过**）覆盖 API key、token、私钥、密码、URL／Cookie 凭据、env 赋值、JSON 字段、代码引用保留、共享 Agent 循环和 `completeWithNativeEndpoint`；`test/conversation-router.test.ts` 新增路由脱敏回归（文件 **11/11**）。聚焦脱敏／循环／路由套件 **108/108 通过**；更广聚焦套件 **179/179 通过**；`npm run typecheck` 退出 0；`npm run lint:tests` **375 文件 clean**；`npm run gate` **PASS，baseline 未变**；最终非沙盒全量 `npm test` **2683/2683 通过**（日志 `/private/tmp/npm-test-final-20261228.log`）。无模型 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--发往模型的请求在离机前本地脱敏) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--发往模型的请求在离机前本地脱敏)
+
+## 2026-12-28 —— 对话隐藏工具活动；细节归审计
+
+- **主张。** 对话中的运行中回合现在只显示 `正在执行` 与已运行时间；工具名、调用次数、参数、状态与实时工具时间线均不再进入对话 DOM。设置 → 审计与轨迹 → 主 Agent 回合 仍是工具细节的唯一入口，保留共享的 `ask_owner` 文案与完整工具输入。
+- **证据。** `test/regression/ui-live-activity-readable.test.ts` **4/4 通过**，`test/tool-format.test.ts` **16/16 通过**（合计 **20/20**）；`node --check` 检查 `app.js`、`tool-format.js` 与 `desktop-browser-check.mjs` 退出 0；真实 Chrome `npm run browser:e2e -- --out /private/tmp/clone-browser-live-activity-hidden-2` → **47/47 检查、39 张截图、30.7 秒、0 console error**，Chrome `159.0.8154.113`，其中 `conversation-hides-tool-activity`（18 个实时工具事件渲染 0 条工具行）与 `streaming-live-view-protection`（跨会话切换无工具行）通过；`npm run typecheck` 退出 0、`npm run lint:tests` **375 文件 clean**、`npm run gate` **PASS**、非沙盒全量 `npm test` **2683/2683 通过**。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--对话不展示工具活动工具细节归审计) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--对话运行中状态隐藏全部工具活动细节保留在审计)
+
+## 2026-12-28 —— 评测资产带有显式 bucket、difficulty 与 provenance 元数据
+
+- **主张。** 863 条被审计的评测用例现在都带有显式 `bucket`、`difficulty` 与来源/provenance 元数据，也没有数据集缺少 `name` / `version` / `split` 元数据。`eval:audit` 警告从 **1283 降到 171**；`case.missing_bucket`、`case.missing_difficulty`、`case.missing_provenance` 与 `dataset.missing_metadata` 均为 **0**。剩余 171 条是可见的结构性缺口（近似/精确重复 prompt、固定/轮换声明、分桶平衡建议与 holdout 证明），不是被隐藏的默认值。
+- **证据。** 改动前 `node --experimental-strip-types scripts/eval-audit.mjs --json` → 42 文件、39 数据集、863 用例、0 error、1283 warning（462 缺 bucket、462 缺 difficulty、185 缺 provenance、17 个数据集缺元数据）；改动后同一命令 → 171 warning，四条缺失元数据规则均为 0。`node --experimental-strip-types --test test/eval-methodology.test.ts test/eval-methodology-holdout.test.ts` → **18/18 通过**；`npm run typecheck` 退出 0；`npm run lint:tests` **371 文件 clean**；`npm run gate` **PASS，baseline 未变**；`npm run eval:audit -- --split-hygiene` → 553 条已知切分用例、0 error、0 warning。结果文件：`/private/tmp/clone-ai-audit-before.json`、`/private/tmp/clone-ai-audit-after-labels.json`。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--回填评测资产的-bucketdifficulty-与-provenance-元数据) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--回填评测资产的-bucketdifficulty-与-provenance-元数据)
+
+## 2026-12-28 —— 会话右键菜单对齐 Codex 的分组子菜单结构
+
+- **主张。** 侧栏会话右键菜单现在是 Codex 风格的分组桌面菜单：左侧图标、右侧快捷键提示、分隔线、悬停/点击子菜单、Clone AI 强调色高亮和键盘导航（方向键、Home/End、左右键、字母快捷键）。真实动作包括置顶/取消置顶 `P`、重命名 `R`、复制 `C` → 复制为 Markdown `M` / 复制最后回复 `L` / 复制会话 ID `I`、标记未读/已读 `U`、分叉 `F` → 最新/首个已完成回合 `F`/`S`、从列表隐藏 `A`。复制使用真实会话记录与剪贴板，分叉调用既有已完成回合分叉 API，未读按设备保存并显示强调色圆点，明确打开对话时清除。缺少真实 Clone AI 支撑的 Codex 项（移至项目、新窗口打开、永久删除、假深度链接）保持省略。
+- **证据。** `test/regression/session-title-and-menu.test.ts` 从 7 条扩到 10 条：改动前在沙盒中针对平面菜单 **3/10 通过**（5 条新 UI 用例失败，2 条回环用例被 EPERM 阻挡），改动后无沙盒 **10/10 通过**。聚焦相关套件 **229/229 通过**；`npm run typecheck` 退出 0；`npm run lint:tests` **371 文件 clean**；`npm run gate` **PASS，baseline 未变**。真实 Chrome `npm run browser:e2e -- --out /private/tmp/clone-browser-codex-menu-final` → **46/46 检查、39 张截图、30.4 秒、0 console error**；扩展后的 `session-title-actions` 验证图标/快捷键/分隔线、方向键子菜单焦点、复制/分叉子菜单、真实 Markdown/最后回复剪贴板内容、未读持久化与清除、`P` 快捷键置顶、Escape 子菜单/菜单关闭顺序，以及子菜单无障碍审计干净；已检查截图 `/private/tmp/clone-browser-codex-menu-final/session-title-actions.png`。非沙盒全量 `npm test` **2669/2672 通过**，仍是同样 3 个无关既有失败（`product-deliverables` 注释与两条 Voice Swift 断言），日志 `/private/tmp/npm-test-codex-menu-final.log`。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--会话右键菜单采用-codex-的信息架构) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--会话右键菜单升级为-codex-风格分组子菜单)
+
+## 2026-12-28 —— 对话标题就地编辑，会话行右键支持重命名/置顶/隐藏
+
+- **主张。** 点击顶栏对话标题会打开就地编辑器；Enter 或失焦通过 `PATCH /api/sessions/:id` 持久化所有者手动标题，Escape 取消。手动标题最多接受 80 个码点，以 `source: "manual"` 存储，不能被十字 AI 自动标题刷新覆盖，包括已在途的并发写入。右键侧栏对话行（或按 Shift+F10／菜单键）会打开限制在视口内、可键盘导航的菜单，提供重命名、置顶/取消置顶和从列表隐藏；置顶对话显示在 今天/更早 之前的明确 `已置顶` 分组，并在 40 条根会话上限内保留，但不会恢复旧的自动主对话固定行。
+- **证据。** 新增 `test/regression/session-title-and-menu.test.ts` **模块加载时 0/1 → 7/7 通过**；聚焦相关套件 **226/226 通过**；`npm run typecheck` 退出 0；`npm run lint:tests` **370 文件 clean**；`npm run gate` **PASS，baseline 未变**。真实 Chrome `npm run browser:e2e -- --out /private/tmp/clone-browser-session-title-actions-final` → **46/46 检查、39 张截图、34.3 秒、0 console error**，新增 `session-title-actions` 确认顶栏编辑持久化、右键菜单标签 `[重命名 / 置顶 / 从列表隐藏]` → `[重命名 / 取消置顶 / 从列表隐藏]`、置顶/取消置顶持久化、Escape 恢复焦点，以及展开菜单时无障碍审计干净；已检查截图 `/private/tmp/clone-browser-session-title-actions-final/session-title-actions.png`。非沙盒全量 `npm test` **2665/2668 通过**，3 个无关既有失败（`product-deliverables` 注释与两条 Voice Swift 断言），日志 `/private/tmp/npm-test-session-title-final.log`。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--对话标题就地编辑会话行提供重命名置顶隐藏右键菜单) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--对话标题就地编辑与会话右键重命名置顶隐藏菜单)
+
+## 2026-12-28 —— 工作台只留起点，成功结果在对话内直接显示效果
+
+- **主张。** 工作台弹窗现在只保留六个任务起点：移除「成果」与「运行状态」页签、搜索／筛选／成果列表、运行状态面板和侧栏成果计数，打开即展示起点卡。回合成功后，对话本地直接渲染每个面向用户成果的真实效果——图片用 `<img>`、视频用原生 `<video controls>`、HTML 用不透明同源 `sandbox="allow-scripts"` iframe、Markdown 走转义 `richText`、文本／数据用有界 `<pre>`、二进制显示 Finder 兜底——全部复用现有认证有界预览 API，超过 8 MB 的视频按需加载；对话不显示文件路径。
+- **证据。** 新增 `test/regression/ui-workbench-starters-inline-outcomes.test.ts`：改动前 **0/4 通过、4 失败**，改动后 **4/4 通过**；聚焦相关套件 **42/42 通过**；`npm run typecheck` 退出 0；`npm run lint:tests` **370 文件 clean**；`npm run gate` **PASS，baseline 未变**；`node --check` 检查 `app.js` 与 `scripts/desktop-browser-check.mjs` 退出 0。真实 Chrome `npm run browser:e2e -- --out /private/tmp/clone-browser-workbench-inline`：**45/45 检查、38 张截图、30.5 秒、0 console error**，Chrome `159.0.8154.113`；`workbench-polish` 确认 **3 张夹具起点、0 页签／面板**与暗色阻塞起点对比度；`conversation-outcomes` 确认 **2 个内联结果（video + page，代码已过滤）**、原生视频 data URL、420 px 沙箱 iframe、`workbenchOpen=false`。非沙箱全量 `npm test` **2664/2668 通过**，4 个无关既有失败，日志 `/private/tmp/npm-test-workbench-inline-unsandboxed.log`。已检查截图 `/private/tmp/clone-browser-workbench-inline/workbench-starters-dark.png` 与 `/private/tmp/clone-browser-workbench-inline/conversation-outcomes.png`。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--工作台只保留起点成功结果直接在对话里呈现效果) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--工作台只留起点成功结果在对话内直接显示效果)
+
+## 2026-12-28 —— 设置页标题去重并保持简洁层次
+
+- **主张。** 三个设置页保留完整而安静的 eyebrow/标题/一行说明节奏，同时消除字面重复：Agent 用 eyebrow `运行时` 配 `Agent 与网关` 和一行连接说明；模型页用 eyebrow `订阅 · API · 本机` 配 `模型接入`，不再复述左侧选中页签；权限页只有一行简洁导语，删除方框 `authority-defaults-note` 长段和逐域重复提示，两张边界卡也各自只保留不同事实。
+- **证据。** 新回归 `test/regression/ui-settings-copy-hierarchy.test.ts`：改动前 **0/4 通过**，改动后 **4/4 通过**；聚焦 UI 套件 **54/54**；`npm run lint:tests` **370 文件 clean**、`npm run gate` **PASS，baseline 未变**；typecheck 在并发 `session-title-and-menu.test.ts` 漂移前曾通过，最终只报该无关测试的两条 `TS7053`。真实 Chrome `npm run browser:e2e -- --out /private/tmp/clone-browser-copy-hierarchy-2` → **45/45 检查、38 张截图、42.7 秒、0 console error**，`settings-sections` 确认短导语、无方框默认值说明、无逐行提示和 `所有域均为 Auto`，并目视检查 `settings-safety.png`。全量 `npm test` **2662/2668**，6 个共享脏工作区的无关失败记入优化日志。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--设置页标题去重并收束说明文案) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--设置页标题去重并保持简洁层次)
+
+## 2026-12-28 —— 整个界面不可选中，对话消息提供复制按钮
+
+- **主张。** 桌面窗口的外壳与内容不再允许拖拽文本选择；只有 `input`、`textarea` 与可编辑字段解析为 `user-select: text`。对话文字的复制改为明确的逐消息 `复制` 按钮，覆盖用户请求、助手回复（含持久化历史、错误/取消与实时流式卡片）、任务更新和旧版消息卡片；复制读取原始文本，因此 Markdown 与换行得以保留，并短暂显示 `已复制`。
+- **证据。** 新契约 `test/regression/ui-chrome-selection.test.ts` **1/1 通过**（全局 `user-select:none`、可编辑字段例外、复制按钮接线）。真实 Chrome `npm run browser:e2e -- --out /private/tmp/clone-browser-copy-chrome-final`：**45/45 检查、38 张截图、31.7 秒、0 console error**，Chrome `159.0.8154.113`；`chrome-selection-locked` 验证侧栏/顶栏/对话/设置的计算样式、在设置与侧栏的真实指针拖拽不产生选区、`#query` 保持 `text`；`conversation-copy-buttons` 验证请求/回复复制写入去除附件清单的原始请求与原始 Markdown 回复；`streaming-live-view-protection` 验证实时回复复制按钮复制当前流式文本。`npm run lint:tests` 370 文件 clean；改动脚本 `node --check` 退出 0；`npm run gate` PASS，baseline 未变。`npm run typecheck` 被并发中的无关 `session-title-and-menu.test.ts` 漂移阻挡，触碰文件没有类型错误。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--应用外壳不可选中对话消息提供复制按钮) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--整个界面不可选中对话消息增加复制按钮)
+
+## 2026-12-28 —— 首回合运行期间并行生成标题，审计把 native 显示为中文
+
+- **主张。** 当对话有 `started` 首回合且尚未存标题时，现在会由 3 秒一次的 Dashboard 轮询启动现有轻量无工具标题补全，与 Main Agent 回合并行，而不是等回合结束；标题提示词概括用户任务，并明确不要把 URL／路径／长编号直接当标题。审计界面在对比表、筛选、运行与时间线标签及评估队列中把 `native` 显示为「内置 Agent」，原始 id 与导出仍为 `native`。
+- **证据。** `test/conversation-title.test.ts` + `test/regression/ui-audit-provider-and-failures.test.ts`：改动前 **9/12 通过、3 失败**（运行中回合被排除，运行时没有写入标题，总览显示 `native`），改动后 **12/12 通过**。更广标题/审计/伴生套件 **61/61 通过**；相邻审计/历史/路由套件 **25/25 通过**；`node --check apps/desktop/ui/audit.js` 退出 0；`npm run typecheck` 退出 0；`npm run lint:tests` **369 文件 clean**；`npm run gate` **PASS，baseline 未变**；完整非沙箱 `npm test` **2654/2661 通过**，7 个无关既有失败（双语文档注释、pytest 超时、autonomy/authority UI、脏工作区对话渲染、两条 Swift 语音测试），日志 `/private/tmp/npm-test-title-parallel.log`。无真实 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--首回合运行期间并行生成标题审计把内置-agent-显示为中文) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--首回合运行期间并行生成标题并把审计内置-agent-显示为中文)
+
+## 2026-12-28 —— 电脑操作默认开启，顶栏不再有开关
+
+- **主张。** 桌面顶栏不再显示“电脑操作”药丸，界面中也不再有开关接线。电脑操作是 Agent 的主要能力，直接就是开启的：`mcp.json` 中存在隔离的 `computer-use` 服务器时，`ensureComputerUseEnabled` 会在伴生 Daemon 启动时写入 `enabled: true`（包括此前留下的 `enabled: false`）；缺失、重复或非隔离条目绝不被改动，其他服务器保持各自标志。活动 HUD、停止按钮与 设置 → 工具与技能 的通用列表保留。
+- **证据。** 新增 `test/regression/ui-computer-use-default-on.test.ts`：改动后 **4/4 通过**（顶栏与 CSS、JS、文案均无开关；默认开启单测；缺失与旧条目拒绝；Daemon 启动后经 `/api/tools` 验证）；改动前的源码存在药丸与开关函数且没有 `ensureComputerUseEnabled`，同样断言会失败。`test/computer-use.test.ts` **10/10**（1 项既有跳过），HUD 套件无沙盒 **4/4**，`npx tsc --noEmit` 退出 0，`npm run lint:tests` **367 文件 clean**，`npm run gate` **PASS，baseline 未变**。真实 Chrome `npm run browser:e2e -- --out /private/tmp/clone-browser-computer-default-on`：新增的 `computer-use-default-on` 检查通过（顶栏无开关、HUD 隐藏、fixture `mcp.json` 从 `enabled: false` 变为 `true`、`/api/tools` 报告 enabled 且 `isolation: "isolated"`）；整体报告另有 4 项来自并行编辑工作区的无关失败。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--电脑操作默认开启移除顶栏开关) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--电脑操作默认开启移除顶栏开关)
+
+## 2026-12-28 —— 审计总览隐藏已退役 Provider，并用中文显示失败类别
+
+- **主张。** 设置 → 审计与轨迹 → 各 Agent 工具对比 与运行列表的 Provider 筛选只纳入运行时当前注册的 Provider ID（来自 `GET /api/audit` 的 `activeProviders`），因此已退役的 `claude-code`、`codex-cli` 接入不再与原生 Worker 并列展示，历史 Journal 记录与导出保持完整。总览、运行列表、运行详情与执行时间线中的失败类别以中文显示（如「未生成产物」「超出预算」），未知自定义类别回退原键名。
+- **证据。** 新增 `test/regression/ui-audit-provider-and-failures.test.ts`：改动前 **0/4 通过**，改动后 **4/4 通过**（渲染总览隐藏退役 Provider；全部已知类别映射为中文且未知键保留；运行筛选只列当前 Provider；`/api/audit` 返回 `activeProviders: ["native"]`）。`node --check apps/desktop/ui/audit.js` 退出 0；`npm run typecheck` 退出 0；`npm run lint:tests` **368 文件 clean**；`npm run gate` **PASS，baseline 未变**；聚焦审计/UI/伴生套件 **134/136**（两项为工作区既有 `app.js` 失败）；完整非沙箱 `npm test` **2639/2657**，18 个失败均与本改动无关（1 条时序抖动单跑通过；其余为既有 `app.js` 重复符号/workbench/outcome/语音/双语文档失败），日志 `/private/tmp/npm-test-audit-providers.log`。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--审计只对比当前-provider并用中文显示失败类别) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--审计总览隐藏已退役-provider-并用中文显示失败类别)
+
+## 2026-12-28 —— 模型与账号页头只显示短模型名
+
+- **主张。** 「模型与账号」页面不再渲染长说明段落和重复的「平台」说明；「当前模型」卡片只显示标签与短模型名（运行中的 Magpie 目录有显示名时用显示名，否则取模型 ID 最后一段），完整 ID 保留在悬停提示里，并去掉可见的 `Codex · magpie` 来源行与固定的 190 px 最小宽度。
+- **证据。** 新增 `test/regression/ui-models-header-compact.test.ts`：改动前 **0/2 通过**，改动后 **2/2 通过**；聚焦模型/UI 套件 **106/106 通过**；`npm run typecheck` 退出 0；`npm run lint:tests` **365 文件 clean**；`npm run gate` PASS；真实 Chrome `npm run browser:e2e -- --out /private/tmp/clone-browser-models-header` → **43/43 检查、40 张截图、30.3 秒、0 console error**，`models-page` 验证无长说明/来源行、Claude 导入显示 `claude-fable-5-1`、网关应用显示模型显示名；完整 `npm test` **2642/2645**，3 个既有无关失败。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--模型与账号页头保持安静只显示短模型名去掉长说明) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--模型与账号页头只显示短模型名)
+
+## 2026-12-28 —— 流式回答期间桌面各面持续刷新，但不替换实时卡片
+
+- **主张。** 新请求在回答过程中就会出现在左侧侧栏；实时回复、工具时间线、停止按钮与 `ask_owner` 问题卡在侧栏刷新和切换会话后仍保持挂载；定时、设置、记忆、上下文、机会、移动端状态与决策坞也不再在整段回答期间冻结。准备阶段发出的补充会进入队列而不是被拒绝；恢复隐藏对话不会复活此前单独隐藏的任务；侧栏/顶部标题、运行状态、损坏台账时间戳与等待行保留在服务端保持一致。
+- **证据。** 新增 `test/regression/ui-sidebar-streaming-refresh.test.ts` **11/11 通过**（覆盖侧栏与非对话面板刷新、不替换实时卡片的决策坞更新、任务/纯欢迎页流归属、路由/附件守卫、epoch/stale 刷新保护、尾随全量刷新、queued-input 处理、实时节点身份恢复）；`test/regression/active-turn-input-early-registration.test.ts` 与队列套件 **11/11 通过**；服务端聚焦套件 **125/125**、相邻套件 **28/28**；真实 Chrome `npm run browser:e2e -- --out /private/tmp/clone-ai-browser-check-fix-final2` → **42/42 检查、40 张截图、29.6 秒、0 console error**（`streaming-live-view-protection` 与 `composer-running-followup` 通过）；`npm run typecheck`、`npm run lint:tests`（363 文件）、`npm run gate` 通过；完整 `npm test` **2637/2640 通过**，3 个既有无关失败不变（`test/product-deliverables.test.ts` 英文注释、`test/voice-input.test.ts` 两条 Swift 正则），日志 `/private/tmp/npm-test-streaming-fix.log`。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--流式回答期间桌面各面持续刷新但不替换实时卡片) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--流式回答期间桌面各面持续刷新但不替换实时卡片)
+
+## 2026-12-28 —— 取消只显示暂停继续，完成后的交付细节只留审计
+
+- **主张。** 被取消的回合现在只显示一句平静的“已暂停，想继续直接说继续”，不再出现错误卡、原始错误、工程化下一步或 Worker 术语。全部完成的内部工作单不再在对话里显示 `Agent 协作`、`完成本地交付`、`已提交可验证证据`、原始摘要或证据；所有者看到最终回复、可点击的最终成果，以及确实需要处理的失败、复核或明确聚焦的审计行。审计仍保留原始错误与完整工作细节。取消后直接说“继续”会复用同一对话，且被打断的请求仍保留在模型上下文里。
+- **证据。** 新增 `test/regression/ui-outcome-first.test.ts`：旧代码 **0/3 通过（3 失败）**，改动后 **3/3 通过**；结果/取消/历史/路由聚焦套件 **104/104 通过**；沙箱外伴生服务回环套件 **36/36 通过**；真实 Chrome `npm run browser:e2e -- --out /private/tmp/clone-browser-outcome-first-4` → **42/42 检查、40 张截图、29.1 秒、0 console error**（`conversation-outcome-first` 与 `cancelled-first-send-continues`）；`npm run lint:tests` **363 文件 clean**；`npm run gate` **PASS，baseline 未变**；`npm run typecheck` **退出 0**；全量 `npm test` **2637/2640 通过**，3 个无关既有失败（`test/product-deliverables.test.ts` 英文注释、`test/voice-input.test.ts` 两条 Swift 正则），日志 `/private/tmp/npm-test-outcome-first.log`。截图 `/private/tmp/clone-browser-outcome-first-4/conversation-outcome-first.png` 显示暂停提示与最终成果卡，无错误或 Worker 区块。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--取消是暂停完成的协作细节留在审计里) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--取消只显示暂停继续完成后的交付细节只留审计)
+
+## 2026-12-28 —— 隔离浏览器返回与模型无关的指针落点反馈
+
+- **主张。** 隔离浏览器的指针动作现在返回结构化 `pointer` 反馈（动作类型、视口坐标与真实 DOM 命中目标）以及带红色落点准星的截图。页面 DOM 不会被修改，`wait_for` 仍对原始帧哈希，`act` 提供每个动作的指针反馈并标记最后一个指针落点。这借鉴了 MiniSkydive 的落点视觉反馈，同时不需要模型/厂商专用提示词或宿主权限。
+- **证据。** `node --experimental-strip-types --test test/isolated-browser-computer-use.test.ts test/computer-use.test.ts`：改动前 **12/14 通过、2 失败**，改动后 **14/14 通过**；`test/png-overlay.test.ts` **1/1 通过**；更广 computer-use 套件 **56/56 通过**；`npm run lint:tests` **361 文件 clean**；`npm run gate` **PASS，baseline 未变**；全量 `npm test` **2613/2616**，三个无关既有失败；本机 `~/.clone` MCP initialize 报告服务 `1.2.0` 并保留 7 个来源/10 个工具。简单本地 1280×800 `click` 调用实测 72 ms，带标记 PNG 22,325 字节、原始 PNG 5,871 字节。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--隔离浏览器返回与模型无关的指针落点反馈) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--隔离浏览器返回与模型无关的指针落点反馈)
+
+## 2026-12-28 —— 在 Magpie 网关点「设为当前」后高亮移到网关来源行
+
+- **主张。** 在 设置 → 模型与账号 → 已连接的来源 里点 `Magpie 网关` 行的「设为当前」后，「当前」高亮移到该行并真正写入默认模型：`POST /api/gateways/magpie/apply` 把一个 `magpie` Profile 持久化到 `modelProfiles` 首位（不存在时按网关目录新建），使下一回合的路由（`readPersistedMainAgentRoute`）使用所选网关模型，而不是第一个已导入 Profile 的模型；页面从第一个可承担 main 的 Profile 推导「当前」，且只显示一个 Magpie 来源行。
+- **证据。** 新增 `test/regression/magpie-gateway-current-source.test.ts`：改动前 **0/2 通过**（应用网关模型后 `modelProfiles` 仍是 `["codex"]`；页面没有活动 Profile 推导与网关当前状态），改动后 **2/2 通过**；模型/UI 聚焦套件 **135/135 通过**；`npm run typecheck` 退出 0；`npm run lint:tests` **359 文件 clean**；`npm run gate` PASS；真实 Chrome `npm run browser:e2e -- --out /private/tmp/clone-browser-magpie-source` → **39/39 检查、0 console error**，网关选择行成为高亮当前来源。全量 `npm test` **2608/2611**，3 个既有无关失败。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--在-magpie-网关里点设为当前后高亮移动到网关来源行) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--在-magpie-网关点设为当前后高亮移到网关来源行)
+
+## 2026-12-28 —— AI 生成的对话标题最多十个字
+
+- **主张。** 所有模型生成的对话标题现在最多 10 个字：生成提示词要求 ≤10，`cleanConversationTitle` 按 10 个码点裁剪，`conversation-titles.json` 的读写也应用同一上限，使已存的过长模型标题立即缩短显示。切断 ASCII 单词时，只有回退到空白/标点后仍至少剩 5 个字才优先在边界收尾；不增加模型调用或用户侧生成等待。
+- **证据。** `node --experimental-strip-types --test test/conversation-title.test.ts`：旧代码 **1/6 通过（5 失败）**，改动后 **6/6 通过**。更广对话/侧栏套件 **61/61 通过**。对真实 10 条已存标题的只读探针返回长度 **10,10,10,10,10,10,10,10,10,10，最大 10**（原来为 12–28）。`npm run typecheck` 退出 0；`npm run lint:tests` **358 文件 clean**；`npm run gate` **PASS，baseline 未变**；全量 `npm test` **2608/2611**，三个无关既有失败（双语文档注释与两条语音 Swift 正则）。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--ai-生成的对话标题最多十个字) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--ai-生成的对话标题最多十个字)
+
+## 2026-12-28 —— Agent 设置去掉重复的「模型与账号」入口
+
+- **主张。** 设置 → Agent 不再渲染右侧「模型与账号 / 打开模型与账号」卡片，也不再在页头描述里提及模型页；左侧设置导航的「模型与账号」页签成为唯一入口，Agent 页保留网关卡、Worker 状态与操作。已废弃的 `.agent-models-link` 样式与 `data-open-models-settings` 点击/焦点接线一并删除。
+- **证据。** 新增契约用例 `test/regression/ui-voice-and-shell.test.ts` → **6/6 通过**（旧代码 **5/6**，新去重用例失败）；UI 聚焦套件 **87/87 通过**；真实 Chrome `npm run browser:e2e -- --out /private/tmp/clone-browser-agent-dedup` → **39/39 检查、39 张截图、26.6 秒、0 console error**，`settings-agent-layout` 断言 `#settings-tab-models` 存在且 Agent 面板没有重复的模型卡片/文案；`npm run typecheck`、`npm run lint:tests`（358 文件）、`npm run gate` 通过；截图 `/private/tmp/clone-browser-agent-dedup/settings-agent-1440.png`。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--agent-设置不再重复模型与账号入口) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--agent-设置去掉重复的模型与账号入口)
+
+## 2026-12-28 —— 隔离浏览器在自己的工作区内等待画面变化与稳定
+
+- **主张。** 一次性无头浏览器新增只读 `wait_for` 工具与 `act` 动作，支持 `changed`、`stable`、`settled` 视口条件。延迟界面的动作可以在同一批次里本地等待后点击晚出现的控件；超时是带新截图的错误，会阻止后续批次动作，取消能中断正在等待的调用。它只用隔离浏览器自己的 PNG 指纹，不增加宿主截屏、输入、辅助功能、ScreenCaptureKit 或共享桌面模式。
+- **证据。** `node --experimental-strip-types --test test/isolated-browser-computer-use.test.ts test/computer-use.test.ts`：旧后端 **8/13 通过、5 失败**（延迟界面与动画批次拒绝 `wait_for`，声明/指引/tools-list 缺少它）；改动后 **13/13 通过**。更广 computer-use 套件 **54/54 通过**；`npm run typecheck` 退出 0；`npm run lint:tests` **358 文件 clean**；`npm run gate` **PASS，baseline 未变**；全量 `npm test` **2603/2606**，三个无关既有失败（双语文档注释与两条语音 Swift 断言）。真实无头 Chrome 回环夹具；无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--隔离浏览器在本工作区内等待画面变化与稳定) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--隔离浏览器先等待可见变化与画面稳定再执行下一步)
+
 ## 2026-12-28 —— 高置信且真正有用的记忆无需点击即可提交
 
 - **主张。** 新提炼的记忆候选中，高置信、已决定、有类型、非机密、无 PII 且引用真实证据的候选会经 Journal 化的 `MemoryGovernance` 路径自动提升，并记录 `decidedBy: "auto"` 与 `reason: "high_confidence"`（完全重复的候选以 `duplicate_existing_memory` 自动拒绝）；低/中置信、未决、secret、含 PII、无类型与非法候选仍留在审核列表。维护循环与内联 Run 提炼都会运行自动提升，因此有用记忆不再等待 API 点击，也不依赖观察来源。

@@ -1,10 +1,10 @@
-# Work Orders and black-box workers
+# Work orders and the native worker
 
 **English** · [简体中文](work-orders-and-pi.zh-CN.md)
 
 This page keeps the historical filename, but the execution boundary has
-changed. Pi is no longer a special RPC adapter. Pi, Claude Code, Codex, and
-opencode all enter through the same black-box Worker boundary.
+changed: the in-process native worker is the only execution provider. Pi,
+Claude Code, Codex, and opencode CLI workers were removed.
 
 ## WorkOrder contract
 
@@ -21,50 +21,21 @@ DAG, risk, budgets, artifact contract, capabilities, and approval requirements
 before anything is dispatched. A Worker cannot modify the WorkOrder or close
 the parent Run.
 
-## One boundary for every provider
+## One boundary for every WorkOrder
 
 ```text
 WorkOrder
   -> Kernel policy / capability / approval
-  -> one-time prompt + scoped memory + workspace
-  -> BlackBoxCliWorker
-       allowlisted environment · timeout · termination
-       snapshot before -> child process -> snapshot after
-  <- exit status + workspace diff + redacted output tail
-  -> observed artifacts -> verification -> Run projection
+  -> native worker (in-process)
+       per-call scope gates · timeout · cancellation
+       tool events · observed artifacts · usage
+  <- evidence + verification + Run projection
 ```
 
-The adapter does not parse a provider's event protocol, session database, or
-completion marker. It only observes process behavior and the Workspace. A
-zero exit is not completion; a required artifact that was not written is a
-`no_artifact` failure. A receipt cannot originate from worker-controlled text.
-
-## Pi is just a launch recipe
-
-The built-in recipe is stored in `src/workers/providers.json` and can be
-replaced by `<dataDirectory>/providers.json`:
-
-```json
-{
-  "providers": [
-    {
-      "id": "pi",
-      "command": "pi",
-      "args": ["-p", "{{prompt}}"],
-      "env": ["GEMINI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"]
-    }
-  ]
-}
-```
-
-The environment list contains names only. Clone AI never stores credential
-values in source, fixtures, or provider declarations. `{{prompt}}` and
-`{{workspace}}` are substituted at launch; `promptVia: "stdin"` avoids putting
-the prompt in the process argument list.
-
-Pi's own session or `--resume` option is not required. Every dispatch is a
-fresh black-box session, and the Kernel rebuilds context from its Journal,
-Memory Store, WorkOrder, and Workspace evidence.
+The native worker does not hide its tool loop. Every read, write, command and
+MCP call is checked against the step's declared scope and risk class. A zero
+exit or a worker's `completed` message is not completion; the Runtime verifies
+the artifact contract and evidence independently.
 
 ## Recovery after a crash
 
@@ -78,17 +49,16 @@ Kernel compares that checkpoint with the current Workspace:
 - deletion, unexpected write, incomplete artifact, or missing checkpoint ->
   emit a structured recovery failure and wait for owner intervention.
 
-Recovery is therefore an external arbitration decision, not a request for the
-black-box Agent to remember where it was. Provider-specific resume support can
-be an optimization, never the source of truth.
+Recovery is an external arbitration decision, not a request for the Agent to
+remember where it was.
 
 ## Workspace concurrency
 
 Ready WorkOrders may be planned together, but execution against one Workspace
-uses an exclusive lease. This prevents two coding agents from concurrently
-modifying the same project and also prevents a reader from observing a write
-halfway through. The lease is process-local queueing plus an atomic lock file;
-a dead supervisor's lock can be reclaimed using its owner PID.
+uses an exclusive lease. This prevents two workers from concurrently modifying
+the same project and prevents a reader from observing a write halfway through.
+The lease is process-local queueing plus a SQLite lock that the OS releases
+when a process dies.
 
 ## Failure JSON
 
@@ -114,16 +84,9 @@ src/core/workspace-evidence.ts
 src/core/workspace-lock.ts
   exclusive Workspace lease and stale-owner recovery
 
-src/workers/black-box-cli-worker.ts
-  process boundary, budgets, environment allowlist, observed evidence
+src/workers/native-agent-worker.ts
+  in-process tool boundary, per-call gates, observed evidence
 
-src/workers/providers.json
-  built-in launch recipes
-
-src/workers/provider-catalog.ts
-  JSON loading, user overrides, registry definitions
+src/main-agent/native-runtime.ts
+  Main Agent turn loop and tool dispatch
 ```
-
-The important invariant is not that a provider reports success. It is that the
-Kernel can reconstruct what happened without trusting the provider's memory or
-conversation.

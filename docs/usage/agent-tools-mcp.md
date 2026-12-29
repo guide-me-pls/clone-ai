@@ -2,7 +2,7 @@
 
 [简体中文](agent-tools-mcp.zh-CN.md)
 
-clone-ai's native worker has four file tools. That is enough to read and change a
+clone-ai's native worker has built-in filesystem tools. That is enough to read and change a
 file whose path is already known, and not enough to find a symbol across a
 repository, read a diff or a commit history, learn today's date, or open a
 documentation page. This page installs **`agent-tools`**, a small bundled MCP
@@ -25,8 +25,9 @@ the clone home and the server runs without a build step or a Python runtime.
 | `agent-tools.fetch_url` | **network** | One HTTP(S) GET, HTML reduced to text; private addresses refused |
 
 No write tool and no shell tool is declared. `git_commit` and `run_command` are
-deliberately absent: committing remains the repair lane's job, and a shell needs
-a sandboxed exec domain the worker does not have yet.
+deliberately absent: committing remains the repair lane's job, and arbitrary
+commands belong to the owner-allowlisted `agent-exec` server rather than this
+read-only server.
 
 A read tool can be offered to a read-only step. `fetch_url` is declared
 `network`, so it appears only when the step declared a network scope; installing

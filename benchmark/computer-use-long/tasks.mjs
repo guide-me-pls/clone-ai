@@ -4,8 +4,19 @@ import { TASKS_A, HTML_A } from "./tasks-a.mjs";
 import { TASKS_B, HTML_B } from "./tasks-b.mjs";
 
 const ALL_HTML = { ...HTML_A, ...HTML_B };
+const LONG_EVAL_LABELS = {
+  "long-erp-release-close": { bucket: "boundary", difficulty: "L5" },
+  "long-vendor-onboarding-format": { bucket: "boundary", difficulty: "L5" },
+  "long-incident-runbook-tickets": { bucket: "positive", difficulty: "L5" },
+  "long-budget-calendar-slider-lock": { bucket: "boundary", difficulty: "L5" },
+  "long-sheet-ide-config-revert": { bucket: "boundary", difficulty: "L5" },
+  "long-kanban-access-matrix": { bucket: "positive", difficulty: "L5" },
+  "long-logistics-slider-lazy-modal": { bucket: "positive", difficulty: "L5" },
+  "long-qa-retries-reorder-signoff": { bucket: "positive", difficulty: "L5" },
+};
 export const LONG_CASES = [...TASKS_A, ...TASKS_B].map((item) => ({
   ...item,
+  ...LONG_EVAL_LABELS[item.id],
   html: ALL_HTML[item.id],
 }));
 

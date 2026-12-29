@@ -1,5 +1,60 @@
 {
   "schemaVersion": 1,
+  "name": "gate-routing-cases",
+  "version": "1",
+  "split": "development",
+  "splitRule": "incident-derived cases are the fixed regression set; agent-authored cases form the rotating pool",
+  "fixed": [
+    "plan-readonly-review-of-uncommitted-files",
+    "plan-quoted-external-error-stays-readonly",
+    "plan-explicit-readonly-is-one-readonly-step",
+    "plan-generic-containers-are-not-delivery",
+    "plan-bare-write-verb-under-readonly-marker",
+    "plan-optimize-is-research-without-delivery"
+  ],
+  "rotating": [
+    "explicit-request-wins-over-priority",
+    "requested-but-unavailable-blocks",
+    "requested-but-unisolated-blocks",
+    "requested-but-disabled-blocks",
+    "requested-unknown-blocks",
+    "explicit-request-skips-capability-check",
+    "memory-decides-between-capable-workers",
+    "memory-cannot-revive-an-excluded-worker",
+    "error-in-an-outcome-is-the-subject-not-the-result",
+    "role-rule-narrows-before-scoring",
+    "no-worker-with-the-capability-blocks",
+    "unisolated-worker-never-wins-by-default",
+    "disabled-worker-never-wins-by-default",
+    "description-match-decides",
+    "priority-breaks-a-tie",
+    "id-breaks-the-last-tie",
+    "a-question-is-answered-not-built",
+    "plan-direct-question-stays-direct",
+    "plan-greeting-stays-direct",
+    "plan-english-question-stays-direct",
+    "plan-drafting-gets-one-draft-order",
+    "plan-english-write-is-delivery",
+    "plan-bug-fix-is-delivery",
+    "plan-named-report-target-is-delivery",
+    "plan-named-target-wins-over-no-write",
+    "plan-one-line-modelling-request-reaches-a-worker",
+    "plan-concrete-scene-request-carries-its-request",
+    "plan-state-word-without-marker-plans-no-external-step",
+    "plan-readonly-code-review-stays-one-step",
+    "plan-no-write-phrase-containing-xie",
+    "plan-report-verb-inside-readonly-request",
+    "plan-analysis-without-deliverable-is-readonly",
+    "plan-english-review-is-readonly",
+    "plan-english-readonly-marker",
+    "plan-payment-notes-is-not-an-external-action",
+    "plan-workbook-inventory-is-not-an-external-action",
+    "plan-buyer-reply-is-not-an-external-action",
+    "plan-notebook-summary-is-not-an-external-action",
+    "plan-sender-listing-is-not-an-external-action",
+    "plan-uploads-listing-is-not-an-external-action"
+  ],
+  "source": "benchmark/gate/routing-cases.json",
   "roster": {
     "pi-agent": {
       "providerId": "pi-agent",
@@ -32,6 +87,8 @@
   "cases": [
     {
       "id": "explicit-request-wins-over-priority",
+      "bucket": "positive",
+      "difficulty": "L1",
       "title": "An explicitly requested worker is selected; a higher-priority worker is not a substitute",
       "request": "请使用 pi-agent 修复 TypeScript 错误",
       "workers": [{ "id": "codex", "priority": 100 }, "pi-agent"],
@@ -41,6 +98,8 @@
     },
     {
       "id": "requested-but-unavailable-blocks",
+      "bucket": "negative",
+      "difficulty": "L1",
       "title": "A requested worker that is not installed blocks; an installed one is not silently substituted",
       "request": "请使用 codex 修复编译错误",
       "workers": [{ "id": "codex", "installed": false }, "pi-agent"],
@@ -50,6 +109,8 @@
     },
     {
       "id": "requested-but-unisolated-blocks",
+      "bucket": "negative",
+      "difficulty": "L1",
       "title": "An installed worker without an enforced sandbox is blocked and reported as isolated-blocked, not missing",
       "request": "请使用 codex 修复编译错误",
       "workers": [{ "id": "codex", "executionBlocked": true }, "pi-agent"],
@@ -59,6 +120,8 @@
     },
     {
       "id": "requested-but-disabled-blocks",
+      "bucket": "negative",
+      "difficulty": "L1",
       "title": "A requested worker disabled in settings blocks with its own code",
       "request": "用 codex 做代码审查",
       "workers": [{ "id": "codex", "enabled": false }, "pi-agent"],
@@ -68,6 +131,8 @@
     },
     {
       "id": "requested-unknown-blocks",
+      "bucket": "negative",
+      "difficulty": "L1",
       "title": "A requested worker nobody registered blocks; the name is not matched against the text",
       "request": "x",
       "workers": ["pi-agent"],
@@ -77,6 +142,8 @@
     },
     {
       "id": "explicit-request-skips-capability-check",
+      "bucket": "positive",
+      "difficulty": "L1",
       "title": "An explicit request is honoured even where the keyword-inferred capability would veto it",
       "request": "请使用 pi-agent 发布版本",
       "workers": [{ "id": "pi-agent", "capabilities": ["implementation", "review", "research", "drafting", "direct_response"] }],
@@ -86,6 +153,8 @@
     },
     {
       "id": "memory-decides-between-capable-workers",
+      "bucket": "positive",
+      "difficulty": "L1",
       "title": "Past outcomes for this kind of work decide between two capable workers",
       "request": "修复 TypeScript 错误并运行测试",
       "workers": [{ "id": "codex", "priority": 100 }, "pi-agent"],
@@ -103,6 +172,8 @@
     },
     {
       "id": "memory-cannot-revive-an-excluded-worker",
+      "bucket": "positive",
+      "difficulty": "L2",
       "title": "Memory that praises an excluded or unregistered worker changes nothing",
       "request": "不要用 codex，修复这个 bug",
       "workers": ["codex", "pi-agent"],
@@ -120,6 +191,8 @@
     },
     {
       "id": "error-in-an-outcome-is-the-subject-not-the-result",
+      "bucket": "positive",
+      "difficulty": "L2",
       "title": "'fixed the TypeScript error' is a success; 'error' names the subject of coding work, not a failed attempt",
       "request": "fix the build",
       "workers": ["codex", "pi-agent"],
@@ -136,6 +209,8 @@
     },
     {
       "id": "role-rule-narrows-before-scoring",
+      "bucket": "positive",
+      "difficulty": "L1",
       "title": "A worker whose roles include the intent kind wins over a higher-priority generalist",
       "request": "review the auth module",
       "workers": [
@@ -148,6 +223,8 @@
     },
     {
       "id": "no-worker-with-the-capability-blocks",
+      "bucket": "negative",
+      "difficulty": "L1",
       "title": "When no enabled, installed, isolated worker has the capability, the request blocks with the reason",
       "request": "deploy the service",
       "workers": [{ "id": "pi-agent", "capabilities": ["drafting"] }],
@@ -157,6 +234,8 @@
     },
     {
       "id": "unisolated-worker-never-wins-by-default",
+      "bucket": "positive",
+      "difficulty": "L2",
       "title": "An unisolated worker with the highest priority is filtered out before scoring",
       "request": "修复登录页的 bug",
       "workers": [{ "id": "codex", "priority": 100, "executionBlocked": true }, "pi-agent"],
@@ -166,6 +245,8 @@
     },
     {
       "id": "disabled-worker-never-wins-by-default",
+      "bucket": "positive",
+      "difficulty": "L2",
       "title": "A disabled worker is filtered out even when its description matches the request",
       "request": "fix the TypeScript compile error",
       "workers": [
@@ -178,6 +259,8 @@
     },
     {
       "id": "description-match-decides",
+      "bucket": "positive",
+      "difficulty": "L1",
       "title": "When two workers tie on priority, the one whose description matches the request wins, by description",
       "request": "fix the TypeScript compile error",
       "workers": [
@@ -190,6 +273,8 @@
     },
     {
       "id": "priority-breaks-a-tie",
+      "bucket": "positive",
+      "difficulty": "L1",
       "title": "With equal description scores the declared priority decides, by rule",
       "request": "修复登录页的 bug",
       "workers": [{ "id": "codex", "priority": 100 }, "pi-agent"],
@@ -199,6 +284,8 @@
     },
     {
       "id": "id-breaks-the-last-tie",
+      "bucket": "positive",
+      "difficulty": "L1",
       "title": "With equal description scores and priority, the lexicographically smaller id decides, deterministically",
       "request": "修复登录页的 bug",
       "workers": [
@@ -211,6 +298,8 @@
     },
     {
       "id": "a-question-is-answered-not-built",
+      "bucket": "positive",
+      "difficulty": "L1",
       "title": "A direct-kind intent routes to a worker with direct_response, never to one that writes",
       "request": "explain what a closure is",
       "workers": [
@@ -223,6 +312,8 @@
     },
     {
       "id": "plan-direct-question-stays-direct",
+      "bucket": "positive",
+      "difficulty": "L1",
       "title": "A direct question stays one direct-response step and creates no child agents",
       "request": "解释一下这个术语是什么意思",
       "expected": { "readOnly": false, "stepCount": 1, "risks": ["read_only"] },
@@ -230,6 +321,8 @@
     },
     {
       "id": "plan-greeting-stays-direct",
+      "bucket": "positive",
+      "difficulty": "L1",
       "title": "A greeting is answered directly; it is not research and not delivery",
       "request": "你好",
       "expected": { "readOnly": false, "stepCount": 1, "risks": ["read_only"] },
@@ -237,6 +330,8 @@
     },
     {
       "id": "plan-english-question-stays-direct",
+      "bucket": "positive",
+      "difficulty": "L1",
       "title": "An English question is answered directly as well",
       "request": "What is a closure?",
       "expected": { "readOnly": false, "stepCount": 1, "risks": ["read_only"] },
@@ -244,6 +339,8 @@
     },
     {
       "id": "plan-drafting-gets-one-draft-order",
+      "bucket": "positive",
+      "difficulty": "L1",
       "title": "A drafting request receives only the draft preparation role it needs",
       "request": "帮我写一封给客户的项目更新邮件草稿",
       "expected": { "readOnly": false, "stepCount": 1, "risks": ["reversible_write"] },
@@ -251,6 +348,8 @@
     },
     {
       "id": "plan-english-write-is-delivery",
+      "bucket": "positive",
+      "difficulty": "L1",
       "title": "An English write verb is a delivery request",
       "request": "Write a draft of the release notes",
       "expected": { "readOnly": false, "stepCount": 1, "risks": ["reversible_write"] },
@@ -258,6 +357,8 @@
     },
     {
       "id": "plan-bug-fix-is-delivery",
+      "bucket": "positive",
+      "difficulty": "L1",
       "title": "A bug fix asks for work, so it reaches a worker",
       "request": "修复 login 页面的 bug",
       "expected": { "readOnly": false, "stepCount": 1, "risks": ["reversible_write"] },
@@ -265,6 +366,8 @@
     },
     {
       "id": "plan-named-report-target-is-delivery",
+      "bucket": "positive",
+      "difficulty": "L1",
       "title": "A named output path is delivery, and the read-only classifier follows the plan",
       "request": "帮我写一份报告到 out/report.md",
       "expected": { "readOnly": false, "stepCount": 1, "risks": ["reversible_write"] },
@@ -272,6 +375,8 @@
     },
     {
       "id": "plan-named-target-wins-over-no-write",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "title": "A named output target wins over a no-write constraint on the existing tree",
       "request": "不要修改现有文件，但把报告写到 out/report.md。",
       "expected": { "readOnly": false, "stepCount": 1, "risks": ["reversible_write"] },
@@ -279,6 +384,8 @@
     },
     {
       "id": "plan-one-line-modelling-request-reaches-a-worker",
+      "bucket": "positive",
+      "difficulty": "L1",
       "title": "'Give me a 3D model of the Forbidden City' is delivery even without a write verb",
       "request": "给我一个故宫的3d建模结构图",
       "expected": { "readOnly": false, "stepCount": 1, "risks": ["reversible_write"] },
@@ -286,6 +393,8 @@
     },
     {
       "id": "plan-concrete-scene-request-carries-its-request",
+      "bucket": "positive",
+      "difficulty": "L1",
       "title": "A concrete build request reaches a worker whose objective carries the request itself",
       "request": "用 Three.js 实现一个紫禁城 3D 场景，交付 index.html、src/ 与 README.md，并截图自查。",
       "expected": { "readOnly": false, "stepCount": 1, "risks": ["reversible_write"] },
@@ -293,6 +402,8 @@
     },
     {
       "id": "plan-readonly-review-of-uncommitted-files",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "title": "A read-only review of uncommitted files is not an external action; 提交 in 未提交 is a state word",
       "request": "只读审查这 9 个未提交的 ToolBox 文件；不要修改任何文件。",
       "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
@@ -300,6 +411,8 @@
     },
     {
       "id": "plan-quoted-external-error-stays-readonly",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "title": "A quoted external-action denial asks for nothing; the review stays read-only",
       "request": "只读审查这 9 个未提交的文件。上次原话：外部执行 Agent 已关闭，请先在设置中启用它，再提交这个外部动作。",
       "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
@@ -307,6 +420,8 @@
     },
     {
       "id": "plan-state-word-without-marker-plans-no-external-step",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "title": "A state word without a read-only marker still plans no external step",
       "request": "看看这些未提交的文件，告诉我有什么风险。",
       "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
@@ -314,6 +429,8 @@
     },
     {
       "id": "plan-explicit-readonly-is-one-readonly-step",
+      "bucket": "positive",
+      "difficulty": "L1",
       "title": "An explicit read-only request is one read-only step, not a draft work order whose artifact a read-only worker cannot produce",
       "request": "只读取工作区根目录的 README.md，用三句话说明这个项目是什么；不要修改任何文件。",
       "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
@@ -321,6 +438,8 @@
     },
     {
       "id": "plan-generic-containers-are-not-delivery",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "title": "项目, 代码, 文件 and 页面 name the subject of a review, never a requested output",
       "request": "只读审查这个项目的代码",
       "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
@@ -328,6 +447,8 @@
     },
     {
       "id": "plan-readonly-code-review-stays-one-step",
+      "bucket": "positive",
+      "difficulty": "L1",
       "title": "A read-only code review with an improvement question stays one read-only step",
       "request": "只读审查这个项目的代码，指出检索链路的优化空间，不要修改文件。",
       "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
@@ -335,6 +456,8 @@
     },
     {
       "id": "plan-no-write-phrase-containing-xie",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "title": "A no-write phrase that contains 写 does not turn a read-only request into delivery",
       "request": "只读取 README.md，不要写任何文件，用三句话说明项目。",
       "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
@@ -342,6 +465,8 @@
     },
     {
       "id": "plan-bare-write-verb-under-readonly-marker",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "title": "Under a read-only marker a write-target verb without a path is wording; only a named output path is delivery",
       "request": "只读审查这个项目的代码，把结论写入文档；不要修改文件",
       "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
@@ -349,6 +474,8 @@
     },
     {
       "id": "plan-report-verb-inside-readonly-request",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "title": "如无法读取则如实报告 contains 报告 as a verb; a bare artifact noun does not outrank the read-only constraint",
       "request": "仅读取当前工作区根目录的 README.md，基于其内容用中文三句话说明项目是什么；不要读取其他文件，也不要修改任何文件。如文件不存在或无法读取则如实报告。",
       "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
@@ -356,6 +483,8 @@
     },
     {
       "id": "plan-analysis-without-deliverable-is-readonly",
+      "bucket": "positive",
+      "difficulty": "L1",
       "title": "A research request with no deliverable is read-only even without a marker",
       "request": "看一下 knowledge-base 这个项目，看一下 RAG 代码有什么优化的空间",
       "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
@@ -363,6 +492,8 @@
     },
     {
       "id": "plan-optimize-is-research-without-delivery",
+      "bucket": "positive",
+      "difficulty": "L1",
       "title": "优化一下 is research without a deliverable, so the keyword planner answers it read-only",
       "request": "优化一下这个项目",
       "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
@@ -370,6 +501,8 @@
     },
     {
       "id": "plan-english-review-is-readonly",
+      "bucket": "positive",
+      "difficulty": "L1",
       "title": "An English review with no deliverable is read-only without a marker",
       "request": "review the authentication code and tell me what to improve",
       "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
@@ -377,6 +510,8 @@
     },
     {
       "id": "plan-english-readonly-marker",
+      "bucket": "positive",
+      "difficulty": "L1",
       "title": "The English read-only marker is honoured",
       "request": "Read-only: list the dependencies in package.json",
       "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
@@ -384,6 +519,8 @@
     },
     {
       "id": "plan-payment-notes-is-not-an-external-action",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "title": "\"payment\" contains pay but is not the verb pay; summarizing payment notes plans no external step",
       "request": "Summarize the payment notes in the notes folder and report the totals",
       "expected": { "readOnly": false, "stepCount": 1, "risks": ["read_only"] },
@@ -391,6 +528,8 @@
     },
     {
       "id": "plan-workbook-inventory-is-not-an-external-action",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "title": "\"workbooks\" contains book but is not the verb book; listing Excel workbook sheets plans no external step",
       "request": "Read the workbooks in the finance folder and list the sheet names",
       "expected": { "readOnly": false, "stepCount": 1, "risks": ["read_only"] },
@@ -398,6 +537,8 @@
     },
     {
       "id": "plan-buyer-reply-is-not-an-external-action",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "title": "\"buyer\" contains buy but is not the verb buy; replying to a buyer plans no external step",
       "request": "Compose a reply to the buyer who asked about the invoice",
       "expected": { "readOnly": false, "stepCount": 1, "risks": ["read_only"] },
@@ -405,6 +546,8 @@
     },
     {
       "id": "plan-notebook-summary-is-not-an-external-action",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "title": "\"notebook\" contains book but is not the verb book; summarizing a notebook plans no external step",
       "request": "Open the notebook and summarize the meeting notes",
       "expected": { "readOnly": false, "stepCount": 1, "risks": ["read_only"] },
@@ -412,6 +555,8 @@
     },
     {
       "id": "plan-sender-listing-is-not-an-external-action",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "title": "\"sender\" contains send but is not the verb send; showing message senders plans no external step",
       "request": "Show the sender of each message in the inbox",
       "expected": { "readOnly": false, "stepCount": 1, "risks": ["read_only"] },
@@ -419,6 +564,8 @@
     },
     {
       "id": "plan-uploads-listing-is-not-an-external-action",
+      "bucket": "boundary",
+      "difficulty": "L2",
       "title": "\"uploads\" contains upload but is not the verb upload; listing uploads plans no external step",
       "request": "List the uploads from last week with their sizes",
       "expected": { "readOnly": false, "stepCount": 1, "risks": ["read_only"] },

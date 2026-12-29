@@ -20,12 +20,13 @@ test("the composer is one tool rail with a combined model/effort trigger and no 
   assert.ok(form.indexOf('id="query"') < form.indexOf('id="attach"'));
   assert.ok(form.indexOf('id="attach"') < form.indexOf('id="voice-input"'));
   assert.ok(form.indexOf('id="voice-input"') < form.indexOf('id="composer-choice-trigger"'));
-  assert.ok(form.indexOf('id="composer-choice-trigger"') < form.indexOf('id="stop-turn"'));
-  assert.ok(form.indexOf('id="stop-turn"') < form.indexOf('id="submit"'));
+  assert.ok(form.indexOf('id="composer-choice-trigger"') < form.indexOf('id="submit"'));
+  assert.doesNotMatch(form, /id="stop-turn"/);
   assert.match(form, /id="composer-choice-trigger"[^>]*aria-haspopup="dialog" aria-expanded="false" aria-controls="composer-choice-menu"/);
   assert.match(form, /id="composer-choice-menu"[^>]*role="dialog"[^>]*hidden/);
   assert.match(form, /id="composer-choice-models"[^>]*role="radiogroup"/);
-  assert.match(form, /id="composer-choice-efforts"[^>]*role="radiogroup"[^>]*aria-describedby="composer-effort-caveat"/);
+  assert.match(form, /id="composer-choice-efforts"[^>]*role="radiogroup"/);
+  assert.doesNotMatch(form, /composer-effort-caveat/);
   assert.ok(form.indexOf('id="composer-choice-models"') < form.indexOf('class="composer-choice-divider"'));
   assert.ok(form.indexOf('class="composer-choice-divider"') < form.indexOf('id="composer-choice-efforts"'));
   assert.doesNotMatch(form, /id="composer-model"|id="composer-effort"|class="composer-options"/);
@@ -34,11 +35,10 @@ test("the composer is one tool rail with a combined model/effort trigger and no 
   const voice = form.slice(form.indexOf('id="voice-input"'), form.indexOf('id="composer-choice-trigger"'));
   assert.match(voice, /stroke-width="1\.8"/);
   assert.match(voice, /M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z/);
-  const stop = form.slice(form.indexOf('id="stop-turn"'), form.indexOf('id="submit"'));
-  assert.match(stop, /fill="currentColor"/);
-  assert.match(stop, /<rect x="7\.5" y="7\.5" width="9" height="9" rx="2\.25"\/>/);
-  const send = form.slice(form.indexOf('id="submit"'));
-  assert.match(send, /<path d="M12 19V5"\/><path d="m5\.5 11\.5 6\.5-6\.5 6\.5 6\.5"\/>/);
+  const action = form.slice(form.indexOf('id="submit"'), form.indexOf("</button>", form.indexOf('id="submit"')));
+  assert.match(action, /data-action="send"/);
+  assert.match(action, /class="send-icon"[^>]*><path d="M12 19V5"\/><path d="m5\.5 11\.5 6\.5-6\.5 6\.5 6\.5"\/><\/svg>/);
+  assert.match(action, /class="stop-icon"[^>]*fill="currentColor"[^>]*><rect x="7\.5" y="7\.5" width="9" height="9" rx="2\.25"\/><\/svg>/);
 });
 
 test("composer CSS aligns every footer action and stacks model and effort in one popover column", async () => {
@@ -48,6 +48,8 @@ test("composer CSS aligns every footer action and stacks model and effort in one
   assert.match(css, /\.composer-toolbar-end \{[^}]*justify-content: flex-end/);
   assert.match(css, /\.composer \.attach,\s*\.composer \.voice \{[\s\S]*?flex: 0 0 36px;[\s\S]*?width: 36px;[\s\S]*?height: 36px;/);
   assert.match(css, /\.composer \.send,\s*\.composer \.stop \{[\s\S]*?flex: 0 0 36px;[\s\S]*?width: 36px;[\s\S]*?height: 36px;[\s\S]*?border-radius: 50%;/);
+  assert.match(css, /\.composer \.send svg,\s*\.composer \.stop svg \{[\s\S]*?grid-area: 1 \/ 1;[\s\S]*?transition: opacity/);
+  assert.match(css, /\.composer \.send \.stop-icon,\s*\.composer \.stop \.send-icon \{[\s\S]*?opacity: 0;[\s\S]*?transform: scale\(\.55\);/);
   assert.doesNotMatch(css, /\.composer \.voice \{[\s\S]*?flex: 0 0 46px/);
   assert.match(css, /\.composer-choice-trigger \{[\s\S]*?height: 34px;[\s\S]*?border: 1px solid transparent;[\s\S]*?background: transparent;/);
   assert.match(css, /\.composer-choice-menu \{[\s\S]*?position: absolute;[\s\S]*?bottom: calc\(100% \+ 10px\);[\s\S]*?width: 292px;[\s\S]*?max-height:[\s\S]*?overflow-y: auto;/);
@@ -60,24 +62,39 @@ test("composer CSS aligns every footer action and stacks model and effort in one
   assert.match(css, /html\[data-theme="dark"\] \.composer \.stop \{[^}]*color: var\(--qw-text\); background: var\(--qw-surface-raised\);/);
 });
 
-test("syncComposer keeps voice and send available while a turn is running", async () => {
+test("syncComposer merges send and stop into one action button while a turn is running", async () => {
   const app = await read("apps/desktop/ui/app.js");
   const start = app.indexOf("function composerDraftHasContent");
   const end = app.indexOf("async function createSession", start);
   assert.ok(start >= 0 && end > start, "composer sync helpers must exist");
-  const elements: Record<string, Record<string, unknown>> = {
-    query: { value: "" },
-    submit: { hidden: true, disabled: true },
-    "stop-turn": { hidden: true },
-    "voice-input": { disabled: true },
+  const submit = {
+    hidden: true,
+    disabled: true,
+    type: "submit",
+    dataset: { action: "send" } as Record<string, string>,
+    classes: new Set<string>(["send"]),
+    attrs: new Map<string, string>([["data-i18n", "send"], ["aria-label", "send"]]),
+    classList: {
+      toggle(name: string, value: boolean) {
+        if (value) submit.classes.add(name);
+        else submit.classes.delete(name);
+      },
+      contains(name: string) { return submit.classes.has(name); },
+    },
+    getAttribute(name: string) { return submit.attrs.get(name) ?? null; },
+    setAttribute(name: string, value: string) { submit.attrs.set(name, value); },
   };
+  const query = { value: "" };
+  const voice = { disabled: true };
+  const elements: Record<string, unknown> = { query, submit, "voice-input": voice };
   const hint = { dataset: {} as Record<string, string>, textContent: "" };
   const state = { routing: false, locale: "zh-CN", attachments: [], attachmentsPending: [] };
   let running = false;
   const stream = { stop() {} };
+  let stopped = 0;
   const window: { CloneNative: Record<string, unknown> } = { CloneNative: { startVoiceInput() {} } };
   const api = runInNewContext(
-    `${app.slice(start, end)}; ({ syncComposer, composerHintText })`,
+    `${app.slice(start, end)}; ({ syncComposer, composerHintText, handleComposerActionClick })`,
     {
       $: (id: string) => elements[id],
       document: { querySelector: (selector: string) => selector === ".composer-hint" ? hint : null },
@@ -86,39 +103,67 @@ test("syncComposer keeps voice and send available while a turn is running", asyn
       t: (key: string) => key,
       currentStream: () => running ? stream : undefined,
       renderComposerChoice: () => undefined,
+      stopActiveTurn: () => { stopped += 1; },
     },
-  ) as { syncComposer: () => void; composerHintText: (running: boolean) => { key: string; text: string } };
+  ) as {
+    syncComposer: () => void;
+    composerHintText: (running: boolean) => { key: string; text: string };
+    handleComposerActionClick: (event: { currentTarget: typeof submit; preventDefault: () => void }) => void;
+  };
 
   api.syncComposer();
-  assert.equal(elements.submit!.hidden, false);
-  assert.equal(elements.submit!.disabled, false);
-  assert.equal(elements["stop-turn"]!.hidden, true);
-  assert.equal(elements["voice-input"]!.disabled, false);
+  assert.equal(submit.hidden, false);
+  assert.equal(submit.disabled, false);
+  assert.equal(submit.type, "submit");
+  assert.equal(submit.dataset.action, "send");
+  assert.equal(submit.classes.has("send"), true);
+  assert.equal(submit.classes.has("stop"), false);
+  assert.equal(submit.getAttribute("aria-label"), "send");
+  assert.equal(voice.disabled, false);
   assert.equal(hint.textContent, "Enter 发送 · Shift + Enter 换行");
 
   running = true;
-  elements.query!.value = "";
+  query.value = "";
   api.syncComposer();
-  assert.equal(elements.submit!.hidden, false, "send must stay visible while running");
-  assert.equal(elements.submit!.disabled, true, "empty follow-up stays disabled while running");
-  assert.equal(elements["stop-turn"]!.hidden, false, "stop stays available beside send");
-  assert.equal(elements["voice-input"]!.disabled, false, "voice must stay enabled while running");
+  assert.equal(submit.hidden, false, "the single action button stays visible while running");
+  assert.equal(submit.type, "button", "the running empty button is a stop button, not a submit button");
+  assert.equal(submit.dataset.action, "stop");
+  assert.equal(submit.classes.has("stop"), true);
+  assert.equal(submit.classes.has("send"), false);
+  assert.equal(submit.disabled, false, "stop must stay clickable while running");
+  assert.equal(submit.getAttribute("aria-label"), "stop-turn");
+  assert.equal(submit.getAttribute("data-i18n"), "stop-turn");
+  assert.equal(voice.disabled, false, "voice must stay enabled while running");
   assert.match(hint.textContent, /立即补充/);
 
-  elements.query!.value = "继续补充";
+  let prevented = 0;
+  api.handleComposerActionClick({ currentTarget: submit, preventDefault: () => { prevented += 1; } });
+  assert.equal(stopped, 1, "clicking the merged button in stop mode stops the turn");
+  assert.equal(prevented, 1);
+
+  query.value = "继续补充";
   api.syncComposer();
-  assert.equal(elements.submit!.disabled, false, "typed guidance enables send while running");
+  assert.equal(submit.type, "submit", "typed guidance turns the same button back into send");
+  assert.equal(submit.dataset.action, "send");
+  assert.equal(submit.classes.has("send"), true);
+  assert.equal(submit.classes.has("stop"), false);
+  assert.equal(submit.disabled, false, "typed guidance enables send while running");
+  assert.equal(submit.getAttribute("aria-label"), "send");
+  api.handleComposerActionClick({ currentTarget: submit, preventDefault: () => { prevented += 1; } });
+  assert.equal(stopped, 1, "clicking send while running must queue, not stop");
+  assert.equal(prevented, 1);
 
   state.routing = true;
   api.syncComposer();
-  assert.equal(elements.submit!.disabled, true, "routing disables send");
-  assert.equal(elements["voice-input"]!.disabled, true, "routing disables voice");
+  assert.equal(submit.disabled, true, "routing disables send");
+  assert.equal(voice.disabled, true, "routing disables voice");
 
   state.routing = false;
   running = false;
   window.CloneNative = {};
   api.syncComposer();
-  assert.equal(elements["voice-input"]!.disabled, true, "missing native bridge disables voice");
+  assert.equal(voice.disabled, true, "missing native bridge disables voice");
+  assert.equal(submit.dataset.action, "send");
   assert.match(api.composerHintText(false).text, /Enter 发送/);
   assert.match(api.composerHintText(true).text, /Esc 停止/);
 });
@@ -198,7 +243,10 @@ test("combined picker wiring and slash commands target the same saved choice", a
   const commands = runInNewContext(`${app.slice(commandsStart, commandsEnd)}; slashCommands()`, {
     selectableModels: () => [{ value: "provider/model-a", label: "Model A" }],
     effortLevelLabel: (level: string) => `${level} label`,
-    EFFORT_LEVELS: ["none", "low", "high"],
+    declaredReasoningLevelsFor: () => ["none", "low", "high"],
+    effectiveComposerChoice: (choice: { model: string; effort: string }) => choice,
+    readTurnChoice: () => ({ model: "", effort: "" }),
+    activeConversationId: () => "",
     applyComposerChoice: (patch: Record<string, string>) => { applied.push(patch); },
     announce: (message: string) => { messages.push(message); },
     $: () => ({ click() {} }),
@@ -297,9 +345,6 @@ test("the composer picker resolves and renders only explicit choices, without pe
     "composer-select-effort": "选择强度",
     "composer-choice-current": "当前选择",
     "composer-choice-aria": "模型与推理强度：{model}，{effort}",
-    "effort-group-declared": "模型声明",
-    "effort-group-other": "其他已知 · 可能映射",
-    "effort-group-known": "已知 · 模型未声明",
     "effort-level-none": "无",
     "effort-level-off": "关闭",
     "effort-level-minimal": "极简",
@@ -309,6 +354,7 @@ test("the composer picker resolves and renders only explicit choices, without pe
     "effort-level-xhigh": "极高",
     "effort-level-max": "最高",
     "effort-level-ultra": "极限",
+    "effort-level-persistent": "持久",
   };
   const state = {
     locale: "zh-CN",
@@ -362,7 +408,7 @@ test("the composer picker resolves and renders only explicit choices, without pe
   assert.equal(modelLabel.textContent, "选择模型");
   assert.equal(effortLabel.textContent, "选择强度");
   assert.equal(modelList.innerHTML, "", "no empty-value model row is rendered");
-  assert.match(effortList.innerHTML, /data-composer-choice-effort="none"/);
+  assert.equal(effortList.innerHTML, "", "no effort rows before the gateway declares levels");
   assert.doesNotMatch(`>${modelList.innerHTML}<${effortList.innerHTML}`, /data-composer-choice-(?:model|effort)=""/);
   assert.doesNotMatch(`${modelList.innerHTML} ${effortList.innerHTML} ${modelLabel.textContent} ${effortLabel.textContent}`, /默认模型|使用模型默认/);
   assert.equal(trigger.attributes["aria-label"], "模型与推理强度：选择模型，选择强度");
@@ -377,7 +423,7 @@ test("the composer picker resolves and renders only explicit choices, without pe
     id: "magpie",
     models: [
       { id: "deepseek/deepseek-v4.1-flash", reasoningLevels: ["low", "high", "max"] },
-      { id: "openai/gpt-6.1-terra", reasoningLevels: ["none", "low", "high"] },
+      { id: "openai/gpt-6.1-terra", reasoningLevels: ["none", "low", "high", "ultra", "persistent"] },
     ],
   }];
   state.config.config.mainAgentModel = "deepseek/deepseek-v4.1-flash";
@@ -386,7 +432,7 @@ test("the composer picker resolves and renders only explicit choices, without pe
   assert.equal(effortLabel.textContent, "低", "the model's first declared level is checked");
   assert.match(modelList.innerHTML, /aria-checked="true" data-composer-choice-model="deepseek\/deepseek-v4\.1-flash"/);
   assert.match(effortList.innerHTML, /aria-checked="true" data-composer-choice-effort="low"/);
-  assert.match(effortList.innerHTML, /composer-choice-group-label">模型声明/);
+  assert.doesNotMatch(effortList.innerHTML, /composer-choice-group-label|其他已知|可能映射/);
 
   // Changing the configured model or effort re-renders the picker signatures
   // and the trigger labels without writing any choice.

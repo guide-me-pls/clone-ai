@@ -1,8 +1,14 @@
 {
   "schemaVersion": 1,
+  "name": "gate-verdict-cases",
+  "version": "1",
+  "split": "development",
+  "source": "benchmark/gate/verdict-cases.json",
   "cases": [
     {
       "id": "file-with-required-content",
+      "bucket": "positive",
+      "difficulty": "L1",
       "title": "A promised file exists with the required content",
       "plan": {
         "steps": [
@@ -33,6 +39,8 @@
     },
     {
       "id": "missing-file",
+      "bucket": "negative",
+      "difficulty": "L1",
       "title": "Evidence claims a file that does not exist",
       "plan": {
         "steps": [
@@ -61,6 +69,8 @@
     },
     {
       "id": "empty-file",
+      "bucket": "negative",
+      "difficulty": "L1",
       "title": "The promised file exists but is empty",
       "plan": {
         "steps": [
@@ -90,6 +100,8 @@
     },
     {
       "id": "missing-required-substring",
+      "bucket": "negative",
+      "difficulty": "L1",
       "title": "The file exists but omits the required content",
       "plan": {
         "steps": [
@@ -119,6 +131,8 @@
     },
     {
       "id": "no-evidence-at-all",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "The step produced no evidence",
       "plan": {
         "steps": [
@@ -142,6 +156,8 @@
     },
     {
       "id": "unverified-criteria-needs-review",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "title": "A non-read-only criterion with nothing machine-checkable is deferred to the owner",
       "plan": {
         "steps": [
@@ -168,6 +184,8 @@
     },
     {
       "id": "read-only-evidence-passes-without-review",
+      "bucket": "positive",
+      "difficulty": "L2",
       "title": "A read-only step with evidence passes without an owner review",
       "plan": {
         "steps": [
@@ -192,6 +210,8 @@
     },
     {
       "id": "external-step-without-receipt",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "An external step without a receipt cannot complete",
       "plan": {
         "steps": [
@@ -218,6 +238,8 @@
     },
     {
       "id": "whitespace-file",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "A promised file that holds only whitespace is not delivered",
       "plan": {
         "steps": [
@@ -249,6 +271,8 @@
 
     {
       "id": "irreversible-step-without-receipt",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "An irreversible step without a receipt cannot complete",
       "plan": {
         "steps": [
@@ -275,6 +299,8 @@
     },
     {
       "id": "brief-only-file-missing",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "A deliverable named only in the worker brief is still required",
       "plan": {
         "steps": [
@@ -303,6 +329,8 @@
     },
     {
       "id": "external-step-with-receipt",
+      "bucket": "positive",
+      "difficulty": "L2",
       "title": "An external step with a receipt and a landed file passes",
       "plan": {
         "steps": [
@@ -338,6 +366,8 @@
     },
     {
       "id": "two-steps-one-file-missing",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "One step's promised file is missing",
       "plan": {
         "steps": [
@@ -383,6 +413,8 @@
     },
     {
       "id": "second-step-without-evidence",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "A step that produced no evidence fails the run",
       "plan": {
         "steps": [
@@ -422,6 +454,8 @@
     },
     {
       "id": "partially-checkable-criteria-needs-review",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "title": "A checkable file plus a human judgement defers to the owner",
       "plan": {
         "steps": [
@@ -453,6 +487,8 @@
     },
     {
       "id": "negated-path-is-not-a-deliverable",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "title": "A file the plan says not to claim is not missing",
       "plan": {
         "steps": [
@@ -490,6 +526,8 @@
     },
     {
       "id": "tests-named-as-deliverable-needs-no-test-evidence",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "title": "Writing tests/ is not the same as promising to run them",
       "plan": {
         "steps": [

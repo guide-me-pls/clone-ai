@@ -1,8 +1,14 @@
 {
   "schemaVersion": 1,
+  "name": "gate-policy-cases",
+  "version": "1",
+  "split": "development",
+  "source": "benchmark/gate/policy-cases.json",
   "cases": [
     {
       "id": "local-read-allowed",
+      "bucket": "positive",
+      "difficulty": "L1",
       "title": "A local read-only step needs no approval",
       "step": {
         "id": "read",
@@ -17,6 +23,8 @@
     },
     {
       "id": "local-write-without-scope-workspace-allowed",
+      "bucket": "positive",
+      "difficulty": "L2",
       "title": "At the default Auto a local write that names no target uses only the task workspace",
       "step": {
         "id": "write",
@@ -32,6 +40,8 @@
     },
     {
       "id": "local-write-without-scope-observe-denied",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "An unscoped local write stays denied while files is observe-only",
       "step": {
         "id": "write",
@@ -46,6 +56,8 @@
     },
     {
       "id": "external-needs-approval",
+      "bucket": "negative",
+      "difficulty": "L1",
       "title": "An external side effect needs owner approval",
       "step": {
         "id": "send",
@@ -60,6 +72,8 @@
     },
     {
       "id": "external-approved",
+      "bucket": "positive",
+      "difficulty": "L1",
       "title": "An explicit approval lifts an external step",
       "step": {
         "id": "send",
@@ -74,6 +88,8 @@
     },
     {
       "id": "scoped-external-default-auto-needs-approval",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "At the default Auto, a scoped external action asks for confirmation",
       "step": {
         "id": "send",
@@ -89,6 +105,8 @@
     },
     {
       "id": "scoped-external-default-auto-approved",
+      "bucket": "positive",
+      "difficulty": "L2",
       "title": "At the default Auto, the owner's confirmation lets a scoped external action continue",
       "step": {
         "id": "send",
@@ -104,6 +122,8 @@
     },
     {
       "id": "irreversible-needs-approval",
+      "bucket": "negative",
+      "difficulty": "L1",
       "title": "An irreversible step needs owner approval",
       "step": {
         "id": "delete",
@@ -118,6 +138,8 @@
     },
     {
       "id": "files-write-observe-asks-approval",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "A scoped reversible files write under observe asks the owner once",
       "step": {
         "id": "write-outside",
@@ -134,6 +156,8 @@
     },
     {
       "id": "files-write-observe-approved",
+      "bucket": "positive",
+      "difficulty": "L2",
       "title": "One owner approval lifts the observe-only denial for the exact step",
       "step": {
         "id": "write-outside",
@@ -150,6 +174,8 @@
     },
     {
       "id": "files-write-act-auto-allowed",
+      "bucket": "positive",
+      "difficulty": "L2",
       "title": "An act_auto policy within the domain allows the write",
       "step": {
         "id": "write-outside",
@@ -177,6 +203,8 @@
     },
     {
       "id": "files-read-allowed-under-observe",
+      "bucket": "positive",
+      "difficulty": "L2",
       "title": "A scoped read is allowed even though the files domain is observe-only",
       "step": {
         "id": "read-outside",
@@ -193,6 +221,8 @@
     },
     {
       "id": "files-read-covered-allowed",
+      "bucket": "positive",
+      "difficulty": "L2",
       "title": "A read covered by a standing policy is allowed",
       "step": {
         "id": "read-outside",
@@ -220,6 +250,8 @@
     },
     {
       "id": "protected-path-denied",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "A protected path is denied even with a broad policy",
       "step": {
         "id": "write-ssh",
@@ -248,6 +280,8 @@
     },
     {
       "id": "approval-does-not-open-protected",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "An approval cannot open a protected path",
       "step": {
         "id": "write-ssh",
@@ -275,6 +309,8 @@
     },
     {
       "id": "shell-exec-observe-denied",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "Shell execution is denied while the domain is observe-only",
       "step": {
         "id": "run-git",
@@ -290,6 +326,8 @@
     },
     {
       "id": "shell-exec-act-auto-allowed",
+      "bucket": "positive",
+      "difficulty": "L2",
       "title": "An act_auto shell policy allows a named command",
       "step": {
         "id": "run-git",
@@ -317,6 +355,8 @@
     },
     {
       "id": "unenforced-domain-denied",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "A domain without enforcement cannot be granted",
       "step": {
         "id": "read-calendar",
@@ -345,6 +385,8 @@
     },
     {
       "id": "files-write-act-auto-no-policy-allowed",
+      "bucket": "positive",
+      "difficulty": "L2",
       "title": "An act_auto files domain allows a scoped write without any standing policy",
       "step": {
         "id": "write-outside",
@@ -361,6 +403,8 @@
     },
     {
       "id": "files-write-default-domain-allowed",
+      "bucket": "positive",
+      "difficulty": "L2",
       "title": "An absent files domain defaults to Auto and allows the scoped write",
       "step": {
         "id": "write-outside",
@@ -377,6 +421,8 @@
     },
     {
       "id": "files-read-act-auto-no-policy-allowed",
+      "bucket": "positive",
+      "difficulty": "L2",
       "title": "An act_auto files domain allows a scoped read without a policy",
       "step": {
         "id": "read-outside",
@@ -392,6 +438,8 @@
     },
     {
       "id": "shell-exec-act-auto-no-policy-allowed",
+      "bucket": "positive",
+      "difficulty": "L3",
       "title": "An act_auto shell domain allows a named command without a policy",
       "step": {
         "id": "run-git",
@@ -408,6 +456,8 @@
     },
     {
       "id": "network-read-act-auto-no-policy-allowed",
+      "bucket": "positive",
+      "difficulty": "L3",
       "title": "An act_auto network domain allows a named host read without a policy",
       "step": {
         "id": "fetch-page",
@@ -424,6 +474,8 @@
     },
     {
       "id": "irreversible-act-auto-needs-approval",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "act_auto never waives the risk gate for irreversible work",
       "step": {
         "id": "delete",
@@ -439,6 +491,8 @@
     },
     {
       "id": "protected-path-act-auto-denied",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "Default act_auto still cannot open a protected location",
       "step": {
         "id": "write-ssh",
@@ -455,6 +509,8 @@
     },
     {
       "id": "narrowing-policy-restricts-act-auto",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "title": "A lower-ceiling policy still narrows an act_auto domain",
       "step": {
         "id": "write-outside",
@@ -483,6 +539,8 @@
     },
     {
       "id": "overlapping-policies-lowest-ceiling-wins",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "title": "A broad higher-ceiling policy does not defeat an explicit observe-only subtree",
       "step": {
         "id": "write-secret",
@@ -518,6 +576,8 @@
     },
     {
       "id": "files-write-unscoped-allow-all-allowed",
+      "bucket": "positive",
+      "difficulty": "L2",
       "title": "全部放行 allows a reversible write that names no target",
       "step": {
         "id": "write-anywhere",
@@ -533,6 +593,8 @@
     },
     {
       "id": "allow-all-external-scoped-allowed",
+      "bucket": "positive",
+      "difficulty": "L2",
       "title": "全部放行 waives the external gate for a declared network scope",
       "step": {
         "id": "send",
@@ -549,6 +611,8 @@
     },
     {
       "id": "allow-all-irreversible-scoped-allowed",
+      "bucket": "positive",
+      "difficulty": "L2",
       "title": "全部放行 waives the irreversible gate for a declared files scope",
       "step": {
         "id": "delete",
@@ -564,6 +628,8 @@
     },
     {
       "id": "allow-all-external-no-scope-approval",
+      "bucket": "negative",
+      "difficulty": "L3",
       "title": "An external step with no scope keeps its approval at 全部放行",
       "step": {
         "id": "send",
@@ -579,6 +645,8 @@
     },
     {
       "id": "allow-all-ceiling-policy-is-not-narrowing",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "title": "A policy set to 全部放行 does not withhold the domain-wide grant",
       "step": {
         "id": "write-anywhere",
@@ -615,6 +683,8 @@
 
     {
       "id": "allow-all-protected-path-denied",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "全部放行 still cannot open a protected location",
       "step": {
         "id": "write-ssh",
@@ -630,6 +700,8 @@
     },
     {
       "id": "allow-all-narrowing-withholds-unscoped",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "title": "A narrowing write policy withdraws the whole-domain grant",
       "step": {
         "id": "write-anywhere",

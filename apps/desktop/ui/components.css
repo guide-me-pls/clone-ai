@@ -1132,12 +1132,7 @@ body.empty-conversation .workspace::after { content: ""; flex: 1; }
 }
 .composer-option select:hover { border-color: #d9d7cf; background-color: #f7f7f3; }
 .composer-option select:focus-visible { border-color: #c5c3ba; outline: 2px solid #f0efe9; outline-offset: 1px; }
-/* The group label is only visible while the menu is open; when a mapped level
- * is chosen, the closed control says so once. 分组标签只在菜单展开时可见；选中映射档位
- * 后，闭合态控件再说明一次。 */
-.composer-effort-caveat { color: #806b48; font-size: 10px; font-weight: 500; line-height: 1.4; white-space: nowrap; }
 @media (max-width: 560px) {
-  .composer-effort-caveat { display: none; }
   .composer-options { gap: 8px; }
   .composer-option { flex: 1 1 0; gap: 5px; white-space: nowrap; }
   .composer-option > span { flex: 0 0 auto; white-space: nowrap; }
@@ -1804,6 +1799,8 @@ body.empty-conversation .conversation-inner:not(:has(.message)) > .welcome { fle
 .log-error p { margin: 0 0 4px; font-size: 12px; line-height: 1.55; }
 .log-error-guidance { color: #6b4a1f; }
 .log-error .log-detail summary { margin-top: 6px; color: #8f3e37; }
+.log-paused { margin: 0; padding: 8px 10px; border-left: 2px solid var(--line-strong); color: var(--muted); font-size: 12px; line-height: 1.55; }
+.response-paused { margin-top: 8px; }
 
 /* Transcript hierarchy — final layer.
  * A turn is a ruled section, a task update is a margin note, and a record is a

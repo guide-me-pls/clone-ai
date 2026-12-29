@@ -6,6 +6,31 @@ routing, memory, policy, verification, performance, or the harness around them.
 A documentation-only or mechanical fix is not an optimization, but it still
 follows the normal test and changelog rules.
 
+## Standing product constraints
+
+- **Beta status is the current product target.** Clone AI is in Beta: the local
+  daemon, native desktop client, persistent memory, scheduling, workbench,
+  model accounts, native worker, computer-use and evaluation suites are
+  implemented product capabilities. Do not describe the product as an
+  "initial runtime scaffold" or as production-ready; update positioning from
+  implemented capabilities, not from old roadmap labels.
+- **OS sandboxing is a non-goal.** Clone AI does not require, plan, or gate the
+  product on an OS-level sandbox. Execution safety is enforced by tool
+  capability boundaries, path gates, write scopes, risk classes, approvals and
+  evidence verification. Do not add OS sandboxing as a roadmap blocker, review
+  gap, or admission requirement. The isolated computer-use workspace is an
+  integration capability, not a product-wide OS sandbox requirement.
+
+## 长期产品约束
+
+- **当前产品目标是 Beta。** Clone AI 处于 Beta：本地 daemon、原生桌面客户端、持久记忆、
+  定时任务、工作台、模型账号、原生 Worker、电脑操作与评测套件都是已实现的产品能力。不要把
+  产品描述成“初始 Runtime 骨架”或“生产可用”；文档定位应依据已实现能力，而不是旧路线标签。
+- **OS 沙箱是非目标。** Clone AI 不要求、不规划、也不以 OS 级沙箱作为产品准入门槛。执行
+  安全由工具能力边界、路径闸门、写 Scope、风险等级、审批与证据验证保证。不要把 OS 沙箱
+  重新写成路线阻塞项、评审缺口或准入条件。电脑操作的独立工作区是集成能力，不是产品级的
+  OS 沙箱要求。
+
 ## 1. Write the trade-off before the change
 
 Before implementing an optimization, add an entry to

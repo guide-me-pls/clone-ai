@@ -148,22 +148,19 @@ test("the settings tools section lists MCP servers with load controls and skill 
   assert.match(app, /tools-next-run/);
 });
 
-test("the workbench exposes deliverables, starters and health as one surface", async () => {
+test("the workbench exposes only the starter picker", async () => {
   const html = await read("index.html");
   const app = await read("app.js");
   assert.match(html, /id="workbench-modal"/);
-  assert.match(html, /data-workbench-tab="deliverables"/);
-  assert.match(html, /data-workbench-tab="starters"/);
-  assert.match(html, /data-workbench-tab="health"/);
-  assert.match(html, /id="workbench-deliverable-list"/);
   assert.match(html, /id="workbench-starter-grid"/);
-  assert.match(html, /id="workbench-health-attention"/);
+  assert.doesNotMatch(html, /data-workbench-tab=|data-workbench-panel=/);
+  assert.doesNotMatch(html, /id="workbench-deliverable-list"|id="workbench-health-attention"/);
   assert.match(app, /\/api\/workbench/);
   assert.match(app, /function renderWorkbench/);
   assert.match(app, /function openWorkbench/);
-  assert.match(app, /function previewDeliverable/);
   assert.match(app, /data-starter-id/);
-  assert.match(app, /data-workbench-action="reveal"/);
+  assert.match(app, /data-outcome-preview=/);
+  assert.match(app, /data-outcome-reveal=/);
   assert.match(app, /workbenchReturnFocus/);
 });
 
@@ -377,7 +374,7 @@ test("populated conversations stay vertical and empty-state flex requires no mes
     // 对话的内容是回合；任务记录的内容是消息。
     sessionHasContent: (session: { kind?: string; turns?: unknown[]; messages: unknown[] } | null) => session !== null
       && (session.kind === "conversation" ? (session.turns || []).length > 0 : session.messages.length > 0),
-    recalledMemoryMarkup: () => "", planMarkup: () => "", agentsMarkup: () => "",
+    conversationTailMarkup: () => "",
     decisionDock: () => "", dispatchSourceMarkup: () => "", evidenceMarkup: () => "", approvalMarkup: () => "", reviewMarkup: () => "", traceMarkup: () => "",
     verificationMarkup: () => "",
     restoreDisclosureScrolls: () => {}, requestAnimationFrame: () => {}, updateScrollBottom: () => {},
@@ -493,10 +490,12 @@ test("a conversation renders each turn as a right-hand request and a left-hand a
   assert.match(html, /data-jump-status="completed"/);
   assert.match(html, /class="log-entry-kicker">clone-ai/);
   assert.doesNotMatch(html, /<b class="log-query">整理资料/);
-  // Work updates join the same log and keep their own label.
-  // 工作更新进入同一份日志，并保留自己的标签。
-  assert.match(html, /任务更新/);
-  assert.match(html, /任务「整理资料」已完成。/);
+  // Work updates are process activity and stay out of the conversation; the
+  // final answer and its audit link remain.
+  // 工作更新属于过程活动，不进入对话；最终回答与审计入口保留。
+  assert.doesNotMatch(html, /任务更新/);
+  assert.doesNotMatch(html, /任务「整理资料」已完成。/);
+  assert.doesNotMatch(html, /data-log-kind="work"/);
   assert.doesNotMatch(html, /class="message/);
   assert.match(html, /class="turn-log"/);
   // The evidence line is the way back to the process: the conversation names no
@@ -536,15 +535,13 @@ test("a conversation renders each turn as a right-hand request and a left-hand a
   // 审计是 Journal 的投影：没有 Journal 记录时控件会是死角，因此不出现。
   assert.doesNotMatch(bare, /data-open-turn-audit/);
 
-  // A cancelled update is not a success: the badge follows the run's status.
-  // 已取消的更新不是成功：标签跟随 Run 的状态。
+  // Cancelled work updates are omitted from the conversation as well.
+  // 已取消的工作更新同样不进入对话。
   const cancelled = markup({
     id: "chat", kind: "conversation", turns: [],
     messages: [{ id: "work-2", role: "clone", text: "任务「整理」已取消。", occurredAt: "2026-11-18T09:10:00.000Z", workStatus: "cancelled" }],
   });
-  assert.match(cancelled, /log-badge--mute/);
-  assert.match(cancelled, /已取消/);
-  assert.doesNotMatch(cancelled, /log-badge--ok/);
+  assert.equal(cancelled, "");
 
   // A hidden run is not a row either: the conversation no longer lists runs,
   // so there is no dead button and no "hidden" placeholder to invent.
@@ -616,17 +613,12 @@ test("the first-send failure card uses the server's owner-facing summary", async
   assert.match(app, /log-error-guidance">下一步：/);
 });
 
-test("the transcript separates a turn, a task update, a child run and a record by level", async () => {
+test("the conversation transcript keeps turns and omits task updates", async () => {
   const app = await read("app.js");
   const css = await read("components.css");
-  // The screenshot that prompted this had four look-alike white cards: a turn
-  // tail, a 任务更新, the next turn and an Agent 协作 disclosure, with child-run
-  // buttons that looked like sibling tasks. The levels are now carried by
-  // structure: a ruled section with a named overline, a margin note, a row on a
-  // rail and a disclosure line.
-  // 触发这次改版的截图里有四只相似的白卡片：回合尾部、任务更新、下一个回合与 Agent 协作
-  // 记录，子 Run 按钮还像同级任务。现在层级由结构承担：带层级眉线的分隔章节、页边注、
-  // 竖线上的行与披露行。
+  // Tool/worker activity stays in the task record and audit; the conversation
+  // transcript keeps only turns and their final answers.
+  // 工具／Worker 活动留在任务记录与审计；对话记录只保留回合及其最终回答。
   const start = app.indexOf("const LOG_STATUS = {");
   const end = app.indexOf("function displayAgentTitle", start);
   assert.ok(start >= 0 && end > start, "the log markup must exist");
@@ -652,10 +644,9 @@ test("the transcript separates a turn, a task update, a child run and a record b
   // 回合点明作者，并把步骤放进 CSS 可以画分隔的正文容器。
   assert.match(html, /class="log-entry-kicker">clone-ai/);
   assert.match(html, /class="log-entry-body"/);
-  // A work update carries its own run status but no turn overline, so a failed
-  // or waiting update cannot look like a turn with a different badge.
-  // 任务更新携带自己的 Run 状态，但没有回合眉线：失败或等待中的更新不会看起来只是换了个标签的回合。
-  assert.match(html, /data-log-kind="work" data-log-status="waiting_review"/);
+  assert.doesNotMatch(html, /data-log-kind="work"/);
+  assert.doesNotMatch(html, /任务更新/);
+  assert.doesNotMatch(html, /任务「整理资料」等待你复核。/);
   assert.equal((html.match(/class="log-entry-kicker"/g) || []).length, 1);
   // A dispatched run is not a row in the turn log: runs are read in the audit,
   // and the turn keeps only the audit link.
@@ -663,18 +654,13 @@ test("the transcript separates a turn, a task update, a child run and a record b
   assert.doesNotMatch(html, /data-run-status="completed"/);
   assert.doesNotMatch(html, /派生任务 1 个/);
   assert.match(html, /查看审计/);
-  // The level grammar must live in the final CSS layer: ruled turns, a ruled
-  // note and top-rule records. The turn's identity strip stays in the reading
-  // flow, and records flatten only after the turn log — a task record keeps its
-  // card grouping.
-  // 层级语法必须落在最终 CSS 层：分隔的回合、带竖线的页边注与顶线记录。回合的身份条留在
-  // 阅读流里；记录只在回合日志之后变平——任务记录保留卡片分组。
+  // The level grammar must live in the final CSS layer. The turn's identity
+  // strip stays in the reading flow, and task records keep their card grouping.
+  // 层级语法必须落在最终 CSS 层。回合的身份条留在阅读流里；任务记录保留卡片分组。
   assert.match(css, /\.log-entry\s*\{[^}]*border-top:\s*1px solid var\(--line\)/);
-  assert.match(css, /\.log-entry--work\s*\{[^}]*border-left:\s*2px solid/);
   assert.match(css, /\.turn-log\s*~\s*\.activity-card\s*\{[^}]*border-top:\s*1px solid/);
   assert.match(css, /\.log-entry-head\s*\{[^}]*position:\s*static/);
   assert.doesNotMatch(css, /\.log-entry-head\s*\{[^}]*position:\s*sticky/);
-  assert.match(css, /\.log-entry:not\(\.log-entry--work\):has\(\+ \.log-entry--work\)/);
   // The answer is the section: with only 结果 left, the 52 px label gutter would
   // indent every reply and name the obvious. The final layer collapses it to one
   // column, hides the label, sets the reply at reading size and closes the
@@ -796,7 +782,7 @@ test("a plan step names its risk instead of promising a confirmation", async () 
 test("a failed subagent row explains itself in place and links the task record explicitly", async () => {
   const app = await read("app.js");
   const css = (await read("style.css")) + (await read("components.css"));
-  const start = app.indexOf("function agentFixHint");
+  const start = app.indexOf("function displayAgentTitle");
   const end = app.indexOf("function approvalMarkup", start);
   assert.ok(start >= 0 && end > start, "agentsMarkup must exist");
   const markupFor = (session: unknown, agentFocus: { runId: string; agentId: string } | null = null) => runInNewContext(
@@ -806,10 +792,9 @@ test("a failed subagent row explains itself in place and links the task record e
       icon: () => "",
       disclosureOpen: () => false,
       statusMeta: (status: string) => ({ label: status, dot: status }),
-      displayAgentTitle: (agent: { title: string }) => agent.title,
-      displayAgentDetail: (agent: { summary?: string }) => agent.summary ?? "",
       providerLabel: (id: string) => id,
-      state: { agentFocus },
+      state: { agentFocus, openDisclosures: new Map() },
+      outcomeCards: () => "",
       sessionParam: session,
     },
   );
@@ -822,19 +807,18 @@ test("a failed subagent row explains itself in place and links the task record e
     summary: "Subagent draft did not satisfy its artifact contract.",
     evidence: [{ kind: "observation", summary: "read_file read README.md", locator: "README.md" }],
   };
-  // The row expands in place: status, summary, evidence and the fix hint, with
-  // the full trace behind an explicit link instead of the row's default click.
-  // 行原地展开：状态、摘要、证据与修改提示；完整轨迹在显式链接后面，而不是整行的默认点击。
+  // The row expands in place with a plain-language outcome and next step; raw
+  // worker summaries, evidence and traces stay in the task record and audit.
+  // 行原地展开，只显示通俗的结果与下一步；原始 Worker 摘要、证据与轨迹留在任务记录和审计中。
   const conversation = markupFor({ id: "main-agent-conversation", status: "running", subagents: [agent] });
   assert.match(conversation, /<details class="agent-row-details"/);
-  assert.match(conversation, /<strong>准备本地交付物<\/strong>/);
-  assert.match(conversation, /要修改什么/);
-  assert.match(conversation, /artifact contract/);
-  assert.match(conversation, /把请求改成只读回答/);
-  assert.match(conversation, /read_file read README\.md/);
+  assert.match(conversation, /<strong>这一步没有完成<\/strong>/);
+  assert.match(conversation, /没有生成要求的文件/);
+  assert.doesNotMatch(conversation, /准备本地交付物|artifact contract|read_file read README\.md/);
+  assert.doesNotMatch(conversation, /要修改什么/);
   assert.match(conversation, /data-open-agent-run="run-1"/);
-  assert.match(conversation, /打开审计查看完整轨迹（只读，不会重跑）/);
-  assert.match(conversation, /1 需要处理/);
+  assert.match(conversation, /查看详情（只读，不会重跑）/);
+  assert.match(conversation, /1 项没有完成/);
   assert.doesNotMatch(conversation, /agent-row--open/);
   assert.doesNotMatch(conversation, /<button class="agent-row/);
 
@@ -855,9 +839,10 @@ test("a failed subagent row explains itself in place and links the task record e
   assert.match(reviewCard, /summary\.md/);
   assert.match(reviewCard, /data-review="run-1" data-review-decision="accept"/);
   assert.match(reviewCard, /data-review="run-1" data-review-decision="reject"/);
-  assert.match(reviewCard, /继续（接受观察证据）/);
+  assert.match(reviewCard, /接受结果/);
   assert.match(reviewCard, /判为失败/);
-  assert.match(reviewCard, /0\/1 已完成 · 1 需要复核/);
+  assert.match(reviewCard, /需要你确认/);
+  assert.match(reviewCard, /1 项等待确认/);
   assert.doesNotMatch(reviewCard, /要修改什么/);
   assert.match(css, /\.agent-review\s*\{/);
 
@@ -1466,23 +1451,19 @@ test("the audit shows the history a turn searched", async () => {
   assert.match(auditCss, /\.au-assembly-searches/);
 });
 
-test("the combined model/effort picker keeps declared levels first in one column", async () => {
+test("the combined model/effort picker lists only the gateway's declared levels in one column", async () => {
   const app = await read("app.js");
   const css = await read("redesign.css");
-  const start = app.indexOf('const EFFORT_LEVELS = ["none"');
+  const start = app.indexOf("const EFFORT_LEVEL_KEYS = {");
   const mid = app.indexOf("/* ---------- Composer model and effort", start);
   const markupStart = app.indexOf("function effortShortLabel");
   const markupEnd = app.indexOf("function composerChoiceAriaLabel", markupStart);
-  assert.ok(start >= 0 && mid > start, "the effort vocabulary must live before the composer");
+  assert.ok(start >= 0 && mid > start, "the effort label map must live before the composer");
   assert.ok(markupStart >= 0 && markupEnd > markupStart, "the combined choice markup helpers must exist");
   const labels: Record<string, string> = {
     "composer-select-model": "选择模型",
     "composer-select-effort": "选择强度",
     "composer-choice-current": "当前选择",
-    "effort-group-declared": "模型声明",
-    "effort-group-other": "其他已知 · 可能映射",
-    "effort-group-known": "已知 · 模型未声明",
-    "effort-mapped-note": "Provider 可能映射",
     "effort-level-none": "无",
     "effort-level-off": "关闭",
     "effort-level-minimal": "极简",
@@ -1492,6 +1473,7 @@ test("the combined model/effort picker keeps declared levels first in one column
     "effort-level-xhigh": "极高",
     "effort-level-max": "最高",
     "effort-level-ultra": "极限",
+    "effort-level-persistent": "持久",
   };
   const state: {
     config: { config: { mainAgentModel?: string; mainAgentEffort?: string } };
@@ -1503,17 +1485,18 @@ test("the combined model/effort picker keeps declared levels first in one column
     gateways: [{
       id: "magpie",
       models: [
-        { id: "deepseek/deepseek-v4.1-flash", reasoningLevels: ["low", "high", "max"] },
-        { id: "openai/gpt-6.1-terra", reasoningLevels: ["none", "low", "medium", "high", "xhigh", "max", "ultra"] },
+        { id: "deepseek/deepseek-v4.1-flash", reasoningLevels: ["none", "low", "high", "max"] },
+        { id: "openai/gpt-6.1-terra", reasoningLevels: ["none", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"] },
+        { id: "gateway/no-reasoning", reasoningLevels: [] },
       ],
     }],
   };
   let selectable = [
-    { value: "deepseek/deepseek-v4.1-flash", label: "DeepSeek V4.1 Flash" },
-    { value: "openai/gpt-6.1-terra", label: "GPT-6.1 Terra" },
+    { value: "deepseek/deepseek-v4.1-flash", label: "deepseek/deepseek-v4.1-flash" },
+    { value: "openai/gpt-6.1-terra", label: "openai/gpt-6.1-terra" },
   ];
   const choice = runInNewContext(
-    `${app.slice(start, mid)}\n${app.slice(markupStart, markupEnd)}; ({ effortLevelGroupsFor, effortLevelLabel, composerChoiceModelMarkup, composerChoiceEffortMarkup, composerChoiceLabels, effectiveComposerChoice })`,
+    `${app.slice(start, mid)}\n${app.slice(markupStart, markupEnd)}; ({ effortLevelLabel, modelChoiceId, declaredReasoningLevelsFor, composerChoiceModelMarkup, composerChoiceEffortMarkup, composerChoiceLabels, effectiveComposerChoice })`,
     {
       state,
       selectableModels: () => selectable,
@@ -1521,57 +1504,71 @@ test("the combined model/effort picker keeps declared levels first in one column
       escape: (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[c]!)),
     },
   ) as {
-    effortLevelGroupsFor: (model: string) => Array<{ label: string; levels: string[] }>;
     effortLevelLabel: (level: string) => string;
+    modelChoiceId: (value: string) => string;
+    declaredReasoningLevelsFor: (model: string) => string[];
     composerChoiceModelMarkup: (choice: { model: string; effort: string }) => string;
     composerChoiceEffortMarkup: (choice: { model: string; effort: string }) => string;
     composerChoiceLabels: (choice: { model: string; effort: string }) => { model: string; effort: string; fullEffort: string };
     effectiveComposerChoice: (choice: { model: string; effort: string }) => { model: string; effort: string };
   };
   const plain = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
-  const groups = choice.effortLevelGroupsFor("deepseek/deepseek-v4.1-flash");
-  // The configured model declares three levels; the picker still offers the six
-  // other known levels, under a label that says they were not declared and may
-  // be mapped.
-  // 配置的模型声明三档；选择器仍提供其余六个已知档位，并在组名里说明它们未被声明、可能被映射。
-  assert.equal(groups.length, 2);
-  assert.equal(groups[0]!.label, "模型声明");
-  assert.equal(groups[0]!.levels.join(","), "low,high,max");
-  assert.equal(groups[1]!.label, "其他已知 · 可能映射");
-  assert.equal(groups[1]!.levels.join(","), "none,off,minimal,medium,xhigh,ultra");
-  assert.equal([...groups[0]!.levels, ...groups[1]!.levels].join(","), "low,high,max,none,off,minimal,medium,xhigh,ultra");
+  assert.deepEqual(plain(choice.declaredReasoningLevelsFor("deepseek/deepseek-v4.1-flash")), ["none", "low", "high", "max"]);
+  assert.deepEqual(plain(choice.declaredReasoningLevelsFor("profile::magpie::openai/gpt-6.1-terra")), ["none", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"]);
+  assert.deepEqual(plain(choice.declaredReasoningLevelsFor("gateway/no-reasoning")), []);
+  assert.equal(choice.modelChoiceId("profile::magpie::openai/gpt-6.1-terra"), "openai/gpt-6.1-terra");
   assert.equal(choice.effortLevelLabel("low"), "低 · low");
+  assert.equal(choice.effortLevelLabel("persistent"), "持久 · persistent");
   const markup = choice.composerChoiceEffortMarkup({ model: "deepseek/deepseek-v4.1-flash", effort: "" });
-  // An empty saved effort checks the model's first declared level instead of
-  // rendering a "model default" row; no row carries an empty value.
-  // 已保存强度为空时勾选模型声明的第一档，不渲染"模型默认"行；没有任何行使用空值。
-  assert.match(markup, /role="radio" aria-checked="true" data-composer-choice-effort="low" tabindex="0"><span class="composer-choice-item-label">低 · low<\/span>/);
+  // The list is exactly the gateway's four declared levels; the first is checked
+  // when nothing is saved, and no undeclared or mapped level is offered.
+  // 列表恰好是网关声明的四档；未保存时勾选第一档，不提供任何未声明或映射档位。
+  assert.match(markup, /role="radio" aria-checked="true" data-composer-choice-effort="none" tabindex="0"><span class="composer-choice-item-label">无 · none<\/span>/);
+  assert.equal((markup.match(/role="radio"/g) || []).length, 4, "only the four gateway-declared levels");
+  for (const level of ["none", "low", "high", "max"]) assert.match(markup, new RegExp(`data-composer-choice-effort="${level}"`));
+  for (const level of ["off", "minimal", "medium", "xhigh", "ultra", "persistent"]) assert.doesNotMatch(markup, new RegExp(`data-composer-choice-effort="${level}"`));
   assert.doesNotMatch(markup, /data-composer-choice-effort=""/);
+  assert.doesNotMatch(markup, /composer-choice-group-label|模型声明|可能映射|Provider 可能/);
   assert.doesNotMatch(markup, /使用模型默认|默认模型/);
-  assert.match(markup, /<div class="composer-choice-group-label">模型声明<\/div>/);
-  assert.match(markup, /<div class="composer-choice-group-label">其他已知 · 可能映射<\/div>/);
-  assert.match(markup, /data-composer-choice-effort="low"[^>]*><span class="composer-choice-item-label">低 · low<\/span>/);
-  assert.match(markup, /data-composer-choice-effort="none"[^>]*><span class="composer-choice-item-label">无 · none<\/span>/);
-  assert.equal((markup.match(/role="radio"/g) || []).length, 3 + 6, "three declared and six other levels, with no default row");
-  assert.ok(markup.indexOf('data-composer-choice-effort="low"') < markup.indexOf('data-composer-choice-effort="none"'), "declared levels precede other known levels");
-  // A saved choice outside the offered vocabulary still appears as the current choice.
-  // 已保存但不在提供范围内的选择仍作为当前选择出现。
-  assert.match(choice.composerChoiceEffortMarkup({ model: "deepseek/deepseek-v4.1-flash", effort: "ultra" }), /aria-checked="true" data-composer-choice-effort="ultra"[^>]*><span class="composer-choice-item-label">极限 · ultra<\/span>/);
-  assert.match(choice.composerChoiceEffortMarkup({ model: "deepseek/deepseek-v4.1-flash", effort: "custom" }), /aria-checked="true" data-composer-choice-effort="custom"[^>]*><span class="composer-choice-item-label">custom · 当前选择<\/span>/);
-  assert.doesNotMatch(choice.composerChoiceEffortMarkup({ model: "deepseek/deepseek-v4.1-flash", effort: "custom" }), /data-composer-choice-effort=""/);
+  // Feature-like declared levels such as ultra and persistent appear only when
+  // the gateway declares them for that model.
+  // ultra、persistent 这类功能型档位只在网关为该模型声明时出现。
+  const terraMarkup = choice.composerChoiceEffortMarkup({ model: "openai/gpt-6.1-terra", effort: "persistent" });
+  assert.match(terraMarkup, /aria-checked="true" data-composer-choice-effort="persistent"[^>]*><span class="composer-choice-item-label">持久 · persistent<\/span>/);
+  assert.match(terraMarkup, /data-composer-choice-effort="ultra"[^>]*><span class="composer-choice-item-label">极限 · ultra<\/span>/);
+  assert.equal((terraMarkup.match(/role="radio"/g) || []).length, 8, "all eight gateway-declared levels");
+  // Saved levels the gateway does not declare for this model fall back to the
+  // first declared level instead of being shown as a mapped choice.
+  // 已保存但网关未为该模型声明的档位回退到第一档，不展示为映射选择。
+  assert.deepEqual(plain(choice.effectiveComposerChoice({ model: "deepseek/deepseek-v4.1-flash", effort: "ultra" })), { model: "deepseek/deepseek-v4.1-flash", effort: "none" });
+  assert.deepEqual(plain(choice.effectiveComposerChoice({ model: "deepseek/deepseek-v4.1-flash", effort: "custom" })), { model: "deepseek/deepseek-v4.1-flash", effort: "none" });
+  assert.equal(choice.composerChoiceEffortMarkup({ model: "deepseek/deepseek-v4.1-flash", effort: "custom" }), markup);
+  assert.equal(choice.composerChoiceEffortMarkup({ model: "gateway/no-reasoning", effort: "" }), "", "a model declaring no levels renders no effort rows");
   const modelMarkup = choice.composerChoiceModelMarkup({ model: "", effort: "" });
   assert.equal((modelMarkup.match(/role="radio"/g) || []).length, 2, "two selectable models, with no empty default row");
   assert.doesNotMatch(modelMarkup, /data-composer-choice-model=""/);
-  assert.doesNotMatch(modelMarkup, /默认模型|使用模型默认/);
-  assert.match(modelMarkup, /aria-checked="true" data-composer-choice-model="deepseek\/deepseek-v4\.1-flash" tabindex="0"><span class="composer-choice-item-label">DeepSeek V4\.1 Flash<\/span>/);
-  assert.match(modelMarkup, /data-composer-choice-model="deepseek\/deepseek-v4.1-flash"[^>]*><span class="composer-choice-item-label">DeepSeek V4.1 Flash<\/span>/);
-  assert.match(choice.composerChoiceModelMarkup({ model: "outside/model", effort: "" }), /aria-checked="true" data-composer-choice-model="outside\/model"[^>]*><span class="composer-choice-item-label">outside\/model · 当前选择<\/span>/);
+  assert.doesNotMatch(modelMarkup, /默认模型|使用模型默认|当前选择/);
+  assert.match(modelMarkup, /aria-checked="true" data-composer-choice-model="deepseek\/deepseek-v4\.1-flash" tabindex="0"><span class="composer-choice-item-label">deepseek\/deepseek-v4\.1-flash<\/span>/);
+  assert.match(modelMarkup, /data-composer-choice-model="openai\/gpt-6\.1-terra"[^>]*><span class="composer-choice-item-label">openai\/gpt-6\.1-terra<\/span>/);
+  // A profile:: reference matches the bare model-id row: no duplicate current row.
+  // profile:: 引用与裸模型 ID 行匹配：不再多出一行“当前选择”。
+  selectable = [{ value: "profile::magpie::openai/gpt-6.1-terra", label: "openai/gpt-6.1-terra" }];
+  const profileMarkup = choice.composerChoiceModelMarkup({ model: "openai/gpt-6.1-terra", effort: "max" });
+  assert.equal((profileMarkup.match(/role="radio"/g) || []).length, 1, "the current raw id matches the profile-pinned row without a duplicate row");
+  assert.match(profileMarkup, /aria-checked="true" data-composer-choice-model="profile::magpie::openai\/gpt-6\.1-terra"[^>]*><span class="composer-choice-item-label">openai\/gpt-6\.1-terra<\/span>/);
+  assert.deepEqual(plain(choice.composerChoiceLabels({ model: "profile::magpie::openai/gpt-6.1-terra", effort: "max" })), { model: "openai/gpt-6.1-terra", effort: "最高", fullEffort: "最高 · max" });
+  selectable = [
+    { value: "deepseek/deepseek-v4.1-flash", label: "deepseek/deepseek-v4.1-flash" },
+    { value: "openai/gpt-6.1-terra", label: "openai/gpt-6.1-terra" },
+  ];
+  assert.match(choice.composerChoiceModelMarkup({ model: "outside/model", effort: "" }), /aria-checked="true" data-composer-choice-model="outside\/model"[^>]*><span class="composer-choice-item-label">outside\/model<\/span>/);
+  assert.match(choice.composerChoiceModelMarkup({ model: "profile::codex::outside/model", effort: "" }), /aria-checked="true" data-composer-choice-model="profile::codex::outside\/model"[^>]*><span class="composer-choice-item-label">outside\/model<\/span>/);
   // Effective choice: saved choice, configured default, /api/options default,
   // then the first model and its first level; nothing known yields prompts.
   // 生效选择：保存的选择、配置默认值、/api/options 默认值、第一个模型及其第一档；
   // 全无信息时显示提示文案。
-  assert.deepEqual(plain(choice.effectiveComposerChoice({ model: "", effort: "" })), { model: "deepseek/deepseek-v4.1-flash", effort: "low" });
-  assert.deepEqual(plain(choice.composerChoiceLabels({ model: "", effort: "" })), { model: "DeepSeek V4.1 Flash", effort: "低", fullEffort: "低 · low" });
+  assert.deepEqual(plain(choice.effectiveComposerChoice({ model: "", effort: "" })), { model: "deepseek/deepseek-v4.1-flash", effort: "none" });
+  assert.deepEqual(plain(choice.composerChoiceLabels({ model: "", effort: "" })), { model: "deepseek/deepseek-v4.1-flash", effort: "无", fullEffort: "无 · none" });
   assert.deepEqual(plain(choice.effectiveComposerChoice({ model: "openai/gpt-6.1-terra", effort: "max" })), { model: "openai/gpt-6.1-terra", effort: "max" });
   state.config = { config: { mainAgentModel: "deepseek/deepseek-v4.1-flash", mainAgentEffort: "high" } };
   assert.deepEqual(plain(choice.effectiveComposerChoice({ model: "", effort: "" })), { model: "deepseek/deepseek-v4.1-flash", effort: "high" });
@@ -1585,13 +1582,11 @@ test("the combined model/effort picker keeps declared levels first in one column
   assert.deepEqual(plain(choice.effectiveComposerChoice({ model: "", effort: "" })), { model: "", effort: "" });
   assert.equal(choice.composerChoiceModelMarkup({ model: "", effort: "" }), "", "no model row is rendered when no model is known");
   assert.deepEqual(plain(choice.composerChoiceLabels({ model: "", effort: "" })), { model: "选择模型", effort: "选择强度", fullEffort: "选择强度" });
-  // A gateway that declares nothing gets one honest group, not a fake declaration.
-  // 网关什么都没声明时，只给一个诚实的组，而不是伪造一份声明。
+  // A gateway that declares nothing yields no effort rows and no guessed levels.
+  // 网关什么都没声明时不显示任何强度行，也不猜测档位。
   state.gateways = [];
-  const unknown = choice.effortLevelGroupsFor("any-model");
-  assert.equal(unknown.length, 1);
-  assert.equal(unknown[0]!.label, "已知 · 模型未声明");
-  assert.equal(unknown[0]!.levels.length, 9);
+  assert.deepEqual(plain(choice.declaredReasoningLevelsFor("any-model")), []);
+  assert.equal(choice.composerChoiceEffortMarkup({ model: "openai/gpt-6.1-terra", effort: "" }), "");
   // One trigger opens one single-column popover with model and effort sections.
   // 一个触发器打开单列弹层，里面纵向排列模型与强度分区。
   assert.match(css, /\.composer-choice-trigger\s*\{[^}]*height:\s*34px/);
@@ -1599,12 +1594,12 @@ test("the combined model/effort picker keeps declared levels first in one column
   assert.match(css, /\.composer-choice-menu\s*\{[^}]*width:\s*292px/);
   assert.match(css, /\.composer-choice-menu\s*\{[^}]*max-height:/);
   assert.match(css, /\.composer-choice-item\[aria-checked="true"\]/);
-  // A mapped level is flagged inside the effort section.
-  // 映射档位在强度分区内标注。
-  assert.match(await read("app.js"), /\$\("composer-effort-caveat"\)/);
-  assert.match(css, /\.composer-effort-caveat\s*\{[^}]*color:\s*var\(--qw-warning\)/);
+  // Mapped-level groups and the provider-mapping caveat no longer exist.
+  // 映射分组与“Provider 可能映射”说明已移除。
+  assert.doesNotMatch(css, /composer-effort-caveat|composer-choice-group-label/);
+  assert.doesNotMatch(app, /composer-effort-caveat|effort-group-other|effort-group-declared|effort-group-known/);
   const index = await read("index.html");
-  assert.match(index, /aria-describedby="composer-effort-caveat"/);
+  assert.doesNotMatch(index, /composer-effort-caveat|aria-describedby="composer-effort-caveat"/);
   assert.match(index, /id="composer-choice-model-label"[^>]*data-i18n="composer-select-model"[^>]*>选择模型</);
   assert.match(index, /id="composer-choice-effort-label"[^>]*data-i18n="composer-select-effort"[^>]*>选择强度</);
   assert.doesNotMatch(index, /默认模型|使用模型默认/);
@@ -1951,7 +1946,7 @@ test("marketplace cards install directly, manage an installed server, and count 
   assert.equal(count.textContent, "mixed 2/1");
 });
 
-test("a running turn shows its actual tool activity", async () => {
+test("a running turn shows elapsed progress without tool activity", async () => {
   const app = await read("app.js");
   const css = await read("components.css");
   const start = app.indexOf("function logElapsed");
@@ -1959,7 +1954,6 @@ test("a running turn shows its actual tool activity", async () => {
   assert.ok(start >= 0 && end > start, "the live activity renderer must exist");
   const sandbox = {
     escape: (value: unknown) => String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"),
-    plainPreview: (value: unknown, limit: number) => String(value ?? "").slice(0, limit),
   };
   const rendered = runInNewContext(
     `${app.slice(start, end)}; ({ logLiveMarkup })`,
@@ -1967,14 +1961,14 @@ test("a running turn shows its actual tool activity", async () => {
   ) as { logLiveMarkup: (entry: unknown) => string };
   const running = rendered.logLiveMarkup({
     startedAt: new Date(Date.now() - 65_000).toISOString(),
-    toolCalls: [{ name: "read_file", inputSummary: '{"path":"/tmp/a.ts"}', isError: false, durationMs: 20 }],
+    toolCalls: [{ name: "dispatch_task", inputSummary: '{"objective":"secret work","acceptanceCriteria":["do it"]}', isError: false, durationMs: 20 }],
   });
   assert.match(running, /正在执行/);
   assert.match(running, /已运行 1 分 5 秒/);
-  assert.match(running, /1 次工具调用/);
-  assert.match(running, /read_file/);
+  assert.doesNotMatch(running, /次工具调用|dispatch_task|acceptanceCriteria|secret work|\{|\}/);
   const thinking = rendered.logLiveMarkup({ startedAt: new Date().toISOString(), toolCalls: [] });
-  assert.match(thinking, /正在思考/);
+  assert.match(thinking, /正在执行/);
+  assert.doesNotMatch(thinking, /正在思考|工具调用/);
   assert.match(css, /\.log-live\s*\{/);
 });
 
@@ -2313,7 +2307,7 @@ test("richText treats a fenced code block as one block with no blank-line storm"
   // no <br> padding appears between them. 代码块、前后段落与复制按钮都是相邻块，
   // 它们之间不再出现 <br> 填充。
   const fenced = richText("前文\n\n```js\nconst a = 1;\n```\n\n后文");
-  assert.match(fenced, /^<p>前文<\/p><div class="md-code-wrap"><button[^>]*data-copy-code>复制<\/button><pre class="md-code"><code>const a = 1;<\/code><\/pre><\/div><p>后文<\/p>$/);
+  assert.match(fenced, /^<p>前文<\/p><div class="md-code-wrap"><button[^>]*data-copy-code[^>]*aria-label="复制代码"[^>]*title="复制代码">[\s\S]*?<\/button><span class="md-copy-status sr-only"[^>]*><\/span><pre class="md-code"><code>const a = 1;<\/code><\/pre><\/div><p>后文<\/p>$/);
   assert.doesNotMatch(fenced, /<br>/);
 
   // An unclosed fence still renders as code, so streaming never flashes backticks.

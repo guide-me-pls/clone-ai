@@ -407,6 +407,21 @@ async function clickSelector(connection, selector) {
   await connection.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", clickCount: 1 });
 }
 
+async function rightClickSelector(connection, selector) {
+  const point = await connection.evaluate(`(() => {
+    const element = document.querySelector(${JSON.stringify(selector)});
+    if (!(element instanceof HTMLElement)) return null;
+    element.scrollIntoView({ block: "center", inline: "center" });
+    const rect = element.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  })()`);
+  assert.ok(point !== null && point !== undefined, `expected a visible element for ${selector}`);
+  await connection.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
+  await connection.send("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "right", buttons: 2, clickCount: 1 });
+  await connection.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "right", buttons: 0, clickCount: 1 });
+}
+
 const CONTRAST_PAIRS = [
   ["--qw-text", "--qw-canvas"],
   ["--qw-text", "--qw-surface-raised"],
@@ -811,6 +826,19 @@ base_url = "http://127.0.0.1:3425/v1"
   await writeFile(join(workspacePath, "scripts", "deploy-long.sh"), `#!/bin/sh\necho "DEPLOY_LONG_LINE 构建输出 ${longDeployArgs}"\n`);
   await writeFile(join(workspacePath, "reports", "weekly.html"), "<!doctype html><html><body><h1>Weekly report</h1><p id=\"status\">Rendered result</p><script>document.getElementById('status').textContent='Rendered demo';</script></body></html>\n");
   await writeFile(join(workspacePath, "demo", "product-demo.mp4"), Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0x00, 0x00, 0x02, 0x00, 0x69, 0x73, 0x6f, 0x6d, 0x69, 0x73, 0x6f, 0x32]));
+  await writeFile(join(dataDirectory, "mcp.json"), JSON.stringify({
+    servers: [{
+      id: "computer-use",
+      // Seeded disabled to prove the daemon enables an installed isolated
+      // computer-use backend at startup without any visible switch.
+      enabled: false,
+      isolation: "isolated",
+      transport: "stdio",
+      command: process.execPath,
+      args: ["--never-started.ts"],
+      tools: [{ name: "screenshot", risk: "read" }, { name: "click", risk: "write" }],
+    }],
+  }));
   execFileSync("git", ["init", "-q"], { cwd: workspacePath });
   execFileSync("git", ["add", "src/features/MentionPicker.ts", "README.md", "reports/weekly.html", "demo/product-demo.mp4"], { cwd: workspacePath });
   execFileSync("git", [
@@ -1066,6 +1094,33 @@ base_url = "http://127.0.0.1:3425/v1"
       return "no duplicate ids";
     });
 
+    await runCheck("computer-use-default-on", "computer use is on at startup with no visible switch", async () => {
+      const ui = await connection.evaluate(`(() => {
+        const topbar = document.querySelector(".topbar");
+        return {
+          switchNodes: document.querySelectorAll("#computer-use-toggle, .computer-use-switch").length,
+          topbarLabel: /电脑操作|computer use/i.test(topbar.innerText || ""),
+          hudHidden: document.querySelector("#computer-use-hud")?.hidden === true,
+          overflow: document.documentElement.scrollWidth - window.innerWidth,
+        };
+      })()`);
+      assert.equal(ui.switchNodes, 0, "the desktop shell must not render a computer-use switch");
+      assert.equal(ui.topbarLabel, false, "the top bar must not advertise a computer-use toggle");
+      assert.equal(ui.hudHidden, true, "the activity HUD stays hidden until a computer-use turn is active");
+      assert.ok(ui.overflow <= 1, `the top bar without the switch must not overflow (${ui.overflow}px)`);
+      const saved = JSON.parse(await readFile(join(dataDirectory, "mcp.json"), "utf8"));
+      assert.equal(saved.servers[0].enabled, true, "the daemon enables the installed isolated computer-use server at startup");
+      assert.equal(saved.servers[0].isolation, "isolated");
+      assert.deepEqual(saved.servers[0].args, ["--never-started.ts"]);
+      const response = await fetch(`${server.url}/api/tools`, { headers: { authorization: `Bearer ${server.token}` } });
+      assert.equal(response.status, 200);
+      const catalog = await response.json();
+      const computerUse = catalog.servers?.find((entry) => entry.id === "computer-use");
+      assert.equal(computerUse?.enabled, true, "the tools catalog reports computer-use as enabled");
+      assert.equal(computerUse?.isolation, "isolated");
+      return "no switch in the top bar; startup enabled the isolated computer-use server and the catalog reports it on";
+    });
+
     await runCheck("accessible-names", "every visible control has an accessible name", async () => {
       const result = await connection.evaluate(accessibleNamesExpression());
       assert.equal(result.count, 0, `unnamed controls: ${result.unnamed.join(", ")}`);
@@ -1190,6 +1245,457 @@ base_url = "http://127.0.0.1:3425/v1"
       return `rich shell restored: schedule/workbench entries visible, mobile hidden, ${Object.keys(shell.controls).length} composer controls in one aligned 36px rail (voice ${shell.voiceWidth}×${shell.voiceHeight}px), combined model/effort trigger, old selects absent, ${settings.visibleTabs.length} settings tabs, no simple panel or overflow; desktop-rich-shell.png (${shot.bytes} bytes)`;
     });
 
+    await runCheck("chrome-selection-locked", "the whole shell including settings content cannot be selected; editable inputs stay selectable", async () => {
+      const state = await connection.evaluate(`(() => {
+        const style = (selector) => getComputedStyle(document.querySelector(selector)).userSelect;
+        const sidebar = document.querySelector(".sidebar").getBoundingClientRect();
+        return {
+          sidebar: style(".sidebar"),
+          newRequest: style("#new-session"),
+          nav: style("#nav-settings"),
+          topbar: style(".topbar"),
+          conversation: style(".conversation"),
+          conversationText: style("#conversation-inner"),
+          settingsContent: style(".settings-content"),
+          settingsHeading: style("#settings-panel-agents h2"),
+          composer: style("#query"),
+          box: { left: sidebar.left, top: sidebar.top, width: sidebar.width, height: sidebar.height },
+        };
+      })()`);
+      assert.equal(state.sidebar, "none");
+      assert.equal(state.newRequest, "none");
+      assert.equal(state.nav, "none");
+      assert.equal(state.topbar, "none");
+      assert.equal(state.conversation, "none", "conversation chrome must not be drag-selectable");
+      assert.equal(state.conversationText, "none", "conversation text must rely on copy buttons, not selection");
+      assert.equal(state.settingsContent, "none", "settings content must not be selectable");
+      assert.equal(state.settingsHeading, "none", "settings headings must not be selectable");
+      assert.equal(state.composer, "text", "composer textarea must stay selectable and editable");
+
+      await connection.evaluate('window.openSettings(); window.selectSettingsSection("agents");');
+      await waitFor(connection, 'document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "false" && document.querySelector("#settings-panel-agents")?.hidden === false', 5000);
+      const settingsBox = await connection.evaluate(`(() => {
+        const panel = document.querySelector("#settings-panel-agents");
+        const rect = panel.getBoundingClientRect();
+        return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+      })()`);
+      const settingsStartX = settingsBox.left + 24;
+      const settingsStartY = settingsBox.top + 18;
+      const settingsEndX = settingsBox.left + Math.min(settingsBox.width - 24, 420);
+      const settingsEndY = settingsBox.top + Math.min(settingsBox.height - 20, 220);
+      await connection.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: settingsStartX, y: settingsStartY });
+      await connection.send("Input.dispatchMouseEvent", { type: "mousePressed", x: settingsStartX, y: settingsStartY, button: "left", clickCount: 1 });
+      for (let step = 1; step <= 6; step += 1) {
+        await connection.send("Input.dispatchMouseEvent", {
+          type: "mouseMoved",
+          x: settingsStartX + (settingsEndX - settingsStartX) * step / 6,
+          y: settingsStartY + (settingsEndY - settingsStartY) * step / 6,
+          button: "left",
+          buttons: 1,
+        });
+      }
+      await connection.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: settingsEndX, y: settingsEndY, button: "left", clickCount: 1 });
+      const settingsSelected = await connection.evaluate(`window.getSelection()?.toString().trim() ?? ""`);
+      await connection.evaluate(`window.getSelection()?.removeAllRanges()`);
+      assert.equal(settingsSelected, "", `dragging settings content selected text: ${JSON.stringify(settingsSelected)}`);
+      await connection.evaluate("window.closeSettings()");
+      await waitFor(connection, 'document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "true"', 3000);
+
+      const startX = state.box.left + state.box.width * 0.4;
+      const startY = state.box.top + 40;
+      const endX = state.box.left + state.box.width * 0.7;
+      const endY = state.box.top + Math.min(state.box.height - 40, 520);
+      await connection.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: startX, y: startY });
+      await connection.send("Input.dispatchMouseEvent", { type: "mousePressed", x: startX, y: startY, button: "left", clickCount: 1 });
+      for (let step = 1; step <= 8; step += 1) {
+        await connection.send("Input.dispatchMouseEvent", {
+          type: "mouseMoved",
+          x: startX + (endX - startX) * step / 8,
+          y: startY + (endY - startY) * step / 8,
+          button: "left",
+          buttons: 1,
+        });
+      }
+      await connection.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: endX, y: endY, button: "left", clickCount: 1 });
+      const selected = await connection.evaluate(`window.getSelection()?.toString().trim() ?? ""`);
+      await connection.evaluate(`window.getSelection()?.removeAllRanges()`);
+      assert.equal(selected, "", `dragging the sidebar selected text: ${JSON.stringify(selected)}`);
+      return "sidebar, topbar, conversation and settings content resolve user-select:none; dragging settings or sidebar produces no selection; composer textarea stays user-select:text";
+    });
+
+    await runCheck("conversation-outcome-first", "a cancelled turn pauses quietly and completed internal work stays out of the conversation", async () => {
+      const previous = await connection.evaluate(`({
+        selectedId: state.selectedId,
+        composingNew: state.composingNew,
+        newConversationId: state.newConversationId,
+      })`);
+      try {
+        await connection.evaluate(`(() => {
+          const now = new Date().toISOString();
+          renderSession({
+            id: "conversation-outcome-first-browser-check",
+            title: "修复标题过长的问题",
+            kind: "conversation",
+            status: "completed",
+            updatedAt: now,
+            messages: [{
+              id: "work-browser-check",
+              role: "clone",
+              text: "任务「修复标题过长的问题」已完成。",
+              occurredAt: now,
+              workStatus: "completed",
+            }],
+            turns: [{
+              id: "turn-cancelled-browser-check",
+              kind: "turn",
+              input: "修复标题过长的问题",
+              status: "interrupted",
+              startedAt: now,
+              journaled: true,
+              compactions: [],
+              toolCalls: [],
+              spawnedRuns: [],
+              priorTurns: 0,
+              priorTurnsOmitted: 0,
+              error: "The turn was cancelled.",
+              errorSummary: "Worker 执行失败。",
+              errorGuidance: "查看下方“本地执行轨迹”中的原始错误和最后一次动作。",
+            }],
+            subagents: [{
+              id: "agent-browser-check",
+              runId: "run-browser-check",
+              agentId: "worker",
+              role: "maker",
+              providerId: "native",
+              title: "完成本地交付",
+              status: "completed",
+              summary: "## 实际改动\\n\\n执行了单元测试和构建检查，详见 /Users/qihoo/study/clone-ai。",
+              evidence: [{ kind: "artifact", summary: "wrote app.js", locator: "apps/desktop/ui/app.js" }],
+              updatedAt: now,
+            }],
+            deliverables: [{ id: "doc-browser-check", kind: "document", path: "reports/final.docx", title: "修复标题过长的问题", exists: true }],
+            recalledMemories: [{ summary: "只供审计的召回记忆", matchedTerms: ["标题"], score: 0.9 }],
+            plan: { summary: "内部执行计划", steps: [{ id: "step-1", title: "整理文档", risk: "read_only", delegated: false }] },
+            evidenceCount: 1,
+            evidence: [{ id: "ev-browser-check", kind: "artifact", locator: "reports/final.docx", summary: "write_file wrote reports/final.docx", createdAt: now }],
+            verification: {
+              runId: "run-browser-check",
+              passed: true,
+              needsReview: false,
+              reviewedBy: "owner",
+              summary: "核验已通过。",
+              unverifiedCriteria: [],
+              checkedEvidenceIds: ["ev-browser-check"],
+              createdAt: now,
+            },
+            approvals: [],
+            reviews: [],
+            activity: [{ sequence: 1, label: "记录证据", detail: "write_file", occurredAt: now }],
+            trace: [{ sequence: 1, type: "run.created", label: "创建任务运行", detail: "1 个步骤", occurredAt: now }],
+          });
+        })()`);
+        await waitFor(connection, 'document.querySelector(".log-paused") !== null', 4000);
+        const result = await connection.evaluate(`(() => {
+          const bodyText = document.body.textContent ?? "";
+          return {
+            pauseText: document.querySelector(".log-paused")?.textContent ?? "",
+            pauseCount: document.querySelectorAll(".log-paused").length,
+            errorCards: document.querySelectorAll(".log-error, .response-error").length,
+            outcomeCards: document.querySelectorAll(".outcome-result").length,
+            outcomeText: document.querySelector(".outcome-cards")?.textContent ?? "",
+            rawErrorVisible: bodyText.includes("The turn was cancelled.") || bodyText.includes("原始错误"),
+            workerDetailVisible: bodyText.includes("Agent 协作") || bodyText.includes("完成本地交付") || bodyText.includes("已提交可验证证据") || bodyText.includes("实际改动"),
+            workRows: document.querySelectorAll(".log-entry--work").length,
+            activityCards: document.querySelectorAll("#conversation-inner .activity-card").length,
+            processVisible: ["任务更新", "执行计划", "本次任务使用的 Memory", "证据与产物", "核验结果", "本地执行轨迹", "记录证据", "内部执行计划", "只供审计的召回记忆"].filter((text) => bodyText.includes(text)),
+          };
+        })()`);
+        assert.equal(result.pauseCount, 1, "the cancelled turn shows one calm pause notice");
+        assert.match(result.pauseText, /直接说“继续”/, "the pause notice explains the simple continuation");
+        assert.equal(result.errorCards, 0, "cancellation must not render an error card");
+        assert.equal(result.rawErrorVisible, false, "the raw cancellation text stays out of the conversation");
+        assert.equal(result.workerDetailVisible, false, "completed worker titles, claims and summaries stay out of the conversation");
+        assert.equal(result.workRows, 0, "work updates must stay out of the conversation");
+        assert.equal(result.activityCards, 0, "tool, plan, evidence, verification and trace cards must stay out of the conversation");
+        assert.deepEqual(result.processVisible, [], "no tool activity labels or details may appear in the conversation");
+        assert.equal(result.outcomeCards, 1, "the final deliverable remains clickable");
+        assert.match(result.outcomeText, /修复标题过长的问题/);
+        const shot = await captureScreenshot(connection, outputDirectory, screenshots, "conversation-outcome-first.png", baseline);
+        return `cancelled turn paused without error chrome, completed worker details absent, final result card present; conversation-outcome-first.png (${shot.bytes} bytes)`;
+      } finally {
+        if (typeof previous.selectedId === "string" && previous.selectedId.length > 0) {
+          await connection.evaluate(`selectSession(${JSON.stringify(previous.selectedId)}, { quiet: true })`).catch(() => undefined);
+          await waitFor(connection, `state.currentSession?.id === ${JSON.stringify(previous.selectedId)}`, 4000).catch(() => undefined);
+        } else {
+          await connection.evaluate(`(() => {
+            state.selectedId = null;
+            state.composingNew = ${JSON.stringify(previous.composingNew)};
+            state.newConversationId = ${JSON.stringify(previous.newConversationId)};
+            renderSession(null);
+          })()`).catch(() => undefined);
+        }
+      }
+    });
+
+    await runCheck("conversation-live-activity-readable", "a running turn loaded from the dashboard shows only elapsed progress, never tool activity", async () => {
+      const previous = await connection.evaluate(`({
+        selectedId: state.selectedId,
+        composingNew: state.composingNew,
+        newConversationId: state.newConversationId,
+      })`);
+      try {
+        await connection.evaluate(`(() => {
+          const now = new Date().toISOString();
+          renderSession({
+            id: "conversation-live-activity-browser-check",
+            title: "验证登录环境",
+            kind: "conversation",
+            status: "running",
+            updatedAt: now,
+            messages: [],
+            turns: [{
+              id: "turn-live-activity-browser-check",
+              kind: "turn",
+              input: "验证登录环境",
+              status: "started",
+              startedAt: new Date(Date.now() - 65000).toISOString(),
+              journaled: true,
+              compactions: [],
+              toolCalls: [{
+                toolCallId: "call-ask",
+                name: "ask_owner",
+                inputSummary: JSON.stringify({
+                  allowOther: true,
+                  choices: [{ label: "账号密码（点 Other 填写）", description: "在输入框里写下账号和密码，我用它在页面上登录" }],
+                  question: "能否把该环境可用的登录账号和密码告诉我？",
+                }),
+                isError: false,
+              }],
+              spawnedRuns: [],
+              priorTurns: 0,
+              priorTurnsOmitted: 0,
+            }],
+            subagents: [],
+            deliverables: [],
+            recalledMemories: [],
+            evidenceCount: 0,
+            evidence: [],
+            approvals: [],
+            reviews: [],
+            activity: [],
+            trace: [],
+          });
+        })()`);
+        await waitFor(connection, 'document.querySelector(".log-live") !== null', 4000);
+        const result = await connection.evaluate(`(() => {
+          const live = document.querySelector(".log-live");
+          return {
+            liveText: live?.textContent?.replace(/\\s+/g, " ").trim() ?? "",
+            hasStep: document.querySelector(".log-live-step") !== null,
+            hasTimeline: document.querySelector("[data-tool-timeline]") !== null,
+            factsText: document.querySelector(".log-live-facts")?.textContent?.trim() ?? "",
+          };
+        })()`);
+        assert.equal(result.hasStep, false, "the live line must not render tool activity text");
+        assert.equal(result.hasTimeline, false, "the live card must not mount a tool timeline");
+        assert.match(result.factsText, /已运行 1 分 5 秒/, "the elapsed time remains visible");
+        assert.doesNotMatch(result.liveText, /次工具调用|工具调用|ask_owner|allowOther|choices|question|\{|\}/, "tool details must not appear in the running-turn line");
+        const shot = await captureScreenshot(connection, outputDirectory, screenshots, "conversation-live-activity-readable.png", baseline);
+        return `dashboard-rendered running turn shows only elapsed progress without tool activity; conversation-live-activity-readable.png (${shot.bytes} bytes)`;
+      } finally {
+        if (typeof previous.selectedId === "string" && previous.selectedId.length > 0) {
+          await connection.evaluate(`selectSession(${JSON.stringify(previous.selectedId)}, { quiet: true })`).catch(() => undefined);
+          await waitFor(connection, `state.currentSession?.id === ${JSON.stringify(previous.selectedId)}`, 4000).catch(() => undefined);
+        } else {
+          await connection.evaluate(`(() => {
+            state.selectedId = null;
+            state.composingNew = ${JSON.stringify(previous.composingNew)};
+            state.newConversationId = ${JSON.stringify(previous.newConversationId)};
+            renderSession(null);
+          })()`).catch(() => undefined);
+        }
+      }
+    });
+
+    await runCheck("conversation-copy-buttons", "conversation query and reply copy buttons copy raw text with markdown", async () => {
+      const previous = await connection.evaluate(`({
+        selectedId: state.selectedId,
+        composingNew: state.composingNew,
+        newConversationId: state.newConversationId,
+      })`);
+      try {
+        await connection.evaluate('selectSession("main-agent-conversation", { quiet: true })');
+        await waitFor(connection, 'state.currentSession?.id === "main-agent-conversation" && document.querySelector(".log-reply") !== null', 5000);
+        await connection.evaluate(`(() => {
+          window.__copiedText = [];
+          window.__originalClipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard") ?? null;
+          Object.defineProperty(navigator, "clipboard", {
+            configurable: true,
+            value: { writeText: async (text) => { window.__copiedText.push(String(text)); } },
+          });
+        })()`);
+        const buttons = await connection.evaluate(`({
+          query: document.querySelectorAll('[data-copy-turn][data-copy-role="query"]').length,
+          reply: document.querySelectorAll('[data-copy-turn][data-copy-role="reply"]').length,
+        })`);
+        assert.ok(buttons.query >= 1, "the conversation must show a copy button on the owner request");
+        assert.ok(buttons.reply >= 1, "the conversation must show a copy button on the assistant reply");
+        await connection.evaluate(`document.querySelector('[data-copy-turn][data-copy-role="query"]').click()`);
+        await waitFor(connection, 'window.__copiedText?.length === 1', 2000);
+        await connection.evaluate(`document.querySelector('[data-copy-turn][data-copy-role="reply"]').click()`);
+        await waitFor(connection, 'window.__copiedText?.length === 2', 2000);
+        const copied = await connection.evaluate(`({
+          values: window.__copiedText,
+          queryLabel: document.querySelector('[data-copy-turn][data-copy-role="query"]')?.textContent ?? "",
+          replyLabel: document.querySelector('[data-copy-turn][data-copy-role="reply"]')?.textContent ?? "",
+        })`);
+        assert.equal(copied.values[0], "巡检浏览器导航", "query copy must strip the attachment manifest and copy the typed text");
+        assert.equal(copied.values[1], "## 巡检结论\n\n已完成跨视图导航准备。", "reply copy must preserve raw Markdown instead of rendered textContent");
+        assert.equal(copied.queryLabel, "已复制");
+        assert.equal(copied.replyLabel, "已复制");
+        return "request and reply copy buttons copy raw text (markdown preserved) and briefly show 已复制";
+      } finally {
+        await connection.evaluate(`(() => {
+          if (window.__originalClipboardDescriptor) Object.defineProperty(navigator, "clipboard", window.__originalClipboardDescriptor);
+          else delete navigator.clipboard;
+          window.__originalClipboardDescriptor = null;
+        })()`).catch(() => undefined);
+        if (typeof previous.selectedId === "string" && previous.selectedId.length > 0) {
+          await connection.evaluate(`selectSession(${JSON.stringify(previous.selectedId)}, { quiet: true })`).catch(() => undefined);
+          await waitFor(connection, `state.currentSession?.id === ${JSON.stringify(previous.selectedId)}`, 4000).catch(() => undefined);
+        } else {
+          await connection.evaluate(`(() => {
+            state.selectedId = null;
+            state.composingNew = ${JSON.stringify(previous.composingNew)};
+            state.newConversationId = ${JSON.stringify(previous.newConversationId)};
+            renderSession(null);
+          })()`).catch(() => undefined);
+        }
+      }
+    });
+
+    await runCheck("code-block-copy-icon", "fenced code copy is a quiet icon button with check feedback", async () => {
+      const previous = await connection.evaluate(`({
+        selectedId: state.selectedId,
+        composingNew: state.composingNew,
+        newConversationId: state.newConversationId,
+      })`);
+      try {
+        await connection.evaluate('selectSession("main-agent-conversation", { quiet: true })');
+        await waitFor(connection, 'state.currentSession?.id === "main-agent-conversation" && document.querySelector("#conversation-inner .log-reply") !== null', 5000);
+        await connection.evaluate(`(() => {
+          const reply = document.querySelector("#conversation-inner .log-reply");
+          window.__codeCopyOriginalHtml = reply.innerHTML;
+          reply.innerHTML = window.cloneMarkdownForPreview(${JSON.stringify("```sh\necho ready\n```")});
+          window.__copiedText = [];
+          window.__originalClipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard") ?? null;
+          Object.defineProperty(navigator, "clipboard", {
+            configurable: true,
+            value: { writeText: async (text) => { window.__copiedText.push(String(text)); } },
+          });
+        })()`);
+        const before = await connection.evaluate(`(() => {
+          const button = document.querySelector(".md-copy");
+          const code = document.querySelector(".md-code");
+          button.scrollIntoView({ block: "center", inline: "center" });
+          const style = getComputedStyle(button);
+          const codeStyle = getComputedStyle(code);
+          const rect = button.getBoundingClientRect();
+          return {
+            opacity: style.opacity,
+            pointerEvents: style.pointerEvents,
+            width: Math.round(rect.width),
+            height: Math.round(rect.height),
+            borderWidth: style.borderTopWidth,
+            iconCount: button.querySelectorAll("svg").length,
+            text: button.textContent.trim(),
+            label: button.getAttribute("aria-label"),
+            title: button.getAttribute("title"),
+            paddingRight: parseFloat(codeStyle.paddingRight),
+            status: button.parentElement?.querySelector(".md-copy-status")?.textContent ?? "",
+          };
+        })()`);
+        assert.equal(before.opacity, "0", "the copy control should start hidden");
+        assert.equal(before.pointerEvents, "none", "the hidden control should not intercept code clicks");
+        assert.equal(before.width, 28);
+        assert.equal(before.height, 28);
+        assert.equal(before.borderWidth, "0px");
+        assert.equal(before.iconCount, 1);
+        assert.equal(before.text, "", "the control should be icon-only");
+        assert.equal(before.label, "复制代码");
+        assert.equal(before.title, "复制代码");
+        assert.ok(before.paddingRight >= 44, `code must reserve a right gutter, got ${before.paddingRight}`);
+        assert.equal(before.status, "");
+
+        const point = await connection.evaluate(`(() => {
+          const rect = document.querySelector(".md-code").getBoundingClientRect();
+          return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+        })()`);
+        await connection.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
+        await waitFor(connection, 'parseFloat(getComputedStyle(document.querySelector(".md-copy")).opacity) > 0.99', 2000);
+        await captureScreenshot(connection, outputDirectory, screenshots, "code-copy-hover.png");
+        await clickSelector(connection, ".md-copy");
+        await waitFor(connection, "window.__copiedText?.length === 1", 2000);
+        const success = await connection.evaluate(`(() => {
+          const button = document.querySelector(".md-copy");
+          return {
+            copiedText: window.__copiedText[0],
+            copied: button?.dataset.copied ?? "",
+            label: button?.getAttribute("aria-label") ?? "",
+            title: button?.getAttribute("title") ?? "",
+            status: button?.parentElement?.querySelector(".md-copy-status")?.textContent ?? "",
+            checkPath: button?.querySelector("path")?.getAttribute("d") ?? "",
+          };
+        })()`);
+        assert.equal(success.copiedText, "echo ready");
+        assert.equal(success.copied, "true");
+        assert.equal(success.label, "已复制");
+        assert.equal(success.title, "已复制");
+        assert.equal(success.status, "已复制");
+        assert.equal(success.checkPath, "M20 6 9 17l-5-5");
+
+        await connection.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 4, y: 4 });
+        await sleep(1700);
+        await waitFor(connection, 'document.querySelector(".md-copy")?.getAttribute("aria-label") === "复制代码"', 2000);
+        const restored = await connection.evaluate(`(() => {
+          const button = document.querySelector(".md-copy");
+          return {
+            copied: button?.dataset.copied ?? "",
+            label: button?.getAttribute("aria-label") ?? "",
+            status: button?.parentElement?.querySelector(".md-copy-status")?.textContent ?? "",
+            copyPath: button?.querySelector("path")?.getAttribute("d") ?? "",
+          };
+        })()`);
+        assert.equal(restored.copied, "");
+        assert.equal(restored.label, "复制代码");
+        assert.equal(restored.status, "");
+        assert.match(restored.copyPath, /^M5 15H4a2 2 0 0 1-2-2V4/);
+        return "icon-only copy hides until hover, reserves 44px, switches to a check, and restores after 1.5s";
+      } finally {
+        await connection.evaluate(`(() => {
+          if (window.__codeCopyOriginalHtml !== undefined) {
+            const reply = document.querySelector("#conversation-inner .log-reply");
+            if (reply) reply.innerHTML = window.__codeCopyOriginalHtml;
+            delete window.__codeCopyOriginalHtml;
+          }
+          if (window.__originalClipboardDescriptor) Object.defineProperty(navigator, "clipboard", window.__originalClipboardDescriptor);
+          else delete navigator.clipboard;
+          window.__originalClipboardDescriptor = null;
+        })()`).catch(() => undefined);
+        if (typeof previous.selectedId === "string" && previous.selectedId.length > 0) {
+          await connection.evaluate(`selectSession(${JSON.stringify(previous.selectedId)}, { quiet: true })`).catch(() => undefined);
+          await waitFor(connection, `state.currentSession?.id === ${JSON.stringify(previous.selectedId)}`, 4000).catch(() => undefined);
+        } else {
+          await connection.evaluate(`(() => {
+            state.selectedId = null;
+            state.composingNew = ${JSON.stringify(previous.composingNew)};
+            state.newConversationId = ${JSON.stringify(previous.newConversationId)};
+            renderSession(null);
+          })()`).catch(() => undefined);
+        }
+      }
+    });
+
     await runCheck("voice-button-autosend", "one tap starts listening, partial text fills the composer and the final transcript submits once", async () => {
       await focusComposer(connection);
       await connection.evaluate(`(() => {
@@ -1285,8 +1791,10 @@ base_url = "http://127.0.0.1:3425/v1"
         assert.equal(picker.emptyEffortItems, 0, "the effort section must not render an empty-value default row");
         assert.equal(picker.defaultWording, false, `the picker must not show default wording: ${picker.triggerText}`);
         const expectedModels = await connection.evaluate("typeof selectableModels === 'function' ? selectableModels().length : 0");
+        const expectedEfforts = await connection.evaluate("(() => { const c = effectiveComposerChoice(readTurnChoice(activeConversationId())); return declaredReasoningLevelsFor(c.model).length; })()");
         assert.ok(picker.modelCount >= expectedModels, `the model section should render every selectable model, got ${picker.modelCount} for ${expectedModels} selectable`);
-        assert.ok(picker.effortCount >= 9, `the effort section must render concrete reasoning levels, got ${picker.effortCount}`);
+        assert.ok(expectedEfforts > 0, "the gateway should declare effort levels for the current model");
+        assert.equal(picker.effortCount, expectedEfforts, `the effort section must render exactly the gateway-declared levels, got ${picker.effortCount} for ${expectedEfforts} declared`);
         assert.deepEqual(picker.sections, ["模型", "推理强度"]);
         assert.ok(picker.menuWidth >= 240 && picker.menuWidth <= 300, `picker column width ${picker.menuWidth} should stay compact`);
         const pickerShot = await captureScreenshot(connection, outputDirectory, screenshots, "composer-choice-open.png", baseline);
@@ -1334,7 +1842,7 @@ base_url = "http://127.0.0.1:3425/v1"
       }
     });
 
-    await runCheck("composer-running-followup", "voice and send stay usable while a turn runs and queue follow-ups instead of stopping the turn", async () => {
+    await runCheck("composer-running-followup", "one action button switches between stop and send while a turn runs and queues follow-ups instead of stopping the turn", async () => {
       let conversationId = "";
       try {
         await connection.evaluate('window.__previousSelectedForComposerTest = state.selectedId ?? null');
@@ -1349,9 +1857,10 @@ base_url = "http://127.0.0.1:3425/v1"
         await connection.evaluate(`selectSession(${JSON.stringify(conversationId)}, { quiet: true })`);
         await waitFor(connection, `activeConversationId() === ${JSON.stringify(conversationId)}`, 5000);
         await connection.evaluate(`(() => {
-          window.__composerTest = { queueCalls: [], streamController: null, originalFetch: window.fetch };
+          window.__composerTest = { queueCalls: [], streamController: null, dashboardCalls: 0, originalFetch: window.fetch };
           window.fetch = async function(url, options = {}) {
             const target = String(url);
+            if (target.includes("/api/dashboard")) window.__composerTest.dashboardCalls += 1;
             if (target.includes("/api/main-agent/queue")) {
               const body = JSON.parse(String(options.body || "{}"));
               window.__composerTest.queueCalls.push({ text: body.text, conversationId: body.conversationId });
@@ -1374,41 +1883,79 @@ base_url = "http://127.0.0.1:3425/v1"
         await connection.send("Input.insertText", { text: "先让任务跑起来" });
         await waitFor(connection, 'document.querySelector("#submit")?.disabled === false', 3000);
         await clickSelector(connection, "#submit");
-        await waitFor(connection, 'state.streams.size > 0 && document.querySelector("#stop-turn")?.hidden === false && document.querySelector("#query")?.value === ""', 5000);
+        await waitFor(connection, 'state.streams.size > 0 && document.querySelector("#submit")?.dataset.action === "stop" && document.querySelector("#query")?.value === ""', 5000);
         const runningState = await connection.evaluate(`(() => {
           const voice = document.querySelector("#voice-input");
           const submit = document.querySelector("#submit");
-          const stop = document.querySelector("#stop-turn");
           return {
             voiceDisabled: voice?.disabled === true,
             submitHidden: submit?.hidden === true,
             submitDisabled: submit?.disabled === true,
-            stopHidden: stop?.hidden === true,
+            action: submit?.dataset.action ?? "",
+            type: submit?.type ?? "",
+            stopClass: submit?.classList.contains("stop") === true,
+            sendClass: submit?.classList.contains("send") === true,
+            ariaLabel: submit?.getAttribute("aria-label") ?? "",
+            stopButtonExists: document.querySelector("#stop-turn") !== null,
             hint: document.querySelector(".composer-hint")?.textContent ?? "",
             focusInsideComposer: Boolean(document.activeElement?.closest?.(".composer")),
           };
         })()`);
         assert.equal(runningState.voiceDisabled, false, "voice must not be disabled while a turn is running");
-        assert.equal(runningState.submitHidden, false, "send must stay visible while a turn is running");
-        assert.equal(runningState.stopHidden, false, "stop must be visible beside send while running");
-        assert.equal(runningState.submitDisabled, true, "empty send is disabled while running, not hidden");
+        assert.equal(runningState.submitHidden, false, "the single action button must stay visible while a turn is running");
+        assert.equal(runningState.stopButtonExists, false, "there must be no separate stop button beside the action button");
+        assert.equal(runningState.action, "stop", "the single action button becomes stop while running with an empty draft");
+        assert.equal(runningState.type, "button", "stop mode must not submit the form");
+        assert.equal(runningState.stopClass, true);
+        assert.equal(runningState.sendClass, false);
+        assert.equal(runningState.submitDisabled, false, "stop must stay clickable while running");
+        assert.match(runningState.ariaLabel, /停止/);
         assert.match(runningState.hint, /立即补充/, "the hint should explain that Enter adds guidance for the next step");
+        const runningShot = await captureScreenshot(connection, outputDirectory, screenshots, "composer-running-stop.png", baseline);
+        const dashboardCallsBefore = await connection.evaluate("window.__composerTest.dashboardCalls");
+        await waitFor(connection, `window.__composerTest.dashboardCalls > ${dashboardCallsBefore}`, 5000);
+        const liveSidebarRefresh = await connection.evaluate(`(() => {
+          const liveCard = document.querySelector(".log-entry--live");
+          const liveQuery = liveCard?.previousElementSibling?.classList.contains("turn-query")
+            ? liveCard.previousElementSibling
+            : null;
+          return {
+          liveCardStillPresent: liveCard !== null,
+          liveTurnText: liveQuery?.querySelector(".turn-query-text")?.textContent ?? "",
+          streamStillActive: state.streams.size > 0,
+          stopStillVisible: document.querySelector("#submit")?.dataset.action === "stop",
+          };
+        })()`);
+        assert.equal(liveSidebarRefresh.liveCardStillPresent, true, "dashboard refresh must not wipe the live response card");
+        assert.equal(liveSidebarRefresh.liveTurnText, "先让任务跑起来");
+        assert.equal(liveSidebarRefresh.streamStillActive, true, "the running stream must stay registered");
+        assert.equal(liveSidebarRefresh.stopStillVisible, true, "stop must stay visible after a background sidebar refresh");
 
         await connection.evaluate(`(() => {
           const input = document.querySelector("#query");
           input.value = "补充一句文字";
           input.dispatchEvent(new Event("input", { bubbles: true }));
         })()`);
-        await waitFor(connection, 'document.querySelector("#submit")?.disabled === false', 3000);
+        await waitFor(connection, 'document.querySelector("#submit")?.dataset.action === "send" && document.querySelector("#submit")?.disabled === false', 3000);
+        const typedDraftState = await connection.evaluate(`({
+          action: document.querySelector("#submit")?.dataset.action ?? "",
+          type: document.querySelector("#submit")?.type ?? "",
+          sendClass: document.querySelector("#submit")?.classList.contains("send") === true,
+          ariaLabel: document.querySelector("#submit")?.getAttribute("aria-label") ?? "",
+        })`);
+        assert.equal(typedDraftState.action, "send", "typing while running turns the single button back into send");
+        assert.equal(typedDraftState.type, "submit");
+        assert.equal(typedDraftState.sendClass, true);
+        assert.match(typedDraftState.ariaLabel, /发送/);
         await clickSelector(connection, "#submit");
         await waitFor(connection, 'window.__composerTest.queueCalls.length === 1 && document.querySelector("#query")?.value === ""', 4000);
         const typedQueue = await connection.evaluate(`({
           calls: window.__composerTest.queueCalls.slice(),
-          stopHidden: document.querySelector("#stop-turn")?.hidden === true,
+          action: document.querySelector("#submit")?.dataset.action ?? "",
           voiceDisabled: document.querySelector("#voice-input")?.disabled === true,
         })`);
         assert.deepEqual(typedQueue.calls, [{ text: "补充一句文字", conversationId }]);
-        assert.equal(typedQueue.stopHidden, false, "queueing typed guidance must not stop the running turn");
+        assert.equal(typedQueue.action, "stop", "queueing typed guidance restores the stop button without stopping the turn");
         assert.equal(typedQueue.voiceDisabled, false, "voice stays usable after a queued note");
 
         await clickSelector(connection, "#voice-input");
@@ -1419,11 +1966,11 @@ base_url = "http://127.0.0.1:3425/v1"
         await waitFor(connection, 'window.__composerTest.queueCalls.length === 2 && document.querySelector("#query")?.value === ""', 4000);
         const voiceQueue = await connection.evaluate(`({
           calls: window.__composerTest.queueCalls.slice(),
-          stopHidden: document.querySelector("#stop-turn")?.hidden === true,
+          action: document.querySelector("#submit")?.dataset.action ?? "",
           listening: document.querySelector("#voice-input")?.classList.contains("is-listening") === true,
         })`);
         assert.deepEqual(voiceQueue.calls[1], { text: "语音补充", conversationId });
-        assert.equal(voiceQueue.stopHidden, false, "spoken guidance queues without stopping the running turn");
+        assert.equal(voiceQueue.action, "stop", "spoken guidance queues without stopping the running turn");
         assert.equal(voiceQueue.listening, false);
 
         await connection.evaluate(`(() => {
@@ -1431,8 +1978,16 @@ base_url = "http://127.0.0.1:3425/v1"
           controller.enqueue(new TextEncoder().encode('event: done\\ndata: {"reply":"运行中的补充已处理","newRuns":[],"stopped":false}\\n\\n'));
           controller.close();
         })()`);
-        await waitFor(connection, 'document.querySelector("#stop-turn")?.hidden === true && state.streams.size === 0 && document.querySelector("#submit")?.hidden === false', 6000);
-        return `running turn: voice enabled and send visible (empty send disabled), typed follow-up queued once, spoken follow-up queued once, stop stayed visible throughout, and controls returned to idle after done`;
+        await waitFor(connection, 'state.streams.size === 0 && document.querySelector("#submit")?.dataset.action === "send" && document.querySelector("#submit")?.hidden === false', 6000);
+        const idleAfterDone = await connection.evaluate(`({
+          action: document.querySelector("#submit")?.dataset.action ?? "",
+          type: document.querySelector("#submit")?.type ?? "",
+          disabled: document.querySelector("#submit")?.disabled === true,
+        })`);
+        assert.equal(idleAfterDone.action, "send");
+        assert.equal(idleAfterDone.type, "submit");
+        assert.equal(idleAfterDone.disabled, false);
+        return `running turn: one action button switches send→stop→send (and back to stop after each queued follow-up), voice stays enabled, typed and spoken follow-ups each queue once, and the button returns to send after done; composer-running-stop.png (${runningShot.bytes} bytes)`;
       } finally {
         await connection.evaluate(`(() => {
           try {
@@ -1448,7 +2003,7 @@ base_url = "http://127.0.0.1:3425/v1"
           const notice = document.querySelector("#notice");
           if (notice) { clearTimeout(notice.timer); notice.className = "notice"; notice.textContent = ""; }
         })()`).catch(() => undefined);
-        await waitFor(connection, 'state.streams.size === 0 && document.querySelector("#stop-turn")?.hidden === true', 4000).catch(() => undefined);
+        await waitFor(connection, 'state.streams.size === 0 && document.querySelector("#submit")?.dataset.action === "send"', 4000).catch(() => undefined);
         const previousSelected = await connection.evaluate("window.__previousSelectedForComposerTest ?? null").catch(() => null);
         if (typeof previousSelected === "string" && previousSelected.length > 0) {
           await connection.evaluate(`selectSession(${JSON.stringify(previousSelected)}, { quiet: true })`).catch(() => undefined);
@@ -1457,6 +2012,338 @@ base_url = "http://127.0.0.1:3425/v1"
         await connection.evaluate("window.__previousSelectedForComposerTest = null").catch(() => undefined);
         await focusComposer(connection).catch(() => undefined);
         await sleep(100);
+      }
+    });
+
+    await runCheck("cancelled-first-send-continues", "a cancelled first send pauses quietly and 继续 reuses the same conversation", async () => {
+      const previous = await connection.evaluate(`({
+        selectedId: state.selectedId,
+        composingNew: state.composingNew,
+        newConversationId: state.newConversationId,
+      })`);
+      try {
+        await connection.evaluate(`(() => {
+          window.__cancelTest = { routeCalls: 0, streamBodies: [], controller: null, originalFetch: window.fetch };
+          window.fetch = async function(url, options = {}) {
+            const target = String(url);
+            if (target.includes("/api/main-agent/route")) {
+              window.__cancelTest.routeCalls += 1;
+              return new Response(JSON.stringify({
+                turnId: "turn-cancel-browser-check",
+                conversationId: "conversation-cancel-browser-check",
+                decision: "new",
+                source: "rule",
+                reason: "first request",
+              }), { status: 200, headers: { "content-type": "application/json" } });
+            }
+            if (target.includes("/api/main-agent/stream")) {
+              window.__cancelTest.streamBodies.push(JSON.parse(String(options.body || "{}")));
+              if (window.__cancelTest.streamBodies.length === 1) {
+                return new Response(
+                  'event: failed\\ndata: {"error":"The turn was cancelled.","errorSummary":"Worker 执行失败。","errorGuidance":"查看下方原始错误。","errorCancelled":true}\\n\\n',
+                  { status: 200, headers: { "content-type": "text/event-stream" } },
+                );
+              }
+              return new Response(new ReadableStream({
+                start(controller) { window.__cancelTest.controller = controller; },
+              }), { status: 200, headers: { "content-type": "text/event-stream" } });
+            }
+            if (target.includes("/api/main-agent/interruptions")) {
+              return new Response(JSON.stringify({ recorded: false }), {
+                status: 202,
+                headers: { "content-type": "application/json" },
+              });
+            }
+            return window.__cancelTest.originalFetch.call(this, url, options);
+          };
+          document.querySelector("#new-session").click();
+        })()`);
+        await focusComposer(connection);
+        await connection.send("Input.insertText", { text: "修复标题过长的问题" });
+        await waitFor(connection, 'document.querySelector("#submit")?.disabled === false', 3000);
+        await clickSelector(connection, "#submit");
+        await waitFor(connection, 'document.querySelector(".log-paused") !== null', 4000);
+        const paused = await connection.evaluate(`(() => {
+          const bodyText = document.body.textContent ?? "";
+          return {
+            pauseCount: document.querySelectorAll(".log-paused").length,
+            errorCards: document.querySelectorAll(".log-error, .response-error").length,
+            rawVisible: bodyText.includes("The turn was cancelled.") || bodyText.includes("原始错误"),
+            restoredInput: document.querySelector("#query")?.value ?? "",
+            firstConversation: window.__cancelTest.streamBodies[0]?.conversationId ?? "",
+          };
+        })()`);
+        assert.equal(paused.pauseCount, 1, "the first-send cancellation shows one pause notice");
+        assert.equal(paused.errorCards, 0, "the first-send cancellation is not an error card");
+        assert.equal(paused.rawVisible, false, "the raw first-send cancellation stays out of the conversation");
+        assert.equal(paused.restoredInput, "修复标题过长的问题", "the original request is restored for the owner");
+        assert.equal(paused.firstConversation, "conversation-cancel-browser-check");
+
+        await focusComposer(connection);
+        await connection.send("Input.insertText", { text: "继续" });
+        await waitFor(connection, 'document.querySelector("#submit")?.disabled === false', 3000);
+        await clickSelector(connection, "#submit");
+        await waitFor(connection, "window.__cancelTest.streamBodies.length === 2", 4000);
+        const continued = await connection.evaluate(`({
+          routeCalls: window.__cancelTest.routeCalls,
+          bodies: window.__cancelTest.streamBodies.slice(),
+        })`);
+        assert.equal(continued.routeCalls, 1, "say 继续 must not re-route the paused conversation");
+        assert.equal(continued.bodies[1]?.text, "继续");
+        assert.equal(continued.bodies[1]?.conversationId, continued.bodies[0]?.conversationId);
+        return "first-send cancellation paused without error chrome, restored the request, and 继续 reused conversation-cancel-browser-check without another route call";
+      } finally {
+        await connection.evaluate(`(() => {
+          try {
+            window.__cancelTest?.controller?.enqueue(new TextEncoder().encode('event: done\\ndata: {"reply":"cleanup","newRuns":[],"stopped":false}\\n\\n'));
+            window.__cancelTest?.controller?.close();
+          } catch {}
+          if (window.__cancelTest?.originalFetch) window.fetch = window.__cancelTest.originalFetch;
+          window.__cancelTest = null;
+        })()`).catch(() => undefined);
+        await waitFor(connection, 'state.streams.size === 0 && document.querySelector("#submit")?.dataset.action === "send"', 4000).catch(() => undefined);
+        if (typeof previous.selectedId === "string" && previous.selectedId.length > 0) {
+          await connection.evaluate(`selectSession(${JSON.stringify(previous.selectedId)}, { quiet: true })`).catch(() => undefined);
+          await waitFor(connection, `state.currentSession?.id === ${JSON.stringify(previous.selectedId)}`, 4000).catch(() => undefined);
+        } else {
+          await connection.evaluate(`document.querySelector("#new-session")?.click()`).catch(() => undefined);
+          await waitFor(connection, 'state.selectedId === null && document.querySelector("#query")?.value === ""', 3000).catch(() => undefined);
+        }
+      }
+    });
+
+    await runCheck("streaming-live-view-protection", "streaming keeps the same live card across session switches, shows ask_owner decisions, and handles queued-input as queued", async () => {
+      let conversationId = "";
+      let otherId = "";
+      try {
+        await connection.evaluate('window.__streamProtectionPrevious = state.selectedId ?? null');
+        const fixture = await connection.evaluate(`(() => {
+          const sessions = state.dashboard?.sessions || [];
+          const conversation = sessions.find((session) => session.kind === "conversation");
+          const other = sessions.find((session) => session.id !== conversation?.id);
+          return {
+            conversationId: conversation?.id || "",
+            otherId: other?.id || (conversation?.id === "run-browser" ? "" : "run-browser"),
+          };
+        })()`);
+        conversationId = fixture.conversationId;
+        otherId = fixture.otherId;
+        assert.ok(conversationId.length > 0, "the fixture must expose a conversation");
+        assert.ok(otherId.length > 0, "the fixture must expose another session for the switch-away check");
+        await connection.evaluate(`selectSession(${JSON.stringify(conversationId)}, { quiet: true })`);
+        await waitFor(connection, `state.selectedId === ${JSON.stringify(conversationId)}`, 5000);
+        await connection.evaluate(`(() => {
+          window.__streamProtection = {
+            originalFetch: window.fetch,
+            question: null,
+            queuedMode: false,
+            controllers: [],
+            queuedCardSeen: false,
+            queuedText: "",
+            emptyFallbackSeen: false,
+            observer: null,
+          };
+          const test = window.__streamProtection;
+          test.observer = new MutationObserver(() => {
+            const queuedCard = document.querySelector('.log-entry--live[data-log-status="queued"]');
+            if (queuedCard) {
+              test.queuedCardSeen = true;
+              test.queuedText = queuedCard.textContent || "";
+            }
+            const fallback = document.querySelector("#conversation-inner .response-fallback");
+            const fallbackText = fallback?.textContent || "";
+            if (fallbackText.includes("本轮已完成") || fallbackText.includes("云舟已回复")) {
+              test.emptyFallbackSeen = true;
+            }
+          });
+          test.observer.observe(document.querySelector("#conversation-inner"), {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ["data-log-status"],
+          });
+          window.fetch = async function(url, options = {}) {
+            const target = String(url);
+            if (target.includes("/api/dashboard") && test.question) {
+              const response = await test.originalFetch.call(this, url, options);
+              const body = await response.json();
+              body.questions = [test.question];
+              return new Response(JSON.stringify(body), {
+                status: response.status,
+                headers: { "content-type": "application/json" },
+              });
+            }
+            if (target.includes("/api/main-agent/stream")) {
+              if (test.queuedMode) {
+                const payload = {
+                  queued: true,
+                  id: "queued-stream-1",
+                  at: new Date().toISOString(),
+                  conversationId: ${JSON.stringify(conversationId)},
+                };
+                const body = "event: queued-input\\ndata: " + JSON.stringify(payload)
+                  + "\\n\\nevent: done\\ndata: " + JSON.stringify(payload) + "\\n\\n";
+                return new Response(body, {
+                  status: 200,
+                  headers: { "content-type": "text/event-stream" },
+                });
+              }
+              return new Response(new ReadableStream({
+                start(controller) { test.controllers.push(controller); },
+              }), { status: 200, headers: { "content-type": "text/event-stream" } });
+            }
+            return test.originalFetch.call(this, url, options);
+          };
+        })()`);
+
+        await focusComposer(connection);
+        await connection.send("Input.insertText", { text: "保持实时卡片不丢" });
+        await waitFor(connection, 'document.querySelector("#submit")?.disabled === false', 3000);
+        await clickSelector(connection, "#submit");
+        await waitFor(connection, 'state.streams.size > 0 && document.querySelector(".log-entry--live") !== null', 5000);
+        await connection.evaluate(`(() => {
+          const test = window.__streamProtection;
+          window.__streamLiveNode = document.querySelector(".log-entry--live");
+          window.__streamQueryNode = document.querySelector(".turn-query");
+          test.question = {
+            id: "question-live",
+            conversationId: ${JSON.stringify(conversationId)},
+            question: "流式期间选哪条？",
+            allowOther: false,
+            choices: [
+              { id: "choice-a", label: "方案 A" },
+              { id: "choice-b", label: "方案 B" },
+            ],
+          };
+          const controller = test.controllers[0];
+          const encoder = new TextEncoder();
+          controller.enqueue(encoder.encode('event: tool\\ndata: {"tool":"ask_owner","phase":"started","toolCallId":"call-ask"}\\n\\nevent: delta\\ndata: {"delta":"实时文本一"}\\n\\n'));
+        })()`);
+        await waitFor(connection, 'document.querySelector(".question-card [data-answer-question=\\"question-live\\"]") !== null', 5000);
+        await waitFor(connection, 'document.querySelector(".log-entry--live .clone-text")?.textContent?.includes("实时文本一") === true', 3000);
+        const streamedQuestion = await connection.evaluate(`({
+          sameCard: document.querySelector(".log-entry--live") === window.__streamLiveNode,
+          sameQuery: document.querySelector(".turn-query") === window.__streamQueryNode,
+          questionVisible: document.querySelector(".question-card [data-answer-question=\\"question-live\\"]") !== null,
+          toolVisible: document.querySelector(".log-entry--live [data-tool-call-id=\\"call-ask\\"]") !== null,
+          stopVisible: document.querySelector("#submit")?.dataset.action === "stop",
+        })`);
+        assert.deepEqual(streamedQuestion, {
+          sameCard: true,
+          sameQuery: true,
+          questionVisible: true,
+          toolVisible: false,
+          stopVisible: true,
+        });
+
+        await connection.evaluate(`selectSession(${JSON.stringify(conversationId)})`);
+        await waitFor(connection, `document.querySelector(".log-entry--live") === window.__streamLiveNode`, 3000);
+        await connection.evaluate(`(() => {
+          window.__liveCopied = [];
+          window.__liveClipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard") ?? null;
+          Object.defineProperty(navigator, "clipboard", {
+            configurable: true,
+            value: { writeText: async (text) => { window.__liveCopied.push(String(text)); } },
+          });
+        })()`);
+        await connection.evaluate(`document.querySelector(".log-entry--live [data-copy-live-reply]").click()`);
+        await waitFor(connection, 'window.__liveCopied?.length === 1', 2000);
+        assert.equal(await connection.evaluate(`window.__liveCopied[0]`), "实时文本一", "the live reply copy button must copy the current raw streamed text");
+        assert.ok(await connection.evaluate(`document.querySelectorAll(".turn-query [data-copy-live-query]").length >= 1`), "the live request must also expose a copy button");
+        const afterCurrentClick = await connection.evaluate(`({
+          sameCard: document.querySelector(".log-entry--live") === window.__streamLiveNode,
+          text: document.querySelector(".log-entry--live .clone-text")?.textContent || "",
+          stopVisible: document.querySelector("#submit")?.dataset.action === "stop",
+        })`);
+        assert.equal(afterCurrentClick.sameCard, true, "clicking the current conversation must not replace the live card");
+        assert.match(afterCurrentClick.text, /实时文本一/);
+        assert.equal(afterCurrentClick.stopVisible, true);
+
+        await connection.evaluate(`selectSession(${JSON.stringify(otherId)})`);
+        await waitFor(connection, `state.selectedId === ${JSON.stringify(otherId)}`, 5000);
+        await connection.evaluate(`(() => {
+          const encoder = new TextEncoder();
+          window.__streamProtection.controllers[0].enqueue(encoder.encode('event: delta\\ndata: {"delta":"切走期间的文本"}\\n\\n'));
+        })()`);
+        await sleep(100);
+        await connection.evaluate(`selectSession(${JSON.stringify(conversationId)})`);
+        await waitFor(connection, `state.selectedId === ${JSON.stringify(conversationId)} && document.querySelector(".log-entry--live") === window.__streamLiveNode`, 5000);
+        const afterSwitchBack = await connection.evaluate(`({
+          sameCard: document.querySelector(".log-entry--live") === window.__streamLiveNode,
+          sameQuery: document.querySelector(".turn-query") === window.__streamQueryNode,
+          text: document.querySelector(".log-entry--live .clone-text")?.textContent || "",
+          questionVisible: document.querySelector(".question-card [data-answer-question=\\"question-live\\"]") !== null,
+          toolVisible: document.querySelector(".log-entry--live [data-tool-call-id=\\"call-ask\\"]") !== null,
+          stopVisible: document.querySelector("#submit")?.dataset.action === "stop",
+        })`);
+        assert.equal(afterSwitchBack.sameCard, true, "switching away and back must restore the same live card node");
+        assert.equal(afterSwitchBack.sameQuery, true);
+        assert.match(afterSwitchBack.text, /实时文本一/);
+        assert.match(afterSwitchBack.text, /切走期间的文本/);
+        assert.equal(afterSwitchBack.questionVisible, true);
+        assert.equal(afterSwitchBack.toolVisible, false, "tool rows must stay out of the conversation");
+        assert.equal(afterSwitchBack.stopVisible, true);
+
+        await connection.evaluate(`(() => {
+          const test = window.__streamProtection;
+          test.question = null;
+          const encoder = new TextEncoder();
+          const controller = test.controllers[0];
+          controller.enqueue(encoder.encode('event: done\\ndata: {"reply":"运行中的回答已完成","newRuns":[],"stopped":false}\\n\\n'));
+          controller.close();
+        })()`);
+        await waitFor(connection, 'state.streams.size === 0 && document.querySelector("#submit")?.dataset.action === "send" && state.refreshing === false', 6000);
+        await sleep(80);
+
+        await connection.evaluate('window.__streamProtection.queuedMode = true');
+        await focusComposer(connection);
+        await connection.send("Input.insertText", { text: "迟到并被排队的补充" });
+        await waitFor(connection, 'document.querySelector("#submit")?.disabled === false', 3000);
+        await clickSelector(connection, "#submit");
+        await waitFor(connection, 'document.querySelector("#notice")?.textContent?.includes("已排入当前回合") === true', 5000);
+        await waitFor(connection, 'state.streams.size === 0 && state.refreshing === false', 6000);
+        const queuedResult = await connection.evaluate(`({
+          queuedCardSeen: window.__streamProtection.queuedCardSeen,
+          queuedText: window.__streamProtection.queuedText,
+          emptyFallbackSeen: window.__streamProtection.emptyFallbackSeen,
+          notice: document.querySelector("#notice")?.textContent || "",
+        })`);
+        assert.equal(queuedResult.queuedCardSeen, true, "queued-input must mark the live card as queued");
+        assert.match(queuedResult.queuedText, /已排队/);
+        assert.equal(queuedResult.emptyFallbackSeen, false, "queued-input must not show the empty-reply or completed fallback");
+        assert.match(queuedResult.notice, /已排入当前回合/);
+        return "streaming live card kept node identity across current-click and switch-away/back, ask_owner choices appeared in the decision dock during the stream, and queued-input/done{queued:true} reported queued without an empty-reply completion";
+      } finally {
+        await connection.evaluate(`(() => {
+          const test = window.__streamProtection;
+          if (!test) return;
+          try { test.observer?.disconnect(); } catch {}
+          try {
+            const controller = test.controllers?.[0];
+            if (controller) {
+              const encoder = new TextEncoder();
+              controller.enqueue(encoder.encode('event: done\\ndata: {"reply":"cleanup","newRuns":[],"stopped":false}\\n\\n'));
+              controller.close();
+            }
+          } catch {}
+          if (test.originalFetch) window.fetch = test.originalFetch;
+          if (window.__liveClipboardDescriptor) Object.defineProperty(navigator, "clipboard", window.__liveClipboardDescriptor);
+          else delete navigator.clipboard;
+          window.__liveClipboardDescriptor = null;
+          window.__streamProtection = null;
+          window.__streamLiveNode = null;
+          window.__streamQueryNode = null;
+          const notice = document.querySelector("#notice");
+          if (notice) { clearTimeout(notice.timer); notice.className = "notice"; notice.textContent = ""; }
+        })()`).catch(() => undefined);
+        await waitFor(connection, 'state.streams.size === 0 && document.querySelector("#submit")?.dataset.action === "send"', 4000).catch(() => undefined);
+        const previousSelected = await connection.evaluate("window.__streamProtectionPrevious ?? null").catch(() => null);
+        if (typeof previousSelected === "string" && previousSelected.length > 0) {
+          await connection.evaluate(`selectSession(${JSON.stringify(previousSelected)}, { quiet: true })`).catch(() => undefined);
+        }
+        await connection.evaluate("window.__streamProtectionPrevious = null").catch(() => undefined);
+        await focusComposer(connection).catch(() => undefined);
+        await sleep(80);
       }
     });
 
@@ -1537,6 +2424,10 @@ base_url = "http://127.0.0.1:3425/v1"
           };
           return {
             title: page.querySelector("#models-title")?.textContent?.trim() ?? "",
+            eyebrow: page.querySelector("#models-page .models-header .c-eyebrow")?.textContent?.trim() ?? "",
+            lead: page.querySelector(".models-lead") !== null,
+            currentName: page.querySelector(".models-current__name")?.textContent?.trim() ?? "",
+            currentMeta: page.querySelector(".models-current__meta") !== null,
             headers: [...page.querySelectorAll(".models-table thead th")].map((cell) => cell.textContent.trim()),
             platforms: rows.map((row) => row.dataset.platform ?? ""),
             platformNames: rows.map((row) => row.querySelector(".models-platform__copy strong")?.textContent?.trim() ?? ""),
@@ -1559,7 +2450,10 @@ base_url = "http://127.0.0.1:3425/v1"
             overflow: document.documentElement.scrollWidth - window.innerWidth,
           };
         })()`);
-        assert.equal(initial.title, "模型与账号");
+        assert.equal(initial.title, "模型接入");
+        assert.equal(initial.eyebrow, "订阅 · API · 本机");
+        assert.equal(initial.lead, false, `models page must not render the long lead copy: ${JSON.stringify(initial)}`);
+        assert.equal(initial.currentMeta, false, `current-model card must not render a source line: ${JSON.stringify(initial)}`);
         assert.deepEqual(initial.headers, ["平台", "订阅登录", "API 导入", "状态"]);
         assert.deepEqual(initial.platforms, ["codex", "claude", "gemini", "kimi", "glm", "magpie"]);
         for (const name of ["Codex", "Claude", "Gemini", "Kimi", "GLM", "Magpie"]) {
@@ -1601,12 +2495,12 @@ base_url = "http://127.0.0.1:3425/v1"
         await sleep(160);
         const subscriptionImport = await connection.evaluate(`({
           current: document.querySelector(".models-current__name")?.textContent?.trim() ?? "",
-          source: document.querySelector(".models-current__meta")?.textContent?.trim() ?? "",
+          meta: document.querySelector(".models-current__meta") !== null,
           geminiStatus: document.querySelector('tr[data-platform="gemini"] .models-status__line')?.textContent?.trim() ?? "",
           notice: document.querySelector(".models-alert")?.textContent?.trim() ?? "",
         })`);
         assert.equal(subscriptionImport.current, "gemini-2.5-pro", `subscription import should become current: ${JSON.stringify(subscriptionImport)}`);
-        assert.match(subscriptionImport.source, /Gemini/);
+        assert.equal(subscriptionImport.meta, false, `current-model card must not render a source line: ${JSON.stringify(subscriptionImport)}`);
         assert.match(subscriptionImport.geminiStatus, /当前使用/);
         assert.match(subscriptionImport.notice, /已导入 Gemini/);
         const subscriptionConfig = await connection.evaluate(`fetch("/api/config", { headers: { "x-clone-ai-token": window.CLONE_AI_TOKEN } }).then((response) => response.json()).then((body) => ({ model: body.config?.mainAgentModel ?? "", profile: (body.config?.modelProfiles ?? [])[0] ?? null }))`);
@@ -1646,13 +2540,13 @@ base_url = "http://127.0.0.1:3425/v1"
         await sleep(160);
         const imported = await connection.evaluate(`({
           current: document.querySelector(".models-current__name")?.textContent?.trim() ?? "",
-          source: document.querySelector(".models-current__meta")?.textContent?.trim() ?? "",
+          meta: document.querySelector(".models-current__meta") !== null,
           claudeStatus: document.querySelector('tr[data-platform="claude"] .models-status__line')?.textContent?.trim() ?? "",
           notice: document.querySelector(".models-alert")?.textContent?.trim() ?? "",
           sources: [...document.querySelectorAll(".models-source")].map((row) => row.textContent.replace(/\\s+/g, " ").trim()),
         })`);
-        assert.equal(imported.current, "360/anthropic/claude-fable-5-1", `imported model should become current: ${JSON.stringify(imported)}`);
-        assert.match(imported.source, /Claude/);
+        assert.equal(imported.current, "claude-fable-5-1", `imported model should become current with its short name: ${JSON.stringify(imported)}`);
+        assert.equal(imported.meta, false, `current-model card must not render a source line: ${JSON.stringify(imported)}`);
         assert.match(imported.claudeStatus, /当前使用/);
         assert.match(imported.notice, /已导入 Claude/);
         assert.ok(imported.sources.some((row) => row.includes("Claude")), `connected sources: ${JSON.stringify(imported.sources)}`);
@@ -1660,12 +2554,79 @@ base_url = "http://127.0.0.1:3425/v1"
         assert.equal(config.model, "360/anthropic/claude-fable-5-1");
         assert.deepEqual(config.profiles.slice(0, 1), ["claude"]);
 
+        // The Magpie gateway picker row is a source of its own: applying one of
+        // its models must move the 当前 highlight from the Claude row to it and
+        // persist the gateway profile first. Skipped when no gateway is running.
+        // Magpie 网关选择行本身也是来源：应用它的模型后，「当前」高亮必须从 Claude 行移过去，
+        // 并把网关 Profile 持久化到首位。没有运行中的网关时跳过。
+        const gatewaySource = await connection.evaluate('document.querySelector(".models-source--magpie") !== null');
+        let gatewayNote = "gateway not running";
+        if (gatewaySource) {
+          const beforeGateway = await connection.evaluate(`(() => {
+            const row = document.querySelector(".models-source--magpie");
+            const select = document.querySelector("#models-magpie-select");
+            return {
+              current: [...document.querySelectorAll("#models-page .models-source.is-current")].map((entry) => entry.textContent.replace(/\\s+/g, " ").trim()),
+              isCurrent: row?.classList.contains("is-current") ?? false,
+              options: [...(select?.options ?? [])].map((option) => option.value),
+              labels: [...(select?.options ?? [])].map((option) => option.textContent.trim()),
+              apply: document.querySelector("[data-magpie-select-apply]") !== null,
+            };
+          })()`);
+          assert.equal(beforeGateway.isCurrent, false, `gateway row starts unselected: ${JSON.stringify(beforeGateway)}`);
+          assert.equal(beforeGateway.current.length, 1, `one current source before applying: ${JSON.stringify(beforeGateway)}`);
+          assert.match(beforeGateway.current[0], /Claude/, `Claude row is current before the gateway apply: ${JSON.stringify(beforeGateway)}`);
+          assert.ok(beforeGateway.options.length >= 2, `gateway options: ${JSON.stringify(beforeGateway)}`);
+          assert.equal(beforeGateway.apply, true, `the gateway row offers 设为当前 before it is current: ${JSON.stringify(beforeGateway)}`);
+          const picked = beforeGateway.options[1];
+          const pickedText = beforeGateway.labels[1];
+          const pickedHeader = pickedText === picked ? picked.split("/").filter(Boolean).pop() || picked : pickedText;
+          await connection.evaluate(`(() => {
+            const select = document.querySelector("#models-magpie-select");
+            select.value = ${JSON.stringify(picked)};
+            select.dispatchEvent(new Event("change", { bubbles: true }));
+          })()`);
+          await sleep(120);
+          await clickSelector(connection, "[data-magpie-select-apply]");
+          await waitFor(connection, 'document.querySelector(".models-source--magpie.is-current") !== null', 10000);
+          await sleep(160);
+          const afterGateway = await connection.evaluate(`(() => {
+            const row = document.querySelector(".models-source--magpie");
+            const current = [...document.querySelectorAll("#models-page .models-source.is-current")];
+            return {
+              gatewayCurrent: row?.classList.contains("is-current") ?? false,
+              gatewayState: row?.querySelector(".models-source__state")?.textContent?.trim() ?? "",
+              currentCount: current.length,
+              claudeCurrent: document.querySelector('.models-source[data-switch-model^="profile::claude::"]')?.classList.contains("is-current") ?? false,
+              applyButton: document.querySelector("[data-magpie-select-apply]") !== null,
+              header: document.querySelector(".models-current__name")?.textContent?.trim() ?? "",
+              headerMeta: document.querySelector(".models-current__meta") !== null,
+              sourceRows: [...document.querySelectorAll("#models-page .models-source")].map((entry) => entry.textContent.replace(/\\s+/g, " ").trim()),
+            };
+          })()`);
+          assert.equal(afterGateway.gatewayCurrent, true, `gateway row should be current after 设为当前: ${JSON.stringify(afterGateway)}`);
+          assert.equal(afterGateway.gatewayState, "当前", `gateway row should say 当前: ${JSON.stringify(afterGateway)}`);
+          assert.equal(afterGateway.currentCount, 1, `exactly one current source: ${JSON.stringify(afterGateway)}`);
+          assert.equal(afterGateway.claudeCurrent, false, `the Claude row must lose the highlight: ${JSON.stringify(afterGateway)}`);
+          assert.equal(afterGateway.applyButton, false, `the applied row shows 当前 instead of the button: ${JSON.stringify(afterGateway)}`);
+          assert.equal(afterGateway.headerMeta, false, `current-model card must not render a source line: ${JSON.stringify(afterGateway)}`);
+          assert.equal(afterGateway.header, pickedHeader, `header model: ${JSON.stringify(afterGateway)}`);
+          const afterConfig = await connection.evaluate(`fetch("/api/config", { headers: { "x-clone-ai-token": window.CLONE_AI_TOKEN } }).then((response) => response.json()).then((body) => ({ model: body.config?.mainAgentModel ?? "", profiles: (body.config?.modelProfiles ?? []).map((profile) => [profile.id, profile.model]) }))`);
+          assert.equal(afterConfig.model, picked, `current model persisted: ${JSON.stringify(afterConfig)}`);
+          assert.deepEqual(afterConfig.profiles[0], ["magpie", picked], `gateway profile first: ${JSON.stringify(afterConfig)}`);
+          gatewayNote = `gateway picker ${picked} became the highlighted current source`;
+        }
+
         const names = await connection.evaluate(accessibleNamesExpression());
         assert.equal(names.count, 0, `models page unnamed controls: ${names.unnamed.join(", ")}`);
+        await connection.evaluate('document.querySelector(".settings-content")?.scrollTo(0, 0)');
+        await sleep(80);
         const shot = await captureScreenshot(connection, outputDirectory, screenshots, "settings-models-page.png", baseline);
 
         await connection.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
         await sleep(220);
+        await connection.evaluate('document.querySelector(".settings-content")?.scrollTo(0, 0)');
+        await sleep(80);
         const mobile = await connection.evaluate(`(() => {
           const page = document.querySelector("#models-page");
           const table = page.querySelector(".models-table");
@@ -1687,7 +2648,7 @@ base_url = "http://127.0.0.1:3425/v1"
 
         await connection.evaluate("window.closeSettings()");
         await waitFor(connection, 'document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "true"', 3000);
-        return `models page: ${initial.platforms.length} platform rows, ${initial.guides.length} API guides, Claude account imported as current model, API form and Magpie endpoint verified, mobile rows collapse to grid, no overflow or unnamed controls; screenshots ${shot.bytes}/${mobileShot.bytes} bytes`;
+        return `models page: ${initial.platforms.length} platform rows, ${initial.guides.length} API guides, Claude account imported as current model, API form and Magpie endpoint verified, ${gatewayNote}, mobile rows collapse to grid, no overflow or unnamed controls; screenshots ${shot.bytes}/${mobileShot.bytes} bytes`;
       } finally {
         await connection.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }).catch(() => undefined);
         const open = await connection.evaluate('document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "false"').catch(() => false);
@@ -2257,6 +3218,7 @@ base_url = "http://127.0.0.1:3425/v1"
         await pressKey(connection, ",", { code: "Comma", windowsVirtualKeyCode: 188, modifiers: 2 });
         await waitFor(connection, 'document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "false"', 5000);
         let checkedText = 0;
+        let safetyShotBytes = 0;
         for (const section of ["models", "audit", "agents", "tools", "memory", "context", "safety", "situation"]) {
           await connection.evaluate(`document.querySelector('[data-settings-section="${section}"]').click()`);
           await waitFor(connection, `document.querySelector('[data-settings-panel="${section}"]')?.hidden === false`, 3000);
@@ -2272,10 +3234,26 @@ base_url = "http://127.0.0.1:3425/v1"
           const audit = await auditAccessibility(connection);
           assert.deepEqual(audit.violations, [], `settings ${section} accessibility: ${audit.violations.join(" | ")}`);
           checkedText += audit.checked;
+          if (section === "safety") {
+            const safety = await connection.evaluate(`(() => {
+              const panel = document.querySelector("#settings-panel-safety");
+              return {
+                lead: panel?.querySelector('[data-i18n="safety-lead"]')?.textContent?.trim() ?? "",
+                defaults: panel?.querySelector('[data-i18n="authority-defaults-note"]')?.textContent?.trim() ?? "",
+                rowHints: panel?.querySelectorAll("#authority-root .agent-setting small").length ?? 0,
+                summary: panel?.querySelector(".authority-summary b")?.textContent?.trim() ?? "",
+              };
+            })()`);
+            assert.equal(safety.lead, "默认 Auto；按域调整执行边界，修改写入 Journal。");
+            assert.equal(safety.defaults, "", "the boxed authority defaults paragraph must be gone");
+            assert.equal(safety.rowHints, 0, "each authority row must not repeat a long hint");
+            assert.equal(safety.summary, "所有域均为 Auto");
+            safetyShotBytes = (await captureScreenshot(connection, outputDirectory, screenshots, "settings-safety.png", baseline)).bytes;
+          }
         }
         await connection.evaluate('document.querySelector("#settings-close").click()');
         await waitFor(connection, 'document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "true"', 3000);
-        return `8 sections audited (${checkedText} text nodes checked), no overflow, unnamed controls or contrast violations`;
+        return `8 sections audited (${checkedText} text nodes checked), no overflow, unnamed controls or contrast violations; safety screenshot ${safetyShotBytes} bytes`;
       } finally {
         const stillOpen = await connection.evaluate('document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "false"').catch(() => false);
         if (stillOpen) {
@@ -2463,6 +3441,11 @@ base_url = "http://127.0.0.1:3425/v1"
             .filter((element) => element.getClientRects().length > 0 && element.scrollWidth > element.clientWidth + 1)
             .map((element) => (element.id || element.textContent || element.tagName).trim().replace(/\\s+/g, " ").slice(0, 40));
           return {
+            modelsNav: document.querySelector("#settings-tab-models")?.textContent?.trim() ?? "",
+            modelsCardCount: panel.querySelectorAll(".agent-models-link, [data-open-models-settings]").length,
+            modelsMentionInAgent: (panel.textContent ?? "").includes("模型与账号"),
+            agentEyebrow: panel.querySelector(".c-page-header .c-eyebrow")?.textContent?.trim() ?? "",
+            agentDescription: panel.querySelector(".c-page-header p")?.textContent?.trim() ?? "",
             overviewColumns: columns(overview).length,
             gatewayColumns: columns(gateway).length,
             gatewayWidths: columns(gateway),
@@ -2477,6 +3460,11 @@ base_url = "http://127.0.0.1:3425/v1"
         })()`);
 
         const wide = await measureAgent();
+        assert.equal(wide.modelsNav, "模型与账号", `left settings navigation keeps the models entry: ${JSON.stringify(wide)}`);
+        assert.equal(wide.modelsCardCount, 0, `Agent page must not repeat the models card: ${JSON.stringify(wide)}`);
+        assert.equal(wide.modelsMentionInAgent, false, `Agent copy must not mention models & accounts: ${JSON.stringify(wide)}`);
+        assert.equal(wide.agentEyebrow, "运行时", `Agent eyebrow should not repeat the title: ${JSON.stringify(wide)}`);
+        assert.equal(wide.agentDescription, "云舟、Magpie 与 Worker 的连接。", `Agent description should stay short: ${JSON.stringify(wide)}`);
         assert.equal(wide.overviewColumns, 2, `Agent overview columns: ${JSON.stringify(wide)}`);
         assert.equal(wide.gatewayColumns, 2, `desktop gateway columns: ${JSON.stringify(wide)}`);
         assert.ok(Math.min(...wide.gatewayWidths) >= 300, `gateway columns are too narrow: ${JSON.stringify(wide)}`);
@@ -2492,6 +3480,8 @@ base_url = "http://127.0.0.1:3425/v1"
         await connection.send("Emulation.setDeviceMetricsOverride", { width: 1240, height: 820, deviceScaleFactor: 1, mobile: false });
         await sleep(160);
         const compact = await measureAgent();
+        assert.equal(compact.modelsCardCount, 0, `compact Agent page must not repeat the models card: ${JSON.stringify(compact)}`);
+        assert.equal(compact.modelsMentionInAgent, false, `compact Agent copy must not mention models & accounts: ${JSON.stringify(compact)}`);
         assert.equal(compact.overviewColumns, 2, `compact Agent overview columns: ${JSON.stringify(compact)}`);
         assert.equal(compact.gatewayColumns, 1, `compact gateway should stack: ${JSON.stringify(compact)}`);
         assert.equal(compact.gatewayFits, true, `compact gateway controls escaped the card: ${JSON.stringify(compact)}`);
@@ -2552,7 +3542,7 @@ base_url = "http://127.0.0.1:3425/v1"
       }
     });
 
-    await runCheck("workbench-polish", "workbench empty states, blocked starters and scrollable health remain usable in both themes", async () => {
+    await runCheck("workbench-polish", "workbench is a starter-only picker with usable blocked starters in both themes", async () => {
       const fixture = {
         generatedAt: "2026-12-26T08:00:00.000Z",
         deliverables: { total: 0, items: [] },
@@ -2586,51 +3576,28 @@ base_url = "http://127.0.0.1:3425/v1"
           },
         },
       };
-      const withDeliverable = {
-        ...fixture,
-        deliverables: {
-          total: 1,
-          items: [{ id: "briefing", kind: "document", title: "每周简报", path: "reports/weekly.md", summary: "本周进展与风险", sizeBytes: 1840, createdAt: "2026-12-26T07:30:00.000Z" }],
-        },
-      };
       try {
         await connection.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
         await sleep(160);
-        await connection.evaluate('window.openWorkbench("deliverables")');
-        await waitFor(connection, 'document.querySelector("#workbench-modal")?.getAttribute("aria-hidden") === "false" && !(document.querySelector("#workbench-status")?.textContent ?? "").includes("正在读取")', 8000);
+        await connection.evaluate('window.openWorkbench()');
+        await waitFor(connection, 'document.querySelector("#workbench-modal")?.getAttribute("aria-hidden") === "false" && state.workbenchLoading !== true && !(document.querySelector("#workbench-status")?.textContent ?? "").includes("正在读取")', 8000);
         await connection.evaluate(`window.renderWorkbench(${JSON.stringify(fixture)})`);
-        await waitFor(connection, 'document.querySelector("#workbench-panel-deliverables")?.classList.contains("is-empty") === true', 3000);
-        const emptyState = await connection.evaluate(`(() => {
-          const panel = document.querySelector("#workbench-panel-deliverables");
-          const split = panel.querySelector(".workbench-split");
-          const list = split.querySelector(".workbench-list");
-          const empty = list.querySelector(".workbench-empty");
-          const toolbar = panel.querySelector(".workbench-toolbar");
-          const emptyBox = empty.getBoundingClientRect();
-          const listBox = list.getBoundingClientRect();
-          const style = getComputedStyle(empty);
-          return {
-            isGrid: style.display === "grid",
-            centered: style.textAlign === "center",
-            minHeight: Number.parseFloat(style.minHeight),
-            width: emptyBox.width,
-            centerDelta: Math.abs((emptyBox.left + emptyBox.width / 2) - (listBox.left + listBox.width / 2)),
-            toolbarDisplay: getComputedStyle(toolbar).display,
-            text: empty.textContent.trim(),
-          };
-        })()`);
-        assert.equal(emptyState.isGrid, true);
-        assert.equal(emptyState.centered, true);
-        assert.ok(emptyState.minHeight >= 240, `empty deliverables panel is too shallow: ${JSON.stringify(emptyState)}`);
-        assert.ok(emptyState.width <= 681 && emptyState.centerDelta <= 2, `empty deliverables panel is not centered: ${JSON.stringify(emptyState)}`);
-        assert.equal(emptyState.toolbarDisplay, "none");
-        assert.match(emptyState.text, /还没有可查看的成果/);
-        await connection.evaluate(`window.renderWorkbench(${JSON.stringify(withDeliverable)})`);
-        await waitFor(connection, 'document.querySelector("#workbench-panel-deliverables")?.classList.contains("is-empty") === false && document.querySelectorAll("#workbench-deliverable-list .workbench-deliverable").length === 1', 3000);
-        assert.notEqual(await connection.evaluate('getComputedStyle(document.querySelector("#workbench-panel-deliverables .workbench-toolbar")).display'), "none");
+        await waitFor(connection, 'document.querySelector(".workbench-starter-banner") !== null && document.querySelectorAll("#workbench-starter-grid .workbench-starter").length === 3', 3000);
+        const surface = await connection.evaluate(`({
+          tabs: document.querySelectorAll("#workbench-modal [data-workbench-tab]").length,
+          panels: document.querySelectorAll("#workbench-modal [data-workbench-panel]").length,
+          deliverables: document.querySelector("#workbench-deliverable-list") !== null,
+          health: document.querySelector("#workbench-health-summary") !== null,
+          grid: document.querySelectorAll("#workbench-starter-grid .workbench-starter").length,
+        })`);
+        assert.equal(surface.tabs, 0, "the workbench page must not expose product tabs");
+        assert.equal(surface.panels, 0);
+        assert.equal(surface.deliverables, false, "the workbench no longer owns a deliverables gallery");
+        assert.equal(surface.health, false, "the workbench no longer owns a health dashboard");
+        assert.equal(surface.grid, 3, "the workbench directly shows its starter cards");
 
-        await connection.evaluate('window.applyTheme("dark"); document.querySelector(\'[data-workbench-tab="starters"]\').click()');
-        await waitFor(connection, 'document.querySelector("#workbench-panel-starters")?.hidden === false && document.querySelector(".workbench-starter-banner") !== null && document.querySelectorAll(".workbench-starter").length === 3', 3000);
+        await connection.evaluate('window.applyTheme("dark")');
+        await waitFor(connection, 'document.documentElement.dataset.theme === "dark" && document.querySelector(".workbench-starter.is-blocked") !== null', 3000);
         const starterState = await connection.evaluate(`(() => {
           const blocked = document.querySelector(".workbench-starter.is-blocked");
           const cardStyle = getComputedStyle(blocked);
@@ -2661,55 +3628,11 @@ base_url = "http://127.0.0.1:3425/v1"
         assert.deepEqual(starterAudit.violations, [], `dark blocked starters accessibility: ${starterAudit.violations.join(" | ")}`);
         const starterShot = await captureScreenshot(connection, outputDirectory, screenshots, "workbench-starters-dark.png", baseline);
 
-        await connection.evaluate('window.applyTheme("light"); document.querySelector(\'[data-workbench-tab="health"]\').click()');
-        await connection.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 720, deviceScaleFactor: 1, mobile: false });
-        await waitFor(connection, 'document.querySelector("#workbench-panel-health")?.hidden === false && document.querySelectorAll("#workbench-health-grid .workbench-metric").length === 8 && document.querySelectorAll("#workbench-health-checks .workbench-check").length === 12', 3000);
-        await sleep(160);
-        const healthBefore = await connection.evaluate(`(() => {
-          const panel = document.querySelector("#workbench-panel-health");
-          const summary = document.querySelector("#workbench-health-summary .workbench-health-headline");
-          const badge = document.querySelector("#workbench-health-state");
-          const metric = document.querySelector("#workbench-health-grid .workbench-metric.workbench-tone-warn");
-          const style = getComputedStyle(panel);
-          return {
-            overflowY: style.overflowY,
-            scrollHeight: panel.scrollHeight,
-            clientHeight: panel.clientHeight,
-            summaryClass: summary.className,
-            badgeClass: badge.className,
-            badgeText: badge.textContent.trim(),
-            metricClass: metric?.className ?? "",
-            text: panel.textContent,
-          };
-        })()`);
-        assert.equal(healthBefore.overflowY, "auto");
-        assert.ok(healthBefore.scrollHeight > healthBefore.clientHeight, `health panel should need scrolling at 720px viewport: ${JSON.stringify({ scrollHeight: healthBefore.scrollHeight, clientHeight: healthBefore.clientHeight })}`);
-        assert.match(healthBefore.summaryClass, /workbench-tone-warn/);
-        assert.match(healthBefore.badgeClass, /workbench-tone-warn/);
-        assert.equal(healthBefore.badgeText, "降级");
-        assert.match(healthBefore.metricClass, /workbench-tone-warn/);
-        assert.doesNotMatch(healthBefore.text, /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/, "health panel leaked an ISO timestamp");
-        assert.match(healthBefore.text, /检查于 /);
-        await connection.evaluate('document.querySelector("#workbench-panel-health").scrollTop = document.querySelector("#workbench-panel-health").scrollHeight');
-        await sleep(100);
-        const healthAfter = await connection.evaluate(`(() => {
-          const panel = document.querySelector("#workbench-panel-health");
-          const row = document.querySelector("#workbench-health-attention .workbench-attention-row:last-child");
-          return {
-            scrollTop: panel.scrollTop,
-            rowBottom: row ? row.getBoundingClientRect().bottom : 0,
-            panelBottom: panel.getBoundingClientRect().bottom,
-          };
-        })()`);
-        assert.ok(healthAfter.scrollTop > 0, "health panel did not scroll");
-        assert.ok(healthAfter.rowBottom <= healthAfter.panelBottom + 1, `last attention row is clipped after scrolling: ${JSON.stringify(healthAfter)}`);
-        const healthShot = await captureScreenshot(connection, outputDirectory, screenshots, "workbench-health-scroll.png", baseline);
-
-        await connection.evaluate('document.querySelector(\'[data-workbench-tab="starters"]\').click()');
-        await waitFor(connection, 'document.querySelector("#workbench-panel-starters")?.hidden === false && document.querySelector(".workbench-starter-banner button") !== null', 3000);
+        await connection.evaluate('window.applyTheme("light")');
+        await waitFor(connection, 'document.querySelector(".workbench-starter-banner button") !== null', 3000);
         await connection.evaluate('document.querySelector(".workbench-starter-banner button").click()');
         await waitFor(connection, 'document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "false" && document.querySelector("#settings-panel-agents")?.hidden === false && document.querySelector("#workbench-modal")?.getAttribute("aria-hidden") === "true"', 5000);
-        return `empty deliverables centered (${Math.round(emptyState.width)}px, toolbar hidden, restores with data); dark blocked starters opacity 1 luminance ${blockedLuminance.toFixed(3)}, unique banner prerequisites, button opens Agent settings; health scroll ${healthBefore.scrollHeight}/${healthBefore.clientHeight} with warn tones and localized time; screenshots ${starterShot.bytes}/${healthShot.bytes} bytes`;
+        return `starter-only workbench (${surface.grid} cards, 0 tabs/panels), dark blocked starters opacity 1 luminance ${blockedLuminance.toFixed(3)}, unique banner prerequisites, button opens Agent settings; screenshot ${starterShot.bytes} bytes`;
       } finally {
         await connection.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }).catch(() => undefined);
         const state = await connection.evaluate(`({
@@ -2724,20 +3647,30 @@ base_url = "http://127.0.0.1:3425/v1"
       }
     });
 
-    await runCheck("conversation-outcomes", "conversation shows user-facing results instead of file diffs and previews video and HTML outcomes", async () => {
+    await runCheck("conversation-outcomes", "conversation renders video and HTML result effects inline without file diffs", async () => {
       try {
         await connection.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
         await connection.evaluate('window.closeSettings?.(); window.closeWorkbench?.(); selectSession("run-browser")');
-        await waitFor(connection, 'localStorage.getItem("clone-ai:selected-session") === "run-browser" && document.querySelectorAll("#conversation-inner .outcome-card").length >= 2', 8000);
+        await waitFor(connection, 'localStorage.getItem("clone-ai:selected-session") === "run-browser" && document.querySelectorAll("#conversation-inner .outcome-result").length >= 2 && document.querySelector("#conversation-inner video.outcome-inline-video") !== null && document.querySelector("#conversation-inner iframe.outcome-inline-page") !== null', 10000);
         const outcomes = await connection.evaluate(`(() => {
           const root = document.querySelector("#conversation-inner");
-          const cards = [...root.querySelectorAll(".outcome-card")].map((node) => ({
-            kind: [...node.classList].find((name) => name.startsWith("outcome-card--"))?.slice("outcome-card--".length) ?? "",
+          const cards = [...root.querySelectorAll(".outcome-result")].map((node) => ({
+            kind: node.dataset.outcomeKind ?? "",
             text: (node.textContent || "").replace(/\\s+/g, " ").trim(),
             rect: node.getBoundingClientRect().toJSON(),
           }));
+          const video = root.querySelector("video.outcome-inline-video");
+          const frame = root.querySelector("iframe.outcome-inline-page");
           return {
             cards,
+            video: video ? { controls: video.controls === true, src: video.getAttribute("src") || "" } : null,
+            frame: frame ? {
+              sandbox: frame.getAttribute("sandbox") || "",
+              srcdoc: frame.getAttribute("srcdoc") || "",
+              srcAttribute: frame.getAttribute("src"),
+              height: Math.round(frame.getBoundingClientRect().height),
+            } : null,
+            workbenchOpen: document.querySelector("#workbench-modal")?.getAttribute("aria-hidden") === "false",
             runChangeCards: root.querySelectorAll(".run-change-card").length,
             changeChrome: [...root.querySelectorAll("button")].filter((button) => /查看差异|撤销本次/.test(button.textContent || "")).length,
             cardsText: cards.map((card) => card.text).join(" "),
@@ -2748,62 +3681,17 @@ base_url = "http://127.0.0.1:3425/v1"
         assert.equal(outcomes.changeChrome, 0, "conversation must not show diff/undo file actions");
         assert.deepEqual(outcomes.cards.map((card) => card.kind).sort(), ["page", "video"], `only user-facing results belong in the conversation: ${JSON.stringify(outcomes.cards)}`);
         assert.match(outcomes.cardsText, /演示视频/);
-        assert.match(outcomes.cardsText, /播放演示视频/);
         assert.match(outcomes.cardsText, /网页/);
-        assert.match(outcomes.cardsText, /打开页面/);
         assert.doesNotMatch(outcomes.cardsText, /MentionPicker|weekly\.html|product-demo\.mp4|已修改|查看差异|撤销本次|\+[0-9]+|-?[0-9]+\s*行/);
         assert.equal(outcomes.cardsInsideViewport, true, "outcome cards must fit inside the viewport");
+        assert.equal(outcomes.workbenchOpen, false, "structured results must render in place without opening the workbench");
+        assert.equal(outcomes.video.controls, true, "video outcomes must use a native controls player");
+        assert.ok(outcomes.video.src.startsWith("data:video/mp4;base64,"), `video outcome should render an inline video source: ${outcomes.video.src.slice(0, 32)}`);
+        assert.equal(outcomes.frame.sandbox, "allow-scripts", "HTML outcomes must render in an opaque-origin sandbox");
+        assert.equal(outcomes.frame.srcAttribute, null, "HTML previews should render from bounded srcdoc, not a file URL");
+        assert.match(outcomes.frame.srcdoc, /Weekly report/);
+        assert.ok(outcomes.frame.height >= 320, `page preview should be tall enough to show the result, got ${outcomes.frame.height}px`);
         const outcomeShot = await captureScreenshot(connection, outputDirectory, screenshots, "conversation-outcomes.png", baseline);
-
-        await clickSelector(connection, "#conversation-inner .outcome-card--video");
-        await waitFor(connection, 'document.querySelector("#workbench-modal")?.getAttribute("aria-hidden") === "false" && document.querySelector(".workbench-split")?.classList.contains("is-outcome-focus") === true && document.querySelector("#workbench-preview video.workbench-preview-video") !== null', 8000);
-        const videoPreview = await connection.evaluate(`(() => {
-          const preview = document.querySelector("#workbench-preview");
-          const video = preview.querySelector("video.workbench-preview-video");
-          return {
-            controls: video.controls === true,
-            src: video.getAttribute("src") || "",
-            text: preview.textContent || "",
-            headerCode: preview.querySelectorAll(".workbench-preview-header code").length,
-            copyActions: preview.querySelectorAll('[data-workbench-action="copy"]').length,
-            listDisplay: getComputedStyle(document.querySelector(".workbench-split > .workbench-list")).display,
-          };
-        })()`);
-        assert.equal(videoPreview.controls, true, "video outcomes must use a native controls player");
-        assert.ok(videoPreview.src.startsWith("data:video/mp4;base64,"), `video preview should be an inline video source: ${videoPreview.src.slice(0, 32)}`);
-        assert.equal(videoPreview.headerCode, 0, "focused outcome preview must not show an internal path");
-        assert.equal(videoPreview.copyActions, 0, "focused outcome preview must not offer a copy-path action");
-        assert.equal(videoPreview.listDisplay, "none", "focused outcome preview should use the full workbench width");
-        assert.doesNotMatch(videoPreview.text, /product-demo\.mp4|demo\//);
-        const videoShot = await captureScreenshot(connection, outputDirectory, screenshots, "conversation-outcome-video.png", baseline);
-
-        await clickSelector(connection, "#workbench-preview [data-workbench-close-preview]");
-        await waitFor(connection, 'document.querySelector("#workbench-preview")?.hidden === true && document.querySelector(".workbench-split")?.classList.contains("is-outcome-focus") === false', 3000);
-        await clickSelector(connection, "#workbench-close");
-        await waitFor(connection, 'document.querySelector("#workbench-modal")?.getAttribute("aria-hidden") === "true"', 3000);
-        await clickSelector(connection, "#conversation-inner .outcome-card--page");
-        await waitFor(connection, 'document.querySelector("#workbench-preview iframe.workbench-preview-page") !== null', 8000);
-        const pagePreview = await connection.evaluate(`(() => {
-          const preview = document.querySelector("#workbench-preview");
-          const frame = preview.querySelector("iframe.workbench-preview-page");
-          return {
-            sandbox: frame.getAttribute("sandbox") || "",
-            srcdoc: frame.getAttribute("srcdoc") || "",
-            srcAttribute: frame.getAttribute("src"),
-            headerCode: preview.querySelectorAll(".workbench-preview-header code").length,
-            text: preview.textContent || "",
-            height: Math.round(frame.getBoundingClientRect().height),
-          };
-        })()`);
-        assert.equal(pagePreview.sandbox, "allow-scripts", "HTML outcomes must render in an opaque-origin sandbox");
-        assert.equal(pagePreview.srcAttribute, null, "HTML previews should render from bounded srcdoc, not a file URL");
-        assert.match(pagePreview.srcdoc, /Weekly report/);
-        assert.equal(pagePreview.headerCode, 0, "page outcome preview must not show an internal path");
-        assert.ok(pagePreview.height >= 320, `page preview should be tall enough to show the result, got ${pagePreview.height}px`);
-        assert.doesNotMatch(pagePreview.text, /weekly\.html|reports\//);
-        const pageShot = await captureScreenshot(connection, outputDirectory, screenshots, "conversation-outcome-page.png", baseline);
-        await clickSelector(connection, "#workbench-close");
-        await waitFor(connection, 'document.querySelector("#workbench-modal")?.getAttribute("aria-hidden") === "true"', 3000);
 
         await connection.evaluate('document.querySelector("#query")?.focus(); window.closeComposerChoice?.({ focus: false })');
         await clickSelector(connection, "#composer-choice-trigger");
@@ -2829,9 +3717,9 @@ base_url = "http://127.0.0.1:3425/v1"
         assert.ok(picker.triggerText.length > 0 && !/选择模型|选择强度/.test(picker.triggerText), `available model should resolve to a concrete trigger label: ${picker.triggerText}`);
         await pressKey(connection, "Escape", { windowsVirtualKeyCode: 27 });
         await waitFor(connection, 'document.querySelector("#composer-choice-menu")?.hidden === true', 3000);
-        return `2 outcome cards (video + page, code filtered, no file-diff chrome), inline <video controls> ${videoPreview.src.length} char data URL in focused preview, sandboxed iframe ${pagePreview.height}px; composer picker ${picker.modelRows}/${picker.effortRows} explicit rows with no empty default option or default wording; screenshots ${outcomeShot.bytes}/${videoShot.bytes}/${pageShot.bytes} bytes`;
+        return `2 inline results (video + page, code filtered, no file-diff chrome), <video controls> ${outcomes.video.src.length} char data URL, sandboxed iframe ${outcomes.frame.height}px without opening the workbench; composer picker ${picker.modelRows}/${picker.effortRows} explicit rows with no empty default option or default wording; screenshot ${outcomeShot.bytes} bytes`;
       } finally {
-        await connection.evaluate('window.closeWorkbench?.(); window.closeComposerChoice?.({ focus: false }); state.workbenchOutcomeFocus = false; syncWorkbenchOutcomeFocus?.();').catch(() => undefined);
+        await connection.evaluate('window.closeWorkbench?.(); window.closeComposerChoice?.({ focus: false });').catch(() => undefined);
         await sleep(100);
       }
     });
@@ -2989,6 +3877,172 @@ base_url = "http://127.0.0.1:3425/v1"
         if (openState.settings === true) await connection.evaluate("window.closeSettings?.()").catch(() => undefined);
         if (openState.workbench === true) await connection.evaluate('document.querySelector("#workbench-dev-close")?.click()').catch(() => undefined);
         if (openState.dark === true) await connection.evaluate('window.applyTheme?.("light")').catch(() => undefined);
+        await sleep(100);
+      }
+    });
+
+    await runCheck("session-title-actions", "topbar edits the title inline and the Codex-style sidebar menu copies, forks, marks unread and pins", async () => {
+      const originalTitle = "巡检浏览器导航";
+      const fetchJson = async (path) => {
+        const response = await fetch(`${server.url}${path}`, { headers: { authorization: `Bearer ${server.token}` } });
+        assert.equal(response.status, 200, `${path} should answer 200`);
+        return response.json();
+      };
+      try {
+        await connection.evaluate('window.closeSessionContextMenu?.({ restoreFocus: false }); window.applyTheme("light");');
+        await clickSelector(connection, '[data-session="main-agent-conversation"]');
+        await waitFor(connection, `document.querySelector("#session-title")?.textContent === ${JSON.stringify(originalTitle)}`, 5000);
+
+        await clickSelector(connection, "#session-title-button");
+        await waitFor(connection, 'document.querySelector("#session-title-input")?.hidden === false && document.activeElement?.id === "session-title-input"', 3000);
+        await connection.evaluate(`(() => {
+          const input = document.querySelector("#session-title-input");
+          input.value = "顶部手动标题";
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        })()`);
+        await pressKey(connection, "Enter", { windowsVirtualKeyCode: 13 });
+        await waitFor(connection, `document.querySelector("#session-title")?.textContent === "顶部手动标题" && document.querySelector('[data-session="main-agent-conversation"] .session-title')?.textContent === "顶部手动标题"`, 5000);
+        assert.equal((await fetchJson("/api/sessions/main-agent-conversation")).title, "顶部手动标题");
+
+        await rightClickSelector(connection, '[data-session="main-agent-conversation"]');
+        await waitFor(connection, 'document.querySelector("#session-context-menu")?.hidden === false && document.querySelectorAll("#session-context-menu > .session-context-menu-entry > .session-context-menu-item").length === 6', 3000);
+        const initialItems = await connection.evaluate(`([...document.querySelectorAll("#session-context-menu > .session-context-menu-entry > .session-context-menu-item")].map((item) => ({
+          label: item.querySelector(".session-context-menu-label")?.textContent?.trim() ?? "",
+          key: item.querySelector(".session-context-menu-key")?.textContent?.trim() ?? "",
+          icon: Boolean(item.querySelector(".session-context-menu-icon svg")),
+          submenu: item.getAttribute("aria-haspopup") === "menu",
+        })))`);
+        assert.deepEqual(initialItems.map((item) => item.label), ["置顶", "重命名", "复制", "标记为未读", "分叉", "从列表隐藏"]);
+        assert.deepEqual(initialItems.map((item) => item.key), ["P", "R", "C", "U", "F", "A"]);
+        assert.equal(initialItems.every((item) => item.icon), true, "every context menu item must have a leading icon");
+        assert.deepEqual(initialItems.map((item) => item.submenu), [false, false, true, false, true, false]);
+        assert.equal(await connection.evaluate('document.querySelectorAll("#session-context-menu .session-context-menu-divider").length'), 2);
+        const initialMenu = initialItems.map((item) => item.label);
+        await pressKey(connection, "ArrowDown", { code: "ArrowDown", windowsVirtualKeyCode: 40 });
+        await pressKey(connection, "ArrowDown", { code: "ArrowDown", windowsVirtualKeyCode: 40 });
+        assert.equal(await connection.evaluate('document.activeElement?.dataset?.sessionMenuAction === "copy"'), true, "arrow keys must reach the Copy submenu trigger");
+        await pressKey(connection, "ArrowRight", { code: "ArrowRight", windowsVirtualKeyCode: 39 });
+        await waitFor(connection, 'document.querySelector(".session-context-submenu:not([hidden])") !== null && document.activeElement?.dataset?.sessionMenuAction === "copy-markdown"', 3000);
+        await pressKey(connection, "Escape", { windowsVirtualKeyCode: 27 });
+        await waitFor(connection, 'document.querySelector(".session-context-submenu:not([hidden])") === null && document.activeElement?.dataset?.sessionMenuAction === "copy"', 3000);
+        await pressKey(connection, "Escape", { windowsVirtualKeyCode: 27 });
+        await waitFor(connection, 'document.querySelector("#session-context-menu")?.hidden === true', 3000);
+        assert.equal(
+          await connection.evaluate('document.activeElement?.dataset?.session === "main-agent-conversation"'),
+          true,
+          "closing the context menu with Escape must restore focus to the session row",
+        );
+
+        await rightClickSelector(connection, '[data-session="main-agent-conversation"]');
+        await waitFor(connection, 'document.querySelector("#session-context-menu")?.hidden === false', 3000);
+        await clickSelector(connection, '[data-session-menu-action="unread"]');
+        await waitFor(connection, 'document.querySelector(\'.session-item.is-unread[data-session-row="main-agent-conversation"] .session-unread-dot\') !== null && JSON.parse(localStorage.getItem("clone-ai:unread-sessions") || "[]").includes("main-agent-conversation")', 3000);
+        await clickSelector(connection, '[data-session="main-agent-conversation"]');
+        await waitFor(connection, 'document.querySelector(\'.session-item[data-session-row="main-agent-conversation"]\')?.classList.contains("is-unread") === false', 3000);
+
+        await rightClickSelector(connection, '[data-session="main-agent-conversation"]');
+        await waitFor(connection, 'document.querySelector("#session-context-menu")?.hidden === false', 3000);
+        assert.equal(await connection.evaluate('document.activeElement?.dataset?.sessionMenuAction === "pin" && document.activeElement?.dataset?.sessionMenuKey === "P"'), true, "the first menu item must expose the P shortcut");
+        await pressKey(connection, "p", { code: "KeyP", windowsVirtualKeyCode: 80 });
+        await waitFor(connection, 'document.querySelector(".session-group-pinned")?.textContent?.trim() === "已置顶" && document.querySelector(\'.session-item.is-pinned[data-session-row="main-agent-conversation"]\') !== null', 5000);
+        const pinnedDashboard = await fetchJson("/api/dashboard");
+        assert.equal(pinnedDashboard.sessions.find((session) => session.id === "main-agent-conversation")?.pinned, true);
+
+        await rightClickSelector(connection, '[data-session="main-agent-conversation"]');
+        await waitFor(connection, 'document.querySelector("#session-context-menu")?.hidden === false', 3000);
+        const pinnedMenu = await connection.evaluate('[...document.querySelectorAll("#session-context-menu > .session-context-menu-entry > .session-context-menu-item .session-context-menu-label")].map((item) => item.textContent.trim())');
+        assert.deepEqual(pinnedMenu, ["取消置顶", "重命名", "复制", "标记为未读", "分叉", "从列表隐藏"]);
+        await clickSelector(connection, '[data-session-menu-action="copy"]');
+        await waitFor(connection, 'document.querySelector(".session-context-menu-entry.is-submenu-open .session-context-submenu:not([hidden])") !== null && document.querySelector(\'[data-session-menu-action="copy"]\')?.getAttribute("aria-expanded") === "true"', 3000);
+        const copyMenu = await connection.evaluate('[...document.querySelectorAll(".session-context-submenu:not([hidden]) .session-context-menu-label")].map((item) => item.textContent.trim())');
+        assert.deepEqual(copyMenu, ["复制为 Markdown", "复制最后一条回复", "复制会话 ID"]);
+        const copyKeys = await connection.evaluate('[...document.querySelectorAll(".session-context-submenu:not([hidden]) .session-context-menu-key")].map((item) => item.textContent.trim())');
+        assert.deepEqual(copyKeys, ["M", "L", "I"]);
+        const submenuAudit = await auditAccessibility(connection);
+        assert.deepEqual(submenuAudit.violations, [], `session submenu accessibility: ${submenuAudit.violations.join(" | ")}`);
+        const menuShot = await captureScreenshot(connection, outputDirectory, screenshots, "session-title-actions.png", baseline);
+        await connection.evaluate(`(() => {
+          window.__copiedText = [];
+          window.__originalClipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard") ?? null;
+          Object.defineProperty(navigator, "clipboard", {
+            configurable: true,
+            value: { writeText: async (text) => { window.__copiedText.push(String(text)); } },
+          });
+        })()`);
+        await clickSelector(connection, '[data-session-menu-action="copy-markdown"]');
+        await waitFor(connection, 'window.__copiedText?.length === 1', 3000);
+        const copiedMarkdown = await connection.evaluate('window.__copiedText[0]');
+        assert.match(copiedMarkdown, /^# 顶部手动标题/);
+        assert.match(copiedMarkdown, /## Clone AI/);
+        assert.match(copiedMarkdown, /## 巡检结论/);
+
+        await rightClickSelector(connection, '[data-session="main-agent-conversation"]');
+        await waitFor(connection, 'document.querySelector("#session-context-menu")?.hidden === false', 3000);
+        await clickSelector(connection, '[data-session-menu-action="copy"]');
+        await waitFor(connection, 'document.querySelector(".session-context-submenu:not([hidden])") !== null', 3000);
+        await clickSelector(connection, '[data-session-menu-action="copy-last-reply"]');
+        await waitFor(connection, 'window.__copiedText?.length === 2', 3000);
+        assert.equal(await connection.evaluate('window.__copiedText[1]'), "## 巡检结论\n\n已完成跨视图导航准备。");
+
+        await rightClickSelector(connection, '[data-session="main-agent-conversation"]');
+        await waitFor(connection, 'document.querySelector("#session-context-menu")?.hidden === false', 3000);
+        await clickSelector(connection, '[data-session-menu-action="rename"]');
+        await waitFor(connection, 'document.querySelector(\'[data-session-title-input="main-agent-conversation"]\') instanceof HTMLInputElement && document.activeElement?.matches("[data-session-title-input]") === true', 3000);
+        await connection.evaluate(`(() => {
+          const input = document.querySelector('[data-session-title-input="main-agent-conversation"]');
+          input.value = "侧栏重命名";
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        })()`);
+        await pressKey(connection, "Enter", { windowsVirtualKeyCode: 13 });
+        await waitFor(connection, `document.querySelector("#session-title")?.textContent === "侧栏重命名" && document.querySelector('[data-session="main-agent-conversation"] .session-title')?.textContent === "侧栏重命名"`, 5000);
+        assert.equal((await fetchJson("/api/sessions/main-agent-conversation")).title, "侧栏重命名");
+
+        await rightClickSelector(connection, '[data-session="main-agent-conversation"]');
+        await waitFor(connection, 'document.querySelector("#session-context-menu")?.hidden === false', 3000);
+        await clickSelector(connection, '[data-session-menu-action="pin"]');
+        await waitFor(connection, 'document.querySelector(".session-group-pinned") === null && document.querySelector(".session-item.is-pinned") === null', 5000);
+        assert.equal((await fetchJson("/api/dashboard")).sessions.find((session) => session.id === "main-agent-conversation")?.pinned, undefined);
+
+        await rightClickSelector(connection, '[data-session="main-agent-conversation"]');
+        await waitFor(connection, 'document.querySelector("#session-context-menu")?.hidden === false', 3000);
+        await clickSelector(connection, '[data-session-menu-action="fork"]');
+        await waitFor(connection, 'document.querySelector(".session-context-submenu:not([hidden])") !== null', 3000);
+        const forkMenu = await connection.evaluate('[...document.querySelectorAll(".session-context-submenu:not([hidden]) .session-context-menu-label")].map((item) => item.textContent.trim())');
+        assert.deepEqual(forkMenu, ["从最新回合分叉", "从首个回合分叉"]);
+        const forkKeys = await connection.evaluate('[...document.querySelectorAll(".session-context-submenu:not([hidden]) .session-context-menu-key")].map((item) => item.textContent.trim())');
+        assert.deepEqual(forkKeys, ["F", "S"]);
+        await pressKey(connection, "Escape", { windowsVirtualKeyCode: 27 });
+        await waitFor(connection, 'document.querySelector("#session-context-menu")?.hidden === false && document.querySelector(".session-context-submenu:not([hidden])") === null && document.activeElement?.dataset?.sessionMenuAction === "fork"', 3000);
+        await pressKey(connection, "Escape", { windowsVirtualKeyCode: 27 });
+        await waitFor(connection, 'document.querySelector("#session-context-menu")?.hidden === true && document.activeElement?.dataset?.session === "main-agent-conversation"', 3000);
+
+        await rightClickSelector(connection, '[data-session="main-agent-conversation"]');
+        await waitFor(connection, 'document.querySelector("#session-context-menu")?.hidden === false', 3000);
+        await clickSelector(connection, '[data-session-menu-action="rename"]');
+        await waitFor(connection, 'document.activeElement?.matches("[data-session-title-input]") === true', 3000);
+        await connection.evaluate(`(() => {
+          const input = document.querySelector('[data-session-title-input="main-agent-conversation"]');
+          input.value = ${JSON.stringify(originalTitle)};
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        })()`);
+        await pressKey(connection, "Enter", { windowsVirtualKeyCode: 13 });
+        await waitFor(connection, `document.querySelector("#session-title")?.textContent === ${JSON.stringify(originalTitle)} && document.querySelector('[data-session="main-agent-conversation"] .session-title')?.textContent === ${JSON.stringify(originalTitle)}`, 5000);
+        assert.equal((await fetchJson("/api/sessions/main-agent-conversation")).title, originalTitle);
+        return `inline topbar edit persisted; grouped menu [${initialMenu.join(" / ")}] with icons, shortcuts, Copy/Fork submenus, unread state and P shortcut verified; copy actions preserved Markdown and last reply; Escape restored submenu and row focus; screenshot ${menuShot.bytes} bytes`;
+      } finally {
+        await connection.evaluate(`(() => {
+          window.closeSessionContextMenu?.({ restoreFocus: false });
+          window.setSessionUnread?.("main-agent-conversation", false, { announceChange: false });
+          if (window.__originalClipboardDescriptor) Object.defineProperty(navigator, "clipboard", window.__originalClipboardDescriptor);
+          else delete navigator.clipboard;
+          window.__originalClipboardDescriptor = null;
+        })()`).catch(() => undefined);
+        await fetch(`${server.url}/api/sessions/main-agent-conversation`, {
+          method: "PATCH",
+          headers: { authorization: `Bearer ${server.token}`, "content-type": "application/json" },
+          body: JSON.stringify({ title: originalTitle, pinned: false }),
+        }).catch(() => undefined);
+        await connection.evaluate('window.refresh?.({ preserveScroll: false })').catch(() => undefined);
         await sleep(100);
       }
     });
@@ -3448,7 +4502,7 @@ base_url = "http://127.0.0.1:3425/v1"
       }
     });
 
-    await runCheck("tool-timeline-disclosure", "a long live tool run stays one compact disclosure row and expands into a bounded list", async () => {
+    await runCheck("conversation-hides-tool-activity", "a long live tool run stays out of the conversation while the audit entry remains", async () => {
       await connection.send("Page.navigate", { url: server.url });
       await waitFor(connection, 'document.readyState === "complete" && document.querySelector("#startup-screen")?.classList.contains("ready") === true', 20000);
       try {
@@ -3493,95 +4547,30 @@ base_url = "http://127.0.0.1:3425/v1"
             push("tool", { toolCallId, tool, phase: "completed", durationMs: index % 3 === 0 ? 0 : 120 + index, isError: index === 7 || index === 15, denied: index === 11 });
           }
         })()`);
-        await waitFor(connection, 'document.querySelectorAll("[data-tool-timeline] .tool-row").length === 18', 5000);
-        const before = await connection.evaluate(`(() => {
-          const timeline = document.querySelector(".log-entry--live [data-tool-timeline]");
-          const rows = timeline ? [...timeline.querySelectorAll(".tool-row")] : [];
-          const rect = timeline?.getBoundingClientRect();
-          const list = timeline?.querySelector("[data-tool-timeline-list]");
-          const summary = timeline?.querySelector("summary");
-          const visibleRows = rows.filter((row) => row.checkVisibility()).length;
+        await sleep(250);
+        const state = await connection.evaluate(`(() => {
+          const live = document.querySelector(".log-entry--live");
           return {
-            tag: timeline?.tagName ?? "",
-            hidden: timeline?.hidden ?? null,
-            open: timeline instanceof HTMLDetailsElement ? timeline.open : null,
-            rowCount: rows.length,
-            visibleRows,
-            height: Math.round(rect?.height ?? 0),
-            width: Math.round(rect?.width ?? 0),
-            summary: summary?.textContent?.replace(/\\s+/g, " ").trim() ?? "",
-            listHeight: Math.round(list?.getBoundingClientRect().height ?? 0),
-            listVisible: list?.checkVisibility() ?? null,
+            liveText: live?.textContent?.replace(/\\s+/g, " ").trim() ?? "",
+            hasTimeline: document.querySelector("[data-tool-timeline]") !== null,
+            toolRows: document.querySelectorAll(".log-entry--live .tool-row").length,
+            hasStop: document.querySelector("#submit")?.dataset.action === "stop",
             overflow: document.documentElement.scrollWidth - window.innerWidth,
           };
         })()`);
-        const beforeShot = await captureScreenshot(connection, outputDirectory, screenshots, "desktop-tool-timeline-collapsed.png", baseline);
-        assert.equal(before.tag, "DETAILS", `tool timeline is still flat before the disclosure change: ${JSON.stringify(before)}`);
-        assert.equal(before.hidden, false);
-        assert.equal(before.open, false, "tool timeline should be collapsed by default");
-        assert.equal(before.rowCount, 18);
-        assert.equal(before.visibleRows, 0, `collapsed tool rows should not be visible: ${JSON.stringify(before)}`);
-        assert.equal(before.listVisible, false, "collapsed tool list should not be visible");
-        assert.match(before.summary, /工具调用/);
-        assert.match(before.summary, /18/);
-        assert.match(before.summary, /失败|被拒绝/, `collapsed summary must surface failures: ${before.summary}`);
-        assert.ok(before.height <= 44, `collapsed timeline should be at most one row, got ${before.height}px: ${JSON.stringify(before)}`);
-        assert.ok(before.overflow <= 1, `tool timeline causes horizontal overflow: ${before.overflow}px`);
-
-        await connection.evaluate('document.querySelector(".log-entry--live .tool-timeline-summary")?.click()');
-        await waitFor(connection, 'document.querySelector(".log-entry--live [data-tool-timeline]")?.open === true', 3000);
-        const expanded = await connection.evaluate(`(() => {
-          const timeline = document.querySelector(".log-entry--live [data-tool-timeline]");
-          const list = timeline?.querySelector("[data-tool-timeline-list]");
-          const rows = [...(timeline?.querySelectorAll(".tool-row") ?? [])];
-          const rect = timeline?.getBoundingClientRect();
-          const listRect = list?.getBoundingClientRect();
-          return {
-            open: timeline?.open === true,
-            rowCount: rows.length,
-            visibleRows: rows.filter((row) => row.checkVisibility()).length,
-            height: Math.round(rect?.height ?? 0),
-            listHeight: Math.round(listRect?.height ?? 0),
-            listScrollHeight: list?.scrollHeight ?? 0,
-            listOverflowY: list ? getComputedStyle(list).overflowY : "",
-            overflow: document.documentElement.scrollWidth - window.innerWidth,
-          };
-        })()`);
-        const expandedShot = await captureScreenshot(connection, outputDirectory, screenshots, "desktop-tool-timeline-expanded.png", baseline);
-        assert.equal(expanded.open, true);
-        assert.equal(expanded.visibleRows, 18);
-        assert.equal(expanded.listOverflowY, "auto");
-        assert.ok(expanded.listHeight <= 228, `expanded tool list should stay bounded, got ${expanded.listHeight}px`);
-        assert.ok(expanded.listScrollHeight > expanded.listHeight, `expanded tool list should scroll: ${JSON.stringify(expanded)}`);
-        assert.ok(expanded.height <= 310, `expanded timeline should not dominate the view, got ${expanded.height}px`);
-        assert.ok(expanded.overflow <= 1);
-        const errorSummary = await connection.evaluate(`({
-          state: document.querySelector(".log-entry--live [data-tool-timeline]")?.dataset.state ?? "",
-          text: document.querySelector(".log-entry--live .tool-timeline-summary")?.textContent?.replace(/\\s+/g, " ").trim() ?? "",
-        })`);
-        assert.equal(errorSummary.state, "error");
-        assert.match(errorSummary.text, /2 个失败|2 failed/);
-        assert.match(errorSummary.text, /1 个被拒绝|1 refused/);
-
-        await connection.evaluate(`(() => {
-          window.__toolStreamPush("tool", { toolCallId: "timeline-call-18", tool: "search_text", phase: "started" });
-        })()`);
-        await waitFor(connection, 'document.querySelectorAll(".log-entry--live [data-tool-timeline] .tool-row").length === 19', 3000);
-        const liveState = await connection.evaluate(`({
-          open: document.querySelector(".log-entry--live [data-tool-timeline]")?.open === true,
-          summary: document.querySelector(".log-entry--live .tool-timeline-summary")?.textContent?.replace(/\\s+/g, " ").trim() ?? "",
-          rowCount: document.querySelectorAll(".log-entry--live [data-tool-timeline] .tool-row").length,
-        })`);
-        assert.equal(liveState.open, true, "expanded state should survive live row updates");
-        assert.match(liveState.summary, /search_text/);
-        assert.match(liveState.summary, /调用中|Running/);
+        assert.equal(state.hasTimeline, false, "the conversation must not mount a live tool timeline");
+        assert.equal(state.toolRows, 0, "the conversation must not render tool rows");
+        assert.equal(state.hasStop, true, "the running turn remains stoppable");
+        assert.doesNotMatch(state.liveText, /read_file|search_text|find_files|agent-tools|工具调用|失败|被拒绝/);
+        assert.ok(state.overflow <= 1, `conversation overflows horizontally: ${state.overflow}px`);
+        const shot = await captureScreenshot(connection, outputDirectory, screenshots, "conversation-hides-tool-activity.png", baseline);
         const audit = await auditAccessibility(connection);
-        assert.deepEqual(audit.violations, [], `tool timeline accessibility: ${audit.violations.join(" | ")}`);
-        return `collapsed ${before.height}px (18 rows, 0 visible), expanded ${expanded.height}px with bounded ${expanded.listHeight}/${expanded.listScrollHeight}px list, live state kept open; screenshots ${beforeShot.bytes}/${expandedShot.bytes} bytes, accessibility clean (${audit.checked} text nodes)`;
+        assert.deepEqual(audit.violations, [], `live conversation accessibility: ${audit.violations.join(" | ")}`);
+        return `18 live tool events render no tool timeline or tool names in the conversation; screenshot ${shot.bytes} bytes, accessibility clean (${audit.checked} text nodes)`;
       } finally {
         await connection.evaluate(`(() => {
           if (typeof window.__realFetch === "function") window.fetch = window.__realFetch;
-          document.querySelector("#stop-turn")?.click();
+          document.querySelector("#submit")?.click();
         })()`).catch(() => undefined);
         await sleep(250);
         await connection.send("Page.navigate", { url: server.url }).catch(() => undefined);

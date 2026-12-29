@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 
 import { startCompanionServer, type RunningCompanionServer } from "../src/companion-server.ts";
@@ -18,6 +19,7 @@ import { companionFetch } from "./helpers/companion-api.ts";
 import { pinEnv } from "./helpers/pinned-env.ts";
 import { beginInvocation, invocationLedgerPath } from "../src/audit/invocation-ledger.ts";
 import { appendMainAgentTurnRecord } from "../src/main-agent/turn-audit.ts";
+import { writeConversationTitle } from "../src/main-agent/conversation-title.ts";
 import { createJournalStore, SqliteJournalStore } from "../src/core/sqlite-journal.ts";
 
 async function companion(t: TestContext): Promise<{ url: string; token: string; dataDirectory: string; workspacePath: string }> {
@@ -938,14 +940,136 @@ test("a derived task belongs to the conversation, and hiding the chat hides it t
     assert.equal(afterDelete.deletedConversations[0]?.childCount, 1);
     const gone = await companionFetch(url, token, "/api/sessions/main-agent-conversation");
     assert.equal(gone.status, 404);
+    const hiddenChild = await companionFetch(url, token, `/api/sessions/${run.id}`);
+    assert.equal(hiddenChild.status, 404, "a hidden conversation's child task cannot be read directly");
+    const late = await assembly.runtime.acceptTrigger({
+      kind: "query", summary: "隐藏后派发", payload: { source: "main-agent", conversationId: "main-agent-conversation" },
+    });
+    const hiddenLateChild = await companionFetch(url, token, `/api/sessions/${late.run.id}`);
+    assert.equal(hiddenLateChild.status, 404, "a run spawned after the conversation was hidden cannot be read directly");
 
     const restored = await companionFetch(url, token, "/api/sessions/main-agent-conversation/restore", { method: "POST" });
     assert.equal(restored.status, 204);
     const afterRestore = await (await companionFetch(url, token, "/api/dashboard")).json() as { sessions: Array<{ id: string }> };
     assert.ok(afterRestore.sessions.some((session) => session.id === run.id), "restoring the chat restores its task");
+
+    const hiddenAgain = await companionFetch(url, token, "/api/sessions/main-agent-conversation", { method: "DELETE" });
+    assert.equal(hiddenAgain.status, 204);
+    const restoredViaChild = await companionFetch(url, token, `/api/sessions/${run.id}/restore`, { method: "POST" });
+    assert.equal(restoredViaChild.status, 204);
+    const afterChildRestore = await (await companionFetch(url, token, "/api/dashboard")).json() as { sessions: Array<{ id: string }> };
+    assert.ok(afterChildRestore.sessions.some((session) => session.id === "main-agent-conversation"), "restoring a child task restores its hidden conversation");
+    assert.ok(afterChildRestore.sessions.some((session) => session.id === run.id), "the restored child task is visible again");
   } finally {
     assembly.close();
   }
+});
+
+test("the session header uses the same stored short title as the sidebar row", async (t) => {
+  const { url, token, dataDirectory } = await companion(t);
+  await appendMainAgentTurnRecord(dataDirectory, {
+    id: "turn-title",
+    text: "请帮我详细检查一下这个非常长的第一条请求文本",
+    status: "completed",
+    startedAt: "2026-11-04T09:00:00.000Z",
+    completedAt: "2026-11-04T09:00:05.000Z",
+    reply: "检查完成。",
+    conversationId: "conversation-title",
+  });
+  await writeConversationTitle(dataDirectory, "conversation-title", {
+    title: "排查标题",
+    updatedAt: "2026-11-04T09:00:06.000Z",
+    upToTurnCount: 1,
+  });
+
+  const dashboard = await (await companionFetch(url, token, "/api/dashboard")).json() as {
+    sessions: Array<{ id: string; title: string }>;
+  };
+  assert.equal(dashboard.sessions.find((session) => session.id === "conversation-title")?.title, "排查标题");
+
+  const conversation = await companionFetch(url, token, "/api/sessions/conversation-title");
+  assert.equal(conversation.status, 200);
+  const view = await conversation.json() as { title: string };
+  assert.equal(view.title, "排查标题", "the conversation header must prefer the stored model title");
+});
+
+test("a running turn outranks an older child task that fails late", async (t) => {
+  const { url, token, dataDirectory } = await companion(t);
+  const assembly = await createRuntimeAssembly({ dataDirectory });
+  try {
+    await appendMainAgentTurnRecord(dataDirectory, {
+      id: "turn-live",
+      text: "继续处理",
+      status: "started",
+      startedAt: "2026-11-04T09:00:00.000Z",
+      conversationId: "conversation-live-child-failure",
+    });
+    const { run } = await assembly.runtime.acceptTrigger({
+      kind: "query",
+      summary: "上一轮派发的任务",
+      payload: { source: "main-agent", conversationId: "conversation-live-child-failure" },
+    });
+    await assembly.runtime.attachPlan(run.id, {
+      summary: "上一轮派发的任务",
+      steps: [{
+        id: "read",
+        title: "读取",
+        instructions: "读取资料",
+        risk: "read_only",
+        acceptanceCriteria: ["完成"],
+        agentId: "worker",
+        requiredCapabilities: ["research"],
+      }],
+    });
+    await assembly.journal.append({
+      type: "run.status_changed",
+      taskId: run.taskId,
+      runId: run.id,
+      payload: { status: "failed", reason: "旧任务失败" },
+    });
+
+    const dashboard = await (await companionFetch(url, token, "/api/dashboard")).json() as {
+      sessions: Array<{ id: string; status: string; preview: string }>;
+    };
+    const row = dashboard.sessions.find((session) => session.id === "conversation-live-child-failure");
+    assert.equal(row?.status, "running", "the started turn must stay running when an older child fails");
+    assert.doesNotMatch(row?.preview ?? "", /失败|异常中断/);
+  } finally {
+    assembly.close();
+  }
+});
+
+test("malformed ledger timestamps fall back instead of breaking dashboard aggregation", async (t) => {
+  const { url, token, dataDirectory } = await companion(t);
+  await writeFile(join(dataDirectory, "main-agent-turns.jsonl"), [
+    JSON.stringify({
+      id: "turn-bad-both",
+      text: "完全损坏的时间",
+      status: "completed",
+      startedAt: "not-a-date",
+      completedAt: "still-not-a-date",
+      reply: "旧回复。",
+      conversationId: "conversation-bad-both",
+    }),
+    JSON.stringify({
+      id: "turn-bad-completed",
+      text: "完成时间损坏",
+      status: "completed",
+      startedAt: "2026-11-04T09:00:00.000Z",
+      completedAt: "broken-completed-at",
+      reply: "仍可读取。",
+      conversationId: "conversation-bad-completed",
+    }),
+  ].join("\n") + "\n", "utf8");
+
+  const response = await companionFetch(url, token, "/api/dashboard");
+  assert.equal(response.status, 200);
+  const dashboard = await response.json() as { sessions: Array<{ id: string; updatedAt: string }> };
+  const badBoth = dashboard.sessions.find((session) => session.id === "conversation-bad-both");
+  const badCompleted = dashboard.sessions.find((session) => session.id === "conversation-bad-completed");
+  assert.equal(badBoth?.updatedAt, "1970-01-01T00:00:00.000Z");
+  assert.equal(badCompleted?.updatedAt, "2026-11-04T09:00:00.000Z");
+  assert.equal((await companionFetch(url, token, "/api/sessions/conversation-bad-completed")).status, 200);
 });
 
 test("a conversation row owns its dispatched runs and aggregates their status", async (t) => {
@@ -1219,6 +1343,81 @@ test("no conversation is pinned outside the sidebar row cap", async (t) => {
   // 截断保留最新的 40 个根；旧默认 id 比它们都旧，与其他对话一样按最近活跃排序。
   assert.equal(ids.filter((id) => id.startsWith("conversation-")).length, 40);
   assert.equal(ids.includes("main-agent-conversation"), false);
+});
+
+test("the sidebar row cap still keeps an old waiting conversation and its pending task", async (t) => {
+  let waitingRunId = "";
+  const { url, token } = await companionOver(t, async (directory) => {
+    const old = "2020-01-01T00:00:00.000Z";
+    const recent = new Date().toISOString();
+    const lines = [
+      JSON.stringify({
+        id: "turn-old-waiting",
+        text: "旧对话在等待确认",
+        status: "completed",
+        startedAt: old,
+        completedAt: old,
+        reply: "已提交任务。",
+        conversationId: "conversation-old-waiting",
+      }),
+      ...Array.from({ length: 41 }, (_, index) => JSON.stringify({
+        id: `turn-recent-${index}`,
+        text: `最近对话 ${index}`,
+        status: "completed",
+        startedAt: recent,
+        completedAt: recent,
+        reply: "完成",
+        conversationId: `conversation-recent-${index}`,
+      })),
+    ];
+    await writeFile(join(directory, "main-agent-turns.jsonl"), `${lines.join("\n")}\n`, "utf8");
+
+    const assembly = await createRuntimeAssembly({ dataDirectory: directory });
+    try {
+      const { run } = await assembly.runtime.acceptTrigger({
+        kind: "query",
+        summary: "等待确认的旧任务",
+        payload: { source: "main-agent", conversationId: "conversation-old-waiting" },
+      });
+      waitingRunId = run.id;
+      await assembly.runtime.attachPlan(run.id, {
+        summary: "等待确认的旧任务",
+        steps: [{
+          id: "send",
+          title: "发送",
+          instructions: "发送到外部",
+          risk: "external_side_effect",
+          acceptanceCriteria: ["已发送"],
+          agentId: "worker",
+          requiredCapabilities: ["drafting"],
+        }],
+      });
+      const paused = await assembly.runtime.execute(run.id, new StaticAgentRegistry([]));
+      assert.equal(paused.status, "waiting_approval");
+    } finally {
+      assembly.close();
+    }
+
+    // Make this waiting task older than the 41 recent conversations so only the
+    // actionable-root rule keeps it inside the cap.
+    // 让等待中的任务早于 41 个最近对话，使其只能靠可行动根会话规则留在上限内。
+    const db = new DatabaseSync(join(directory, "journal.sqlite3"));
+    try {
+      db.prepare("UPDATE journal_events SET occurred_at = ? WHERE run_id = ?").run(old, waitingRunId);
+    } finally {
+      db.close();
+    }
+  });
+
+  const dashboard = await (await companionFetch(url, token, "/api/dashboard")).json() as {
+    sessions: Array<{ id: string; status: string; parentId?: string }>;
+  };
+  const waitingConversation = dashboard.sessions.find((session) => session.id === "conversation-old-waiting");
+  assert.ok(waitingConversation, "the old waiting conversation must survive the row cap");
+  assert.equal(waitingConversation?.status, "waiting_approval");
+  const waitingTask = dashboard.sessions.find((session) => session.id === waitingRunId);
+  assert.equal(waitingTask?.parentId, "conversation-old-waiting");
+  assert.equal(waitingTask?.status, "waiting_approval");
 });
 
 test("the conversation log is bounded and counts the turns it omitted", async (t) => {

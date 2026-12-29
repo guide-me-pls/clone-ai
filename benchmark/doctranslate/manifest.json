@@ -3,6 +3,20 @@
   "name": "clone-doctranslate-checkpoints",
   "split": "development",
   "version": "2026-12-26.phase0.10",
+  "splitRule": "incident-derived-only tier: all tasks form the rotating pool; no fixed routine core is declared",
+  "fixed": [],
+  "rotating": [
+    "R1",
+    "R2",
+    "T1",
+    "T3",
+    "T5",
+    "L1",
+    "L2",
+    "R4",
+    "Q1",
+    "Q5"
+  ],
   "source": {
     "repo": "doc_translate",
     "baselineCommit": "7c5f062718a04b8fd5b21ede1fa196f901f6a01a",

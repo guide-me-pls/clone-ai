@@ -179,7 +179,7 @@ test("owner-facing authority offers only Auto and full allow", () => {
   assert.match(legacySelected, /value="act_with_approval" selected/);
   assert.equal((legacySelected.match(/<option /g) ?? []).length, 3);
   const html = readFileSync(join(ui, "index.html"), "utf8");
-  assert.match(html, /高危操作会停下等确认，确认后继续/);
+  assert.match(html, /Auto 下先请求确认；完全允许跳过确认/);
   assert.match(html, /默认 Auto/);
   assert.doesNotMatch(html, /默认「完全允许」/);
   assert.doesNotMatch(html, /默认都是「全部放行」/);
@@ -214,13 +214,13 @@ test("approval buttons bind the step id and keep the click body correlated", asy
   assert.equal(buttons[0]?.disabled, true);
 });
 
-test("streaming updates coalesce into animation frames and patch the tool timeline in place", async () => {
+test("streaming updates coalesce into animation frames without a tool timeline", async () => {
   const app = await read("app.js");
   assert.match(app, /replyFrame = requestAnimationFrame\(flushReplyFrame\)/);
   assert.match(app, /cancelReplyFrame\(\);/);
   assert.match(app, /pendingElapsed\?\.setAttribute\("aria-hidden", "true"\)/);
-  assert.match(app, /const timelineNodes = new Map\(\)/);
-  assert.match(app, /node = document\.createElement\("div"\)/);
+  assert.doesNotMatch(app, /const timelineNodes = new Map\(\)/);
+  assert.doesNotMatch(app, /data-tool-timeline/);
   assert.doesNotMatch(app, /timeline\.innerHTML = \[\.\.\.timelineRows\.values\(\)\]/);
 });
 
@@ -770,10 +770,11 @@ test("slash menu Enter executes the highlighted command and Shift+Enter stays a 
   assert.equal(calls.includes("shift-prevent"), false);
 });
 
-test("the live tool timeline keys rows by tool call id, not tool name", async () => {
+test("the conversation no longer keeps a live tool timeline keyed by tool call id", async () => {
   const app = await read("app.js");
-  assert.match(app, /const key = payload\.toolCallId \|\|/);
-  assert.doesNotMatch(app, /const key = `\$\{payload\.tool\}`/);
+  assert.doesNotMatch(app, /payload\.toolCallId/);
+  assert.doesNotMatch(app, /data-tool-timeline/);
+  assert.doesNotMatch(app, /tool-timeline-summary/);
 });
 
 test("fenced diff blocks render as an explicit diff, not a generic pre", () => {

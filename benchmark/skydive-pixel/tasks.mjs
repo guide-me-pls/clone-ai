@@ -848,8 +848,18 @@ const TASK_SPECS = [
   },
 ];
 
+const PIXEL_EVAL_LABELS = {
+  "pixel-interrupt-qty-change": { bucket: "boundary", difficulty: "L4" },
+  "pixel-visual-red-annotation": { bucket: "boundary", difficulty: "L4" },
+  "pixel-silent-optimistic-rollback": { bucket: "boundary", difficulty: "L4" },
+  "pixel-cross-panel-arithmetic-quote": { bucket: "positive", difficulty: "L4" },
+  "pixel-ambiguous-clarify-before-send": { bucket: "boundary", difficulty: "L4" },
+  "pixel-stale-clipboard-focus-trap": { bucket: "negative", difficulty: "L4" },
+};
+
 export const TASKS = TASK_SPECS.map((spec) => ({
   id: spec.id,
+  ...PIXEL_EVAL_LABELS[spec.id],
   category: spec.category,
   title: spec.title,
   prompt: spec.prompt,

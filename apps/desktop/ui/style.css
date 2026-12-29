@@ -564,8 +564,6 @@ body.sidebar-resizing { cursor: col-resize; user-select: none; }
 .confirm-dialog p { margin: 8px 0 0; color: #6a7686; font-size: 13px; line-height: 1.6; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 17px; }
 .md-code-wrap { position: relative; }
-.md-copy { position: absolute; top: 6px; right: 6px; padding: 3px 8px; border: 1px solid #d8dfea; border-radius: 6px; color: #5b6b82; background: #fff; cursor: pointer; font-size: 11px; opacity: 0; transition: opacity .15s ease; }
-.md-code-wrap:hover .md-copy, .md-copy:focus-visible { opacity: 1; }
 .md-diff { margin: 10px 0; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .md-diff__head { display: flex; justify-content: space-between; gap: 12px; padding: 7px 10px; border-bottom: 1px solid var(--line); color: var(--muted); background: var(--surface-hover); font: 600 10.5px/1.2 var(--font-mono); }
 .md-diff__body { margin: 0; padding: 6px 0; overflow-x: auto; font: 11.5px/1.55 var(--font-mono); }

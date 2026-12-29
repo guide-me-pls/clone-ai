@@ -41,15 +41,27 @@ export async function acceptanceGuidance(dataDirectory: string, workspacePath: s
 
   const desktop = servers.find((server) => server.id === "computer-use" && server.enabled);
   if (desktop?.isolation === "isolated") {
-    const observations = ["snapshot", "screenshot"].filter((name) => desktop.tools?.some((tool) => tool.name === name && tool.risk === "read"));
-    const actions = ["press", "set_text", "click", "type", "key", "scroll", "drag", "navigate", "press_key"]
+    const observations = ["snapshot", "screenshot", "timeline"].filter((name) => desktop.tools?.some((tool) => tool.name === name && tool.risk === "read"));
+    const actions = ["press", "set_text", "click", "fill", "type", "key", "scroll", "drag", "navigate", "press_key"]
       .filter((name) => desktop.tools?.some((tool) => tool.name === name && tool.risk === "write"));
     if (observations.length > 0 || actions.length > 0) {
       guidance.push(`- computer-use runs in an isolated workspace (a disposable headless browser or a dedicated remote macOS guest) and never controls the user's live desktop or moves the user's mouse and keyboard. Inspect it${observations.length > 0 ? ` with ${observations.map((name) => `computer-use.${name}`).join(", ")}` : ""}; it only accepts its configured local origins or guest apps.`);
     }
     if (actions.length > 0) guidance.push(`- For authorized changes inside that isolated workspace, use ${actions.map((name) => `computer-use.${name}`).join(", ")} in a write-capable step and refresh the screenshot or snapshot after actions. Do not try to escape the isolated workspace back to the host desktop.`);
     if (desktop.tools?.some((tool) => tool.name === "act" && tool.risk === "write")) {
-      guidance.push("- When several actions are already known, send them in one computer-use.act call instead of one call per action: it runs them in order inside the isolated workspace and returns per-action results plus a fresh screenshot or snapshot, so one model round covers the whole sequence.");
+      guidance.push("- When several actions are already known, send them in one computer-use.act call instead of one call per action: it runs them in order inside the isolated workspace and returns per-action results with deterministic transitions plus a fresh screenshot or snapshot, so one model round covers the whole sequence.");
+    }
+    if (desktop.tools?.some((tool) => tool.name === "snapshot" && tool.risk === "read") && actions.includes("fill")) {
+      guidance.push("- For ordinary web forms, dialogs, tabs and reading page text, start with computer-use.snapshot (text and controls with refs) and use those refs in computer-use.click / computer-use.fill, preferably inside one computer-use.act batch. Refs expire after navigation or element removal; use screenshot and pixel coordinates for Canvas, visual annotations, drags or final visual verification.");
+    }
+    if (desktop.tools?.some((tool) => tool.name === "wait_for" && tool.risk === "read")) {
+      guidance.push("- When an action triggers asynchronous UI in the isolated browser, put computer-use.wait_for inside the same computer-use.act batch instead of guessing with a fixed wait: use changed or settled after the action, stable to wait out a transition already visible in the screenshot, or DOM conditions visible/hidden/text/url with a selector when the semantic snapshot exposes one. A timeout is an error and stops later actions in that batch.");
+    }
+    if (desktop.tools?.some((tool) => tool.name === "timeline" && tool.risk === "read")) {
+      guidance.push("- Every action result in the isolated browser includes a deterministic transition with beforeStateId/afterStateId, changed evidence (url/title/text/controls/focus/visual), a short delta and a hint for unchanged or visual-only outcomes. Use it to verify each action inside a computer-use.act batch instead of trusting only the final screenshot; visual-only motion is not semantic progress and unchanged is a warning, not proof. computer-use.timeline lists recent transitions text-only, and timeline {stateId} recalls one retained raw PNG state without changing the page or adding images to normal results. Input values and typed arguments are never recorded.");
+    }
+    if (["click", "drag", "scroll"].some((name) => desktop.tools?.some((tool) => tool.name === name && tool.risk === "write"))) {
+      guidance.push("- Pointer action results in the isolated browser include a pointer object with the verb, viewport point and real DOM hit target, and the returned screenshot draws a red crosshair at that point. Use both to verify where the action landed; the page DOM is not modified, and wait_for still hashes raw frames without the marker.");
     }
     if (desktop.tools?.some((tool) => tool.name === "highlight" && tool.risk === "read")) {
       guidance.push("- computer-use.highlight draws only inside the isolated guest window; the user's desktop is untouched.");

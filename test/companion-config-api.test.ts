@@ -276,10 +276,12 @@ test("a persisted Main Agent session is still visible after reopening", async (t
   );
 
   const dashboard = await companionFetch(url, token, "/api/dashboard");
-  const dashboardBody = await dashboard.json() as { sessions: Array<{ id: string; title: string }> };
+  const dashboardBody = await dashboard.json() as { sessions: Array<{ id: string; title: string; updatedAt: string }> };
   // The main conversation is the pinned sidebar row, and its view must reopen.
   // 主对话是侧栏固定的行，它的视图必须能重新打开。
   assert.equal(dashboardBody.sessions.some((session) => session.id === "main-agent-conversation"), true);
+  const legacyRow = dashboardBody.sessions.find((session) => session.id === "main-agent-conversation");
+  assert.ok(Date.parse(legacyRow?.updatedAt ?? "") >= Date.parse("2026-11-03T08:00:00.000Z"), "legacy main history is ordered by its latest message, not epoch zero");
 
   const conversation = await companionFetch(url, token, "/api/sessions/main-agent-conversation");
   const conversationBody = await conversation.json() as {
@@ -765,8 +767,9 @@ test("starting the server retires legacy objective-restatement candidates once",
 test("connector declarations round-trip through the API and reject credential values", async (t) => {
   const { url, token } = await companion(t);
 
-  const empty = await (await companionFetch(url, token, "/api/connectors")).json() as { connectors: unknown[] };
+  const empty = await (await companionFetch(url, token, "/api/connectors")).json() as { connectors: unknown[]; actions: unknown[] };
   assert.deepEqual(empty.connectors, []);
+  assert.deepEqual(empty.actions, []);
 
   const created = await companionFetch(url, token, "/api/connectors", {
     method: "PUT",
@@ -786,6 +789,97 @@ test("connector declarations round-trip through the API and reject credential va
   });
   assert.equal(leaky.status, 400);
   assert.match((await leaky.json() as { error: string }).error, /variable names only/);
+
+  const action = await companionFetch(url, token, "/api/connectors", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      actions: [{
+        id: "email-action",
+        enabled: true,
+        kind: "smtp",
+        host: "smtp.example.com",
+        from: "owner@example.com",
+        user: "owner",
+        passwordEnv: "CLONE_AI_TEST_SMTP_PASS",
+      }],
+    }),
+  });
+  assert.equal(action.status, 200);
+  const withAction = await (await companionFetch(url, token, "/api/connectors")).json() as {
+    connectors: Array<{ id: string }>;
+    actions: Array<{ id: string; passwordEnv?: string }>;
+  };
+  assert.deepEqual(withAction.connectors.map((entry) => entry.id), ["local-files"]);
+  assert.deepEqual(withAction.actions.map((entry) => entry.id), ["email-action"]);
+  assert.equal(withAction.actions[0]?.passwordEnv, "CLONE_AI_TEST_SMTP_PASS");
+
+  const leakyAction = await companionFetch(url, token, "/api/connectors", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      actions: [{
+        id: "email-action",
+        enabled: true,
+        kind: "smtp",
+        host: "smtp.example.com",
+        from: "owner@example.com",
+        user: "owner",
+        passwordEnv: "TOKEN=secret",
+      }],
+    }),
+  });
+  assert.equal(leakyAction.status, 400);
+  assert.match((await leakyAction.json() as { error: string }).error, /environment variable name/);
+});
+
+test("email connector setup saves SMTP settings and keeps the authorization code out of API responses", async (t) => {
+  const { url, token } = await companion(t);
+  const initial = await (await companionFetch(url, token, "/api/connectors/email")).json() as {
+    configured: boolean;
+    hasPassword: boolean;
+  };
+  assert.equal(initial.configured, false);
+  assert.equal(initial.hasPassword, false);
+
+  const saved = await companionFetch(url, token, "/api/connectors/email", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      provider: "qq",
+      email: "owner@qq.com",
+      password: "qq-authorization-code",
+    }),
+  });
+  assert.equal(saved.status, 200);
+  const status = await saved.json() as {
+    configured: boolean;
+    provider: string;
+    email: string;
+    host: string;
+    port: number;
+    hasPassword: boolean;
+  };
+  assert.equal(status.configured, true);
+  assert.equal(status.provider, "qq");
+  assert.equal(status.email, "owner@qq.com");
+  assert.equal(status.host, "smtp.qq.com");
+  assert.equal(status.port, 465);
+  assert.equal(status.hasPassword, true);
+  assert.equal(JSON.stringify(status).includes("qq-authorization-code"), false);
+
+  const connectors = await (await companionFetch(url, token, "/api/connectors")).json() as {
+    actions: Array<{ id: string; passwordEnv?: string }>;
+  };
+  assert.equal(connectors.actions[0]?.id, "email-action");
+  assert.equal(JSON.stringify(connectors).includes("qq-authorization-code"), false);
+
+  const invalid = await companionFetch(url, token, "/api/connectors/email", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ provider: "gmail", email: "not-an-email", password: "x" }),
+  });
+  assert.equal(invalid.status, 400);
 });
 
 test("the situation endpoint reports what the twin knows, with no credential content", async (t) => {

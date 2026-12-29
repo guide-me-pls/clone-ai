@@ -58,6 +58,7 @@ export function checkJournalInvariants(events: readonly JournalEvent[]): Invaria
   const evidencedWorkOrders = new Map<string, Set<string>>();
   const verifiedRuns = new Set<string>();
   const authorizedKinds = new Map<string, Set<string>>();
+  const trustedReceiptProducers = new Map<string, Set<string>>();
   const recalledMemoryIds = new Map<string, Set<string>>();
 
   const key = (runId: string | undefined): string => runId ?? "";
@@ -87,16 +88,23 @@ export function checkJournalInvariants(events: readonly JournalEvent[]): Invaria
           seen.add(evidence.workOrderId);
           evidencedWorkOrders.set(key(event.runId), seen);
         }
-        const authorization = evidence.workOrderId !== undefined
-          ? authorizedKinds.get(workOrderAuthorizationKey(event.runId, evidence.workOrderId))
-          : authorizedKinds.get(stepAuthorizationKey(event.runId, evidence.stepId));
+        const authorizationKey = evidence.workOrderId !== undefined
+          ? workOrderAuthorizationKey(event.runId, evidence.workOrderId)
+          : stepAuthorizationKey(event.runId, evidence.stepId);
+        const authorization = authorizedKinds.get(authorizationKey);
         if (authorization !== undefined && !authorization.has(evidence.kind)) {
-          violations.push({
-            invariant: "evidence-kind-authorized",
-            sequence: event.sequence,
-            runId: event.runId,
-            message: `Evidence kind "${evidence.kind}" was recorded, but the dispatch-time authorization only allowed: ${[...authorization].join(", ")}.`,
-          });
+          const kernelReceipt = evidence.kind === "receipt"
+            && evidence.origin === "kernel"
+            && evidence.producedBy !== undefined
+            && trustedReceiptProducers.get(authorizationKey)?.has(evidence.producedBy) === true;
+          if (!kernelReceipt) {
+            violations.push({
+              invariant: "evidence-kind-authorized",
+              sequence: event.sequence,
+              runId: event.runId,
+              message: `Evidence kind "${evidence.kind}" was recorded, but the dispatch-time authorization only allowed: ${[...authorization].join(", ")}.`,
+            });
+          }
         }
         break;
       }
@@ -116,8 +124,17 @@ export function checkJournalInvariants(events: readonly JournalEvent[]): Invaria
           stepId?: string;
           workOrderId?: string;
           authorizedEvidenceKinds?: string[];
+          trustedReceiptProducers?: string[];
           memoryItemIds?: string[];
         };
+        if (Array.isArray(payload.trustedReceiptProducers)) {
+          const producers = new Set(payload.trustedReceiptProducers.filter((item): item is string => typeof item === "string"));
+          if (payload.workOrderId !== undefined) {
+            trustedReceiptProducers.set(workOrderAuthorizationKey(event.runId, payload.workOrderId), producers);
+          } else if (payload.stepId !== undefined) {
+            trustedReceiptProducers.set(stepAuthorizationKey(event.runId, payload.stepId), producers);
+          }
+        }
         const stepId = payload.stepId;
         if (stepId === undefined) break;
         if (payload.memoryItemIds !== undefined) {

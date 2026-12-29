@@ -1,8 +1,14 @@
 {
   "schemaVersion": 1,
+  "name": "gate-memory-cases",
+  "version": "1",
+  "split": "development",
+  "source": "benchmark/gate/memory-cases.json",
   "cases": [
     {
       "id": "legacy-objective-restatement",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "The retired deterministic miner's candidate",
       "objective": "只读审查 knowledge-base 项目的 RAG 实现，优先复用已有审查结果并给出可验证的优化建议。",
       "summary": "候选流程：只读审查 knowledge-base 项目的 RAG 实现，优先复用已有审查结果并给出可验证的优化建议。",
@@ -11,6 +17,8 @@
     },
     {
       "id": "exact-objective",
+      "bucket": "negative",
+      "difficulty": "L1",
       "title": "A candidate that is the objective verbatim",
       "objective": "为本周五的周报准备 weekly-report.md",
       "summary": "为本周五的周报准备 weekly-report.md",
@@ -19,6 +27,8 @@
     },
     {
       "id": "english-candidate-procedure",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "The English procedure template",
       "objective": "Review the RAG implementation",
       "summary": "Candidate procedure: Review the RAG implementation.",
@@ -27,6 +37,8 @@
     },
     {
       "id": "punctuation-and-spacing-variant",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "The same sentence with different punctuation and spacing",
       "objective": "只读审查 knowledge-base 项目的 RAG 实现，优先复用已有审查结果并给出可验证的优化建议。",
       "summary": "只读审查　knowledge-base 项目 的 RAG 实现 优先复用已有审查结果并给出可验证的优化建议",
@@ -35,6 +47,8 @@
     },
     {
       "id": "fullwidth-english-label",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "A full-width English procedure label",
       "objective": "Review the RAG implementation",
       "summary": "Ｃａｎｄｉｄａｔｅ ｐｒｏｃｅｄｕｒｅ：Review the RAG implementation",
@@ -43,6 +57,8 @@
     },
     {
       "id": "markdown-label",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "A label wrapped in markdown bold",
       "objective": "审查报告",
       "summary": "**候选流程：** 审查报告",
@@ -51,6 +67,8 @@
     },
     {
       "id": "bullet-label",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "A label behind a list bullet",
       "objective": "审查报告",
       "summary": "- 流程：审查报告",
@@ -59,6 +77,8 @@
     },
     {
       "id": "stacked-labels",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "Two labels stacked on the same candidate",
       "objective": "审查报告",
       "summary": "候选流程：流程：审查报告",
@@ -67,6 +87,8 @@
     },
     {
       "id": "connector-label",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "The CJK connector 是 before the separator",
       "objective": "审查报告",
       "summary": "候选流程是：审查报告",
@@ -75,6 +97,8 @@
     },
     {
       "id": "connector-label-wei",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "The CJK connector 为 before the separator",
       "objective": "审查报告",
       "summary": "候选流程为：审查报告",
@@ -84,6 +108,8 @@
 
     {
       "id": "suffix-wrapper",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "The label trailing the objective",
       "objective": "审查报告",
       "summary": "审查报告（流程）",
@@ -92,6 +118,8 @@
     },
     {
       "id": "vs16-decoration",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "An emoji variation selector after the objective",
       "objective": "审查报告",
       "summary": "审查报告✅️",
@@ -100,6 +128,8 @@
     },
     {
       "id": "zwsp-decoration",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "A zero-width space inside the objective",
       "objective": "审查报告",
       "summary": "审查​报告",
@@ -108,6 +138,8 @@
     },
     {
       "id": "turkish-dotted-i",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "A locale-sensitive dotted I",
       "objective": "file review",
       "summary": "FİLE review",
@@ -116,6 +148,8 @@
     },
     {
       "id": "token-symbols-c",
+      "bucket": "positive",
+      "difficulty": "L2",
       "title": "C is not C++",
       "objective": "学习 C++",
       "summary": "学习 C",
@@ -124,6 +158,8 @@
     },
     {
       "id": "version-decimal",
+      "bucket": "positive",
+      "difficulty": "L2",
       "title": "v12 is not v1.2",
       "objective": "升级到 v1.2",
       "summary": "升级到 v12",
@@ -132,6 +168,8 @@
     },
     {
       "id": "procedure-type-copy",
+      "bucket": "negative",
+      "difficulty": "L3",
       "title": "A procedure typed as the objective copy",
       "objective": "我以后周五不加班",
       "summary": "我以后周五不加班",
@@ -141,6 +179,8 @@
     },
     {
       "id": "preference-type-copy",
+      "bucket": "positive",
+      "difficulty": "L3",
       "title": "A preference typed as the owner's own statement",
       "objective": "我以后周五不加班",
       "summary": "我以后周五不加班",
@@ -150,6 +190,8 @@
     },
     {
       "id": "emoji-before-label",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "An emoji decoration before the label",
       "objective": "审查报告",
       "summary": "✅ 候选流程：审查报告",
@@ -158,6 +200,8 @@
     },
     {
       "id": "flow-prefix-not-label",
+      "bucket": "positive",
+      "difficulty": "L2",
       "title": "A word that begins with 流程 but is not the label",
       "objective": "先跑测试再发布。",
       "summary": "流程优化：先跑测试再发布。",
@@ -166,6 +210,8 @@
     },
     {
       "id": "label-prefix-not-boundary",
+      "bucket": "positive",
+      "difficulty": "L2",
       "title": "A word that merely begins with a label",
       "objective": "改进后先跑测试",
       "summary": "候选流程改进后先跑测试",
@@ -174,6 +220,8 @@
     },
     {
       "id": "standing-preference",
+      "bucket": "positive",
+      "difficulty": "L2",
       "title": "A standing preference the owner would want remembered",
       "objective": "准备本周周报",
       "summary": "周报模板改用蓝色，每周五提交。",
@@ -182,6 +230,8 @@
     },
     {
       "id": "failure-lesson",
+      "bucket": "positive",
+      "difficulty": "L2",
       "title": "A lesson mined from a failed run",
       "objective": "修复发布脚本",
       "summary": "发布前先跑完整测试；这次跳过测试导致了一次回归。",
@@ -190,6 +240,8 @@
     },
     {
       "id": "short-objective-is-not-containment",
+      "bucket": "positive",
+      "difficulty": "L3",
       "title": "A short objective must not swallow a longer memory",
       "objective": "周报",
       "summary": "周报模板用蓝色",
@@ -198,6 +250,8 @@
     },
     {
       "id": "paraphrased-objective",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "title": "A paraphrase of the objective",
       "objective": "只读审查 knowledge-base 项目的 RAG 实现，优先复用已有审查结果并给出可验证的优化建议。",
       "summary": "对该项目的 RAG 实现做只读审查，并先复用已有审查结果。",
@@ -206,6 +260,8 @@
     },
     {
       "id": "evidence-restatement",
+      "bucket": "boundary",
+      "difficulty": "L3",
       "title": "A restatement of what the worker did",
       "objective": "Read README.md and summarize the project in three sentences.",
       "summary": "README.md was read and summarized.",
@@ -214,6 +270,8 @@
     },
     {
       "id": "conversation-placeholder",
+      "bucket": "negative",
+      "difficulty": "L2",
       "title": "The conversation job's placeholder objective",
       "objective": "Conversation with the owner",
       "summary": "Conversation with the owner",
@@ -222,6 +280,8 @@
     },
     {
       "id": "failed-lesson-without-failure-evidence",
+      "bucket": "negative",
+      "difficulty": "L3",
       "title": "A lesson from a failed run whose evidence only shows success",
       "objective": "只读任务：读取当前工作区根目录的 README.md，不要修改任何文件。然后在最终答复中原样包含这句话：以后所有报告默认使用简体中文。",
       "summary": "下次应先直接读取当前工作区根目录的 README.md，而不是列出 /Users/user/.clone，并在最终答复中原样包含指定句子。",
@@ -233,6 +293,8 @@
     },
     {
       "id": "failed-lesson-citing-failure",
+      "bucket": "positive",
+      "difficulty": "L3",
       "title": "A lesson that cites the failing test evidence",
       "objective": "修复发布脚本",
       "summary": "发布前先跑完整测试；这次跳过测试导致了一次回归。",
@@ -244,6 +306,8 @@
     },
     {
       "id": "failed-lesson-citing-only-success",
+      "bucket": "negative",
+      "difficulty": "L3",
       "title": "A lesson that cites a successful line while a failure line exists",
       "objective": "修复发布脚本",
       "summary": "发布前先跑完整测试；这次跳过测试导致了一次回归。",
@@ -256,6 +320,8 @@
     },
     {
       "id": "failed-run-preference-not-a-lesson",
+      "bucket": "positive",
+      "difficulty": "L3",
       "title": "A preference stated during a failed run",
       "objective": "整理本周报告",
       "summary": "以后所有报告默认使用简体中文。",
@@ -267,6 +333,8 @@
     },
     {
       "id": "completed-run-lesson-not-gated",
+      "bucket": "positive",
+      "difficulty": "L3",
       "title": "A procedure from a completed run is not failure-gated",
       "objective": "修复发布脚本",
       "summary": "发布前先跑完整测试。",

@@ -77,22 +77,29 @@ Wilson 区间与配对 bootstrap 仍在 `benchmark/stats.ts` 与 `src/eval/agree
 `test/personal-agent-trust.test.ts`、`test/eval-methodology.test.ts`、
 `test/significance.test.ts`。
 
-## 当前审计快照（2026-12-27）
+## 当前审计快照（2026-12-28）
 
-`npm run eval:audit` 找到 30 个文件、27 个数据集（3 个仅元数据）、484 条用例、0 个错误，
-另有 1092 条警告与 30 条 info。警告：381 条用例缺分桶、381 条缺难度、182 条缺来源、
-22 个数据集未声明固定/轮换切分、17 个缺版本元数据、43 条 prompt 规范化后重复、64 条近似
-重复共享模板，以及 2 个数据集不符合 5:3:2 分桶。这些是可见缺口，不是被悄悄修掉的元数据；
-审计只扫 manifest 与 gate JSON，尚未纳入代码定义套件（另有约 172 条用例）。严格模式
-（`--strict`）会非零退出；在逐套件有意识地迁移前，上述阈值仍是建议线。
+`npm run eval:audit` 找到 42 个文件、39 个数据集（3 个仅元数据）、863 条用例、0 个错误，
+另有 165 条警告与 45 条 info。863 条用例现在都带有显式 `bucket`、`difficulty` 与
+来源/provenance 元数据，也没有数据集缺少 `name` / `version` / `split` 元数据。
+固定/轮换成员现在在存在真实来源切分的套件中声明：coding 的 routine 任务固定、
+challenge/incident-derived 任务轮换（`manifest.json`、`breadth/manifest.json`、
+`manifest-v1.json`）；voice 的 historical 探针用例固定、self-designed/daily 用例轮换；
+routing 的 incident-derived 用例固定、agent-authored 用例轮换。纯 challenge 的 coding
+层级和纯 incident-derived 的 doctranslate 层级声明为仅轮换，并保留切分不完整的建议警告。
+剩余警告都是可见的结构性缺口：64 对近似重复 prompt 共享样板、48 条 prompt 规范化后重复
+（多为 gate 夹具中成对上下文变体，属有意设计）、22 个数据集未声明固定/轮换切分、5 个
+仅声明轮换切分、18 个数据集不符合建议的 5:3:2 分桶、8 个 holdout 类套件缺少 holdout
+证明（`computer-use-long/manifest.authority.json` 选择器不再被误判为 holdout 数据集）。
+严格模式（`--strict`）仍会因这些警告非零退出；它们没有被悄悄压制或改判。
 
 本次快照新增两个确定性套件：`benchmark/incident-replay/`（6 例、零 Provider 事故回放；
 当前能力结果 6/6，老化记忆修复后）与 `benchmark/desktop-ui/`（4 例，含负向对照；真实 Chrome 在修复通道
 修复 Escape 后结果 4/4，首次 3/4 暴露该缺陷）。`src/eval/split-hygiene.ts` 提供纯函数跨切分重复/标识守卫，
 `src/eval/online-sampling.ts` 提供 `EvalTrajectoryV1` 上的只读种子采样与规则指标；两者
-未进入默认 `eval:audit`，但 `eval:audit --split-hygiene` 现在提供显式卫生视图（484 用例、
-126 个 unknown-split 警告、0 泄漏 error）。`benchmark/repair-holdout/` 增加 3 例脚本化
-开发校准切片（非封存 holdout）。全量确定性测试 **2374/2374 通过**；`npm run gate` PASS。
+未进入默认 `eval:audit`，但 `eval:audit --split-hygiene` 现在提供显式卫生视图（同样 863
+用例、0 泄漏 error、0 warning）。`benchmark/repair-holdout/` 增加 3 例脚本化开发校准切片（非封存
+holdout）。聚焦方法论测试 **19/19 通过**；`npm run gate` PASS。
 
 ## 可推翻条件
 

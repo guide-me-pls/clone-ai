@@ -1,7 +1,7 @@
 /**
  * Prompt-isolation tests: a failing situation briefing must not silence memory
  * push or executor descriptions, and a failing memory push must not silence the
- * briefing, while the charter carries the memory Q&A policy for version 32.
+ * briefing, while the charter carries the memory Q&A policy for version 33.
  * 简报隔离测试：情境简报失败不能连带屏蔽推记忆与执行者描述，推记忆失败也不能连带屏蔽简报；
  * 同时 Charter 第 32 版包含面向记忆问答的策略提示。
  */
@@ -20,8 +20,8 @@ async function tempDir(t: TestContext): Promise<string> {
   return directory;
 }
 
-test("charter version 32 states the focused keyword recall and tool-use policy", () => {
-  assert.equal(MAIN_AGENT_CHARTER_VERSION, 32);
+test("charter version 33 states the focused keyword recall and tool-use policy", () => {
+  assert.equal(MAIN_AGENT_CHARTER_VERSION, 33);
   assert.match(MAIN_AGENT_CHARTER, /云舟 \(Cloudark\), the orchestrator of Clone AI/);
   assert.doesNotMatch(MAIN_AGENT_CHARTER, /Main Agent of Clone AI/);
   assert.match(MAIN_AGENT_CHARTER, /call recall_memory with focused keywords \(who or what, not the whole question\)/);

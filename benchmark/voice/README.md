@@ -48,14 +48,14 @@ and `/Users/qihoo/.cache/clone-ai/voice/mlx-whisper/bin/python`.
 `--startup-timeout-ms`、`--keep-audio`、`--help`。默认使用本机缓存中的
 `whisper-large-v3-turbo` 模型和 mlx-whisper 虚拟环境 Python。
 
-On macOS, `say` and the Metal-backed Whisper worker may need to run outside the
-sandbox (`sandbox_permissions: "require_escalated"`). If `say` is sandboxed it
-can exit 0 while writing an empty AIFF; the runner detects the empty WAV and
-reports a synthesis error instead of scoring silence.
+On macOS, `say` and the Metal-backed Whisper worker may need direct host
+execution permissions. If `say` is restricted it can exit 0 while writing an
+empty AIFF; the runner detects the empty WAV and reports a synthesis error
+instead of scoring silence.
 
-在 macOS 上，`say` 与使用 Metal 的 Whisper worker 可能需要脱离沙箱运行
-（`sandbox_permissions: "require_escalated"`）。`say` 在沙箱内可能返回 0 但写出空
-AIFF；runner 会检测空 WAV 并报合成错误，而不是把静音当转写结果打分。
+在 macOS 上，`say` 与使用 Metal 的 Whisper worker 可能需要直接宿主执行权限。`say`
+被限制时可能返回 0 但写出空 AIFF；runner 会检测空 WAV 并报合成错误，而不是把静音当
+转写结果打分。
 
 ## Metrics / 指标
 

@@ -107,23 +107,27 @@ SHA-256 指纹、`consumedAt`、`branch` 和存在时的 `prUrl`。只有 `fixed
    （清单在 `scripts/nightly-rsi-policy.mjs`，包含策略、验证、Journal、Runtime、认证和部署文件）；
 5. **只产出草稿 PR**（`gh` 不可用时落为补丁文件）。
 
-The model runs headless (`claude -p`) with a narrow `--allowedTools` list and no
-web tools, capped by `--max-turns`. Errors from either phase are written to
-`~/.clone/rsi/phase1.json` / `phase2.json`; a lock file prevents overlapping runs.
+The legacy `scripts/nightly-rsi.mjs` scheduler runs its repair model headless
+(`claude -p`) with a narrow `--allowedTools` list and no web tools, capped by
+`--max-turns`; `npm run repair` instead runs the configured Clone AI worker as a
+Kernel Run. Errors from either phase are written to `~/.clone/rsi/phase1.json` /
+`phase2.json`; a lock file prevents overlapping runs.
 
-模型以无头模式运行，`--allowedTools` 很窄、禁用网络工具、限制轮次；两阶段的输出写入
-`~/.clone/rsi/`。锁文件防止两次运行重叠。
+旧的 `scripts/nightly-rsi.mjs` 调度入口以无头模式运行修复模型（`claude -p`），
+`--allowedTools` 很窄、禁用网络工具、限制轮次；`npm run repair` 则让已配置的 Clone AI
+Worker 作为 Kernel Run 执行。两阶段的输出写入 `~/.clone/rsi/`。锁文件防止两次运行重叠。
 
 ## Scheduling on macOS / 在 macOS 上定时
 
-Use launchd, not cron: an OAuth-authenticated Claude Code keeps its credentials
-in the login Keychain, which a bare cron session cannot unlock. A red self-check
+For the legacy scheduler, use launchd, not cron: an OAuth-authenticated Claude
+Code keeps its credentials in the login Keychain, which a bare cron session
+cannot unlock. A red self-check
 round exports its own traces, so the nightly job does not silently find an empty
 directory. Install `scripts/com.cloneai.rsi.plist.example` into
 `~/Library/LaunchAgents/`, adjust the paths, and load it in the GUI domain:
 
-用 launchd 而不是 cron：OAuth 登录的 Claude Code 把凭据放在登录钥匙串里，纯 cron 会话
-解不开它。红色的一轮自检会自己导出轨迹，夜间任务不会静默读到空目录。把示例 plist
+对旧调度入口，用 launchd 而不是 cron：OAuth 登录的 Claude Code 把凭据放在登录钥匙串里，
+纯 cron 会话解不开它。红色的一轮自检会自己导出轨迹，夜间任务不会静默读到空目录。把示例 plist
 放进 `~/Library/LaunchAgents/`，改好路径后在 GUI 域加载：
 
 ```bash
@@ -141,12 +145,12 @@ is reachable from a script.
 ## What it does not do / 它不做什么
 
 - It does not merge, deploy, restart the daemon, or change its own schedule.
-- It does not modify the regression tests, the policy engine, the sandbox, or
-  the authority model.
+- It does not modify the regression tests, the policy engine, the execution
+  boundaries, or the authority model.
 - It does not run when there are no traces, and it keeps the worktree on any
   failure so a person can look.
 - It cannot prove a fix is safe: tests plus a diff check bound the damage, and a
   human reads the PR. Treat the PR as a proposal, not a result.
 
-它不合并、不部署、不重启、不改自己的计划；不改测试、策略、沙箱与权限模型；没有轨迹时不运行；
+它不合并、不部署、不重启、不改自己的计划；不改测试、策略、执行边界与权限模型；没有轨迹时不运行；
 任何失败都保留 worktree。它也无法证明修复是安全的：测试加 diff 检查只是限定伤害范围，PR 仍需人读。

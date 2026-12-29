@@ -59,10 +59,18 @@ import {
 import { extractFileExpectations } from "./verification.ts";
 import { approvedCheckName, type VerifyNamedCheck } from "./verifier-plugins.ts";
 import { CLONE_DIRECTORY_NAME } from "../config/clone-home.ts";
-import { canonicalPath, isForbiddenPath, parseScope, pathWithin, type Scope } from "../authority/scope.ts";
+import { canonicalPath, isForbiddenPath, parseScope, pathWithin, scopeCovers, type Scope } from "../authority/scope.ts";
 import { ensureWriteScopes } from "../authority/write-scopes.ts";
 import { WORKER_BRIEF_MAX_CHARS } from "../planning/worker-brief.ts";
 import { appendWorkspaceHandoff, readWorkspaceHandoff } from "./workspace-handoff.ts";
+import {
+  validateConnectorActionArguments,
+  type ConnectorActionDescriptor,
+  type ConnectorActionPort,
+  type ConnectorActionRegistry,
+  type ConnectorActionReceipt,
+} from "../connectors/action-connector.ts";
+import { sanitizeObserved } from "../connectors/connector.ts";
 
 const ORPHANED_PLANNING_THRESHOLD_MS = 15 * 60 * 1000;
 
@@ -87,6 +95,13 @@ export interface CloneRuntimeOptions {
   journal: JournalStore;
   policy: PolicyEngine;
   verifier: Verifier;
+  /**
+   * Configured governed action connectors. Absent means no worker receives a
+   * connector-action port and external tools remain refused by default.
+   * 已配置的受治理动作连接器。缺省表示没有 Worker 会收到连接器动作端口，外部工具
+   * 继续按默认规则拒绝。
+   */
+  actionConnectors?: ConnectorActionRegistry;
   /** Runs the same policy-checked catalog command for the Worker and verifier. Worker 和验收器共用的命令入口。 */
   checkNamed?: VerifyNamedCheck;
   memory: MemoryPipeline;
@@ -250,6 +265,7 @@ export class CloneRuntime {
   readonly #journal: JournalStore;
   readonly #policy: PolicyEngine;
   readonly #verifier: Verifier;
+  readonly #actionConnectors?: ConnectorActionRegistry;
   readonly #memory: MemoryPipeline;
   /** Highest journal sequence already folded into the projection. 已并入投影的最高 Journal 序号。 */
   #appliedSequence = 0;
@@ -278,6 +294,7 @@ export class CloneRuntime {
     this.#journal = options.journal;
     this.#policy = options.policy;
     this.#verifier = options.verifier;
+    this.#actionConnectors = options.actionConnectors;
     this.#memory = options.memory;
     this.#memorySource = options.memorySource;
     this.#failureCatalog = options.failureCatalog ?? BUILT_IN_CATALOG;
@@ -606,6 +623,144 @@ export class CloneRuntime {
     };
     await this.recordIfStatus([{ type: "approval.granted", taskId: run.taskId, runId, payload: approval }], run.id, run.status);
     return approval;
+  }
+
+  /**
+   * Execute one action through a configured action connector and record the
+   * Kernel's receipt. The exact approval for the owning step is mandatory, and
+   * every required scope must already be covered by the step or work order.
+   * 通过已配置的动作连接器执行一个动作，并记录 Kernel 的 Receipt。所属步骤的精确审批
+   * 必不可少，且每个所需 Scope 必须已被步骤或工作单覆盖。
+   */
+  async executeConnectorAction(input: {
+    runId: string;
+    stepId: string;
+    connectorId: string;
+    action: string;
+    arguments: Record<string, unknown>;
+    workOrderId?: string;
+    signal?: AbortSignal;
+  }): Promise<ConnectorActionReceipt> {
+    await this.hydrate();
+    const run = this.requireRun(input.runId);
+    if (run.status === "completed" || run.status === "failed" || run.status === "cancelled") {
+      throw new Error(`Run ${run.id} already reached terminal status ${run.status}.`);
+    }
+    const plan = this.requirePlan(run);
+    const step = plan.steps.find((candidate) => candidate.id === input.stepId);
+    if (step === undefined) throw new Error(`Step ${input.stepId} is not part of run ${run.id}.`);
+    const workOrder = input.workOrderId === undefined
+      ? undefined
+      : step.subagents?.find((candidate) => candidate.id === input.workOrderId);
+    if (input.workOrderId !== undefined && workOrder === undefined) {
+      throw new Error(`Work order ${input.workOrderId} is not part of step ${step.id}.`);
+    }
+    if (this.#state.approvals[approvalKey(run.id, step.id)] === undefined) {
+      throw new Error(`Connector action requires the owner's exact approval for step ${step.id}.`);
+    }
+    const effectiveRisk = workOrder?.risk ?? step.risk;
+    if (effectiveRisk !== "external_side_effect" && effectiveRisk !== "irreversible") {
+      throw new Error(`Step ${step.id} is ${effectiveRisk}; connector actions require external_side_effect or irreversible risk.`);
+    }
+    const registry = this.#actionConnectors;
+    if (registry === undefined) {
+      throw new Error("No governed action connectors are configured.");
+    }
+    const found = registry.get(input.connectorId, input.action);
+    if (found === undefined) {
+      throw new Error(`Unknown connector action: ${input.connectorId}/${input.action}.`);
+    }
+    if (riskRank(found.definition.risk) > riskRank(effectiveRisk)) {
+      throw new Error(
+        `Connector action ${found.connector.id}/${found.definition.name} is ${found.definition.risk}, `
+        + `but step ${step.id} is only ${effectiveRisk}.`,
+      );
+    }
+    const scopes = workOrder?.scopes ?? step.scopes ?? [];
+    for (const required of found.definition.requiredScopes) {
+      if (!scopes.some((grant) => scopeCovers(grant, required))) {
+        throw new Error(
+          `Step ${step.id} does not declare a scope covering ${required.domain}:${required.resource}:${required.access} `
+          + `for connector action ${found.connector.id}/${found.definition.name}.`,
+        );
+      }
+    }
+    const args = validateConnectorActionArguments(input.arguments);
+    const existingReceipt = (this.#state.evidenceByRun[run.id] ?? []).find((item) => (
+      item.stepId === step.id
+      && (workOrder === undefined ? item.workOrderId === undefined : item.workOrderId === workOrder.id)
+      && item.kind === "receipt"
+    ));
+    if (existingReceipt !== undefined) {
+      throw new Error(`Step ${step.id} already has a receipt; a new external action needs a new approved step.`);
+    }
+    if (input.signal?.aborted === true) {
+      throw new Error("Connector action was cancelled before it started.");
+    }
+    const operationId = createHash("sha256")
+      .update(JSON.stringify({
+        runId: run.id,
+        stepId: step.id,
+        workOrderId: workOrder?.id,
+        connectorId: found.connector.id,
+        action: found.definition.name,
+        arguments: args,
+      }))
+      .digest("hex");
+    let result;
+    try {
+      result = await found.connector.execute(found.definition.name, args, {
+        operationId,
+        signal: input.signal ?? new AbortController().signal,
+      });
+    } catch (error: unknown) {
+      const reason = redactAuditText(error instanceof Error ? error.message : String(error));
+      throw new Error(`Connector ${found.connector.id}/${found.definition.name} failed: ${reason}`);
+    }
+    if (result === null || typeof result !== "object") {
+      throw new Error(`Connector ${found.connector.id}/${found.definition.name} returned an invalid result.`);
+    }
+    if (result.ok !== true) {
+      const reason = redactAuditText(result.error ?? result.summary ?? "The connector reported failure.");
+      throw new Error(`Connector ${found.connector.id}/${found.definition.name} failed: ${reason}`);
+    }
+    if (typeof result.summary !== "string" || result.summary.trim().length === 0) {
+      throw new Error(`Connector ${found.connector.id}/${found.definition.name} returned no summary.`);
+    }
+    if (typeof result.locator !== "string" || result.locator.trim().length === 0) {
+      throw new Error(`Connector ${found.connector.id}/${found.definition.name} returned no durable receipt locator.`);
+    }
+    const summary = redactAuditText(sanitizeObserved(result.summary)).slice(0, 2_000);
+    const locator = redactAuditText(result.locator.trim()).slice(0, 2_000);
+    const recordedAt = new Date().toISOString();
+    const receipt: ConnectorActionReceipt = {
+      operationId,
+      connectorId: found.connector.id,
+      action: found.definition.name,
+      status: "completed",
+      summary,
+      locator,
+      recordedAt,
+    };
+    const evidence: Evidence = {
+      id: randomUUID(),
+      runId: run.id,
+      stepId: step.id,
+      ...(workOrder === undefined ? {} : { workOrderId: workOrder.id }),
+      producedBy: `connector:${found.connector.id}`,
+      origin: "kernel",
+      kind: "receipt",
+      summary: `Connector ${found.connector.id} completed "${found.definition.name}" (operation ${operationId}): ${summary}`,
+      locator,
+      createdAt: recordedAt,
+    };
+    await this.record({ type: "evidence.recorded", taskId: run.taskId, runId: run.id, payload: evidence });
+    return receipt;
+  }
+
+  /** The governed action descriptors this runtime can offer to an approved worker. 本 Runtime 可向已批准 Worker 提供的受治理动作描述。 */
+  connectorActions(): readonly ConnectorActionDescriptor[] {
+    return this.#actionConnectors?.list() ?? [];
   }
 
   async execute(runId: string, agents: AgentRegistry, guard: ExecutionGuard = {}): Promise<DispatchResult> {
@@ -1017,6 +1172,42 @@ export class CloneRuntime {
     };
   }
 
+  /**
+   * The worker-facing action port exists only for an approved external step
+   * whose declared scopes cover at least one configured connector action. The
+   * port re-checks everything when called; passing it is not authority.
+   * Worker 可见的动作端口只存在于已批准的外部步骤，且该步骤声明的 Scope 至少覆盖
+   * 一个已配置的连接器动作。端口在调用时会重新核对全部条件；传入端口本身不是权限。
+   */
+  private connectorActionPort(input: { run: Run; step: PlanStep; workOrder?: SubagentWorkOrder }): ConnectorActionPort | undefined {
+    if (this.#actionConnectors === undefined) return undefined;
+    if (this.#state.approvals[approvalKey(input.run.id, input.step.id)] === undefined) return undefined;
+    const effectiveRisk = input.workOrder?.risk ?? input.step.risk;
+    if (effectiveRisk !== "external_side_effect" && effectiveRisk !== "irreversible") return undefined;
+    const scopes = input.workOrder?.scopes ?? input.step.scopes ?? [];
+    if (scopes.length === 0) return undefined;
+    const actions = this.#actionConnectors.list().filter((descriptor) => (
+      riskRank(descriptor.risk) <= riskRank(effectiveRisk)
+      && descriptor.requiredScopes.every((required) => scopes.some((grant) => scopeCovers(grant, required)))
+    ));
+    if (actions.length === 0) return undefined;
+    return {
+      actions,
+      execute: async (request) => {
+        const receipt = await this.executeConnectorAction({
+          runId: input.run.id,
+          stepId: input.step.id,
+          ...(input.workOrder === undefined ? {} : { workOrderId: input.workOrder.id }),
+          connectorId: request.connectorId,
+          action: request.action,
+          arguments: request.arguments,
+          ...(request.signal === undefined ? {} : { signal: request.signal }),
+        });
+        return { ok: true, summary: receipt.summary, locator: receipt.locator };
+      },
+    };
+  }
+
   private async executeSingleAgent(input: { run: Run; task: Task; step: PlanStep; agents: AgentRegistry; policyDecision: PolicyDecision; policyOverride?: boolean }): Promise<void> {
     const workspace = input.step.sourceWorkspace ?? this.#workspacePath;
     // A read-only single-agent step never writes workspace files, so it must
@@ -1057,6 +1248,7 @@ export class CloneRuntime {
       );
     }
     const memoryContext = await this.compileMemoryContext({ run: input.run, task: input.task, step: input.step });
+    const connectorActionPort = this.connectorActionPort({ run: input.run, step: input.step });
     const handoffWorkspace = input.step.sourceWorkspace ?? this.#workspacePath;
     await this.withExecutionWorkspace(input.step, input.step.risk, `${input.run.id}-${input.step.id}`, async (workspace) => {
       const workspaceHandoff = await this.workspaceHandoffFor(handoffWorkspace, new Set());
@@ -1074,6 +1266,7 @@ export class CloneRuntime {
           : { unrestrictedDomains: input.policyDecision.unrestrictedDomains }),
         ...(input.policyDecision.workspaceWriteAllowed === true ? { workspaceWriteAllowed: true } : {}),
         ...(input.policyOverride === true ? { policyOverride: true } : {}),
+        ...(connectorActionPort === undefined ? {} : { connectorActionPort }),
         ...this.assignmentWorkspaceFields(workspace),
       };
       const executionAuthorization = evidenceAuthorization(capabilities);
@@ -1092,6 +1285,9 @@ export class CloneRuntime {
           // 授权快照让 Journal 可以自审计：事后重放能对照派发时该 Adapter 实际被允许的
           // 证据类型，校验每一条已记录的 Evidence。
           authorizedEvidenceKinds: [...executionAuthorization],
+          ...(connectorActionPort === undefined
+            ? {}
+            : { trustedReceiptProducers: trustedReceiptProducers(connectorActionPort) }),
           memoryItemIds: memoryContext?.items.map((item) => item.id) ?? [],
           ...(workspace.path === undefined ? {} : { workspacePath: workspace.path }),
           ...isolationAudit(workspace),
@@ -1250,6 +1446,11 @@ export class CloneRuntime {
       .map((dependencyId) => this.#state.subagents[subagentKey(input.run.id, dependencyId)])
       .filter((item): item is SubagentRun => item !== undefined && item.status === "completed" && typeof item.summary === "string" && item.summary.length > 0)
       .map((item) => ({ workOrderId: item.workOrderId, title: item.title, summary: item.summary! }));
+    const connectorActionPort = this.connectorActionPort({
+      run: input.run,
+      step: input.step,
+      workOrder: input.workOrder,
+    });
     const assignment: ExecutionAssignment = {
       run: input.run,
       task: input.task,
@@ -1266,6 +1467,7 @@ export class CloneRuntime {
         : { unrestrictedDomains: input.policyDecision.unrestrictedDomains }),
       ...(input.policyDecision.workspaceWriteAllowed === true ? { workspaceWriteAllowed: true } : {}),
       ...(input.policyOverride === true ? { policyOverride: true } : {}),
+      ...(connectorActionPort === undefined ? {} : { connectorActionPort }),
     };
     let adapterCapabilities = await adapter.capabilities();
     let allowedEvidenceKinds = evidenceAuthorization(adapterCapabilities);
@@ -1341,6 +1543,9 @@ export class CloneRuntime {
           payload: {
             ...subagent,
             authorizedEvidenceKinds: [...allowedEvidenceKinds],
+            ...(connectorActionPort === undefined
+              ? {}
+              : { trustedReceiptProducers: trustedReceiptProducers(connectorActionPort) }),
             memoryItemIds: memoryContext?.items.map((item) => item.id) ?? [],
             ...isolationAudit(workspace),
           },
@@ -1350,7 +1555,16 @@ export class CloneRuntime {
           type: "subagent.resumed",
           taskId: input.task.id,
           runId: input.run.id,
-          payload: { workOrderId: input.workOrder.id, sessionId, adapterId: adapter.id, attempt, retrySafeAfterInterruption: retrySafe },
+          payload: {
+            workOrderId: input.workOrder.id,
+            sessionId,
+            adapterId: adapter.id,
+            attempt,
+            retrySafeAfterInterruption: retrySafe,
+            ...(connectorActionPort === undefined
+              ? {}
+              : { trustedReceiptProducers: trustedReceiptProducers(connectorActionPort) }),
+          },
         });
       }
 
@@ -2278,6 +2492,7 @@ export class CloneRuntime {
       stepId: input.step.id,
       workOrderId: input.workOrder?.id,
       producedBy: input.executor.agentId,
+      origin: "adapter",
       createdAt: new Date().toISOString(),
     };
     await this.record({ type: "evidence.recorded", taskId: input.task.id, runId: input.run.id, payload: evidence });
@@ -2753,6 +2968,10 @@ const RISK_ORDER: RiskClass[] = ["read_only", "reversible_write", "external_side
 
 function riskRank(risk: RiskClass): number {
   return RISK_ORDER.indexOf(risk);
+}
+
+function trustedReceiptProducers(port: ConnectorActionPort): string[] {
+  return [...new Set(port.actions.map((action) => `connector:${action.connectorId}`))];
 }
 
 /**
