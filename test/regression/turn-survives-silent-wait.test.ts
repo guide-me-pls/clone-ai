@@ -88,7 +88,7 @@ test("a silent in-flight turn sends SSE keepalive comments and holds the idle-sl
       }
     } catch {
       // The abort in cleanup ends a failed read.
-      // 清理阶段的中止会结束一次失败的读取。
+      // 清理时的中止会结束这次失败的读取。
     } finally {
       ended = true;
     }

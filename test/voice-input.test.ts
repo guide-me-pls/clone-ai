@@ -315,7 +315,8 @@ test("native dictation stays active across premature final results and transient
   assert.ok(handleStart >= 0 && handleEnd > handleStart, "handleResult must exist before stopOnMain");
   const handleResult = voiceSwift.slice(handleStart, handleEnd);
   assert.match(handleResult, /if result\.isFinal \{/);
-  assert.match(handleResult, /if stopping \{[\s\S]*?finishWithRefinement\(text: fullTranscript\(\), preview: fullTranscript\(\)\)[\s\S]*?return/);
+  assert.match(handleResult, /if stopping \{[\s\S]*?finishWithRefinement\(text: fullTranscript\(\), preview: fullTranscript\(\)\)[\s\S]*?\} else \{/);
+  assert.match(handleResult, /let finalSegment = segment\.isEmpty \? lastPartial : segment/);
   assert.match(handleResult, /commitSegment\(finalSegment\)[\s\S]*?scheduleSegmentRestart\(/);
   assert.match(handleResult, /if let error \{[\s\S]*?if stopping \{[\s\S]*?finishWithRefinement\(text: fullTranscript\(\), preview: fullTranscript\(\)\)[\s\S]*?handleRecognitionError\(error\)/);
   assert.doesNotMatch(handleResult, /if result\.isFinal \{\s*finish\(/);

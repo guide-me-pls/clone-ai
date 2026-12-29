@@ -298,6 +298,17 @@
 
 - **主张。** Agent 设置页现在使用填满行的两列概览；网关列在宽屏均衡、1360px 以下堆叠，模型选择器与上下文窗口说明不再挤压；Worker 状态直接对齐且只保留一个刷新动作；空侧栏只有一个「新请求」动作；定时时间输入完整显示 `HH:MM`；审计统计卡填满每行；就绪状态/检查时间和技能目录更可读；390px 下设置在 3 列导航下折叠为单内容列，而不是被挤成 212px。
 - **证据。** `npm run browser:e2e -- --out /private/tmp/clone-browser-check-after2` 通过 **23/23 检查、14 张截图、8.7s**（`settings-agent-layout`：宽屏 2/2、紧凑 2/1、无裁切控件，定时时间 112px，审计 2 行填满；`settings-mobile-layout`：外壳 1 列、导航 3 列、Agent 概览/网关 1/1 列、无溢出），对照改动前实测的 2 张卡 3 条概览轨道、261px 网关右列、6+1 审计卡、定时时间被裁和手机内容 212px。UI 聚焦测试 **80/80**，全量 `npm test` **2490/2490**，`npm run typecheck` 退出码 0，`npm run lint:tests` 338 文件 clean，`npm run gate` PASS。无 Provider 调用。
+
+## 2026-12-27 —— 语音模型校对把校对清单从 10/24 提到 24/24
+
+- **主张。** 本地 Whisper 终稿之后，经 `POST /api/voice/refine` 的一次短模型校对（DeepSeek V4.1 Flash，`reasoning_effort: low`）删除口癖与重复、修正同音字错误（`幸福` → `修复`、`部属` → `部署`）并原样保留技术术语：24/24 用例通过，原始转写基线 10/24（修好 14、破坏 0、24/24 完全一致），时延 p50 1259 ms / p95 2984 ms，平均 330 token。每次请求都记录到 `~/.clone/voice/transcripts.jsonl`（`npm run voice:log`）；任何失败回退到原始转写。
+- **证据。** `node --experimental-strip-types benchmark/voice/refine-eval.mjs --out benchmark/results/voice-refine.json` → 校对后 24/24，基线 10/24，修好 14，破坏 0；结果文件 `benchmark/results/voice-refine.json`、`benchmark/results/voice-refine-kimi.json`；测试 `test/voice-refine.test.ts`、`test/voice-input.test.ts`。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](../engineering/optimizations.zh-CN.md)
+
+## 2026-12-27 —— 语音终稿：术语表提示词把技术术语命中率从 52% 提到 96%
+
+- **主张。** 本地 MLX Whisper 终稿现在把 12 个术语的术语表作为 `initial_prompt` 发送并还原术语变体，在新本地语音评测上把技术术语命中率从 25/48（52.08%）提到 46/48（95.83%），总 CER 4.91% → 1.30%、英文 WER 12.50% → 2.08%，热态 p50 192 ms / p95 216 ms。
+- **证据。** `node --experimental-strip-types benchmark/voice/run.mjs --variant prompt --baseline benchmark/results/voice-baseline.json --out benchmark/results/voice-prompt.json` → 配对验收 PASS（Δ 术语命中 +43.75pp、Δ 中文 CER −4.98pp、Δ 英文 WER −10.42pp、Δ 违规 −10）；结果文件 `benchmark/results/voice-baseline.json`、`benchmark/results/voice-prompt.json`。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](../engineering/optimizations.zh-CN.md)
 
 ## 2026-12-27 —— 取代者让当前真相保持在下游分数门槛之上
