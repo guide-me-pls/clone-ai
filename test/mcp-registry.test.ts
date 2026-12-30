@@ -100,3 +100,15 @@ test("chrome-devtools is installed with Google's usage statistics switched off",
   });
   assert.deepEqual(resolved.args, ["--no-usage-statistics"]);
 });
+
+test("playwright keeps its browser profile in the clone home", () => {
+  const resolved = resolveRegistryServer({
+    entryId: "playwright",
+    inputs: {},
+    dataDirectory: "/Users/owner/.clone",
+  });
+  const profileIndex = resolved.args.indexOf("--user-data-dir");
+  assert.ok(profileIndex >= 0, "playwright must pass --user-data-dir");
+  assert.equal(resolved.args[profileIndex + 1], "/Users/owner/.clone/browser-profiles/playwright");
+  assert.equal(resolved.args.some((arg) => arg.includes("{dataDir}")), false);
+});

@@ -21,6 +21,7 @@ const { values } = parseArgs({ options: {
   width: { type: "string" },
   height: { type: "string" },
   chrome: { type: "string" },
+  "profile-dir": { type: "string" },
   "remote-host": { type: "string" },
   "remote-helper": { type: "string" },
   "clone-home": { type: "string" },
@@ -112,6 +113,7 @@ if (values.url !== undefined || (values["allowed-origin"]?.length ?? 0) > 0) {
   if (values.width !== undefined) args.push("--width", values.width);
   if (values.height !== undefined) args.push("--height", values.height);
   if (values.chrome !== undefined) args.push("--chrome", resolve(values.chrome));
+  if (values["profile-dir"] !== undefined) args.push("--profile-dir", resolve(values["profile-dir"]));
   const server = {
     id: COMPUTER_USE_SERVER_ID,
     enabled: true,
@@ -132,7 +134,7 @@ if (values.url !== undefined || (values["allowed-origin"]?.length ?? 0) > 0) {
     await copyFile(PNG_OVERLAY_SOURCE, pngOverlayPath);
     await writeJsonAtomic(path, merged);
     console.log(`Installed isolated browser computer-use in ${path}.`);
-    console.log("The agent works in a disposable headless Chrome profile and never controls your desktop.");
+    console.log("The agent works in an isolated headless Chrome profile saved in the clone home, so logins persist across turns; it never controls your desktop.");
   }
 } else if (values["remote-host"] !== undefined || values["remote-helper"] !== undefined) {
   if (values["remote-host"] === undefined) fail("Remote macOS mode requires --remote-host user@vm-host.");

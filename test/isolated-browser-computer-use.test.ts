@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { existsSync } from "node:fs";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -101,18 +102,20 @@ test("isolated browser computer-use uses a separate headless profile and remote 
   origin = `http://127.0.0.1:${port}`;
   t.after(() => closeServer(preview));
 
+  const profileDirectory = await mkdtemp(join(tmpdir(), "clone-ai-computer-use-profile-"));
   const session = await launchIsolatedBrowser({
     startUrl: `${origin}/`,
     allowedOrigins: [origin],
     chromePath: chrome,
     width: 900,
     height: 700,
+    profileDir: profileDirectory,
   });
   let closed = false;
   t.after(async () => {
     if (!closed) await session.close();
   });
-  assert.ok(session.profileDirectory.startsWith(join(tmpdir(), "clone-ai-computer-use-browser-")));
+  assert.equal(session.profileDirectory, profileDirectory);
   assert.ok(session.child.spawnargs.includes("--headless=new"));
   assert.ok(session.child.spawnargs.includes(`--user-data-dir=${session.profileDirectory}`));
   assert.equal(session.width, 900);
@@ -167,7 +170,9 @@ test("isolated browser computer-use uses a separate headless profile and remote 
 
   await session.close();
   closed = true;
-  assert.equal(existsSync(session.profileDirectory), false);
+  // The profile is persistent so a login survives across turns.
+  // profile 是持久的，登录态因此跨回合保留。
+  assert.equal(existsSync(profileDirectory), true);
 });
 
 test("isolated browser reports pointer hit targets and marks returned screenshots without disturbing raw-frame waits", async (t: TestContext) => {
@@ -802,6 +807,9 @@ test("the isolated browser parser requires explicit allowed origins", () => {
   assert.equal(isAllowedBrowserUrl("about:blank", parsed.allowedOrigins), true);
   assert.throws(() => parseIsolatedServerArgs(["--url", "file:///tmp/page.html"]), /http and https/);
   assert.throws(() => parseIsolatedServerArgs([]), /Provide --url or at least one --allowed-origin/);
+  const withProfile = parseIsolatedServerArgs(["--url", "http://127.0.0.1:8135/", "--profile-dir", "/tmp/x"]);
+  assert.equal(withProfile.profileDir, "/tmp/x");
+  assert.throws(() => parseIsolatedServerArgs(["--url", "http://127.0.0.1:8135/", "--profile-dir"]), /Missing value for --profile-dir/);
 });
 
 test("the isolated browser MCP server answers initialize, tools/list and screenshot over stdio", async (t: TestContext) => {
