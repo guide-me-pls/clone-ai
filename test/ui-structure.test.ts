@@ -1048,6 +1048,7 @@ test("a Markdown table renders as a table and carries its CSV", async () => {
 
   const html = richText("今天的情况：\n\n| 位置 | 状态 |\n| :--- | ---: |\n| `src/a.js` | **已修改** |\n| b | c |\n\n结束。");
   assert.match(html, /<table class="md-table">/);
+  assert.match(html, /<table class="md-table"><colgroup><col style="width:\d+%"><col style="width:\d+%"><\/colgroup><thead>/);
   assert.match(html, /<th class="md-table-cell md-table-cell--left">位置<\/th>/);
   assert.match(html, /<th class="md-table-cell md-table-cell--right">状态<\/th>/);
   assert.match(html, /<td class="md-table-cell md-table-cell--left"><code class="md-inline">src\/a\.js<\/code><\/td>/);

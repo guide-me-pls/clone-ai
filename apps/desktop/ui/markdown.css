@@ -307,12 +307,13 @@ html[data-theme="dark"] .md-code {
 .md-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12.5px;
-  line-height: 1.55;
+  font-size: 12px;
+  line-height: 1.5;
   font-variant-numeric: tabular-nums;
 }
 .md-table .md-table-cell {
   padding: 7px 10px;
+  min-width: 4em;
   border-bottom: 1px solid var(--qw-border);
   color: var(--qw-text);
   text-align: left;
@@ -320,9 +321,12 @@ html[data-theme="dark"] .md-code {
   overflow-wrap: break-word;
 }
 .md-table th.md-table-cell {
+  padding: 6px 10px;
   color: var(--qw-text);
   background: var(--md-table-head);
+  font-size: 11px;
   font-weight: 600;
+  letter-spacing: .02em;
   white-space: nowrap;
 }
 .md-table tbody tr:last-child .md-table-cell {

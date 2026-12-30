@@ -5498,8 +5498,34 @@ function csvCell(value) {
   const text = tableCellText(value);
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
+/** 单元格内容的视觉宽度：中日韩/全角字符记 1，其余字符约记 0.55（供列宽分配用）。 */
+function markdownCellWidth(value) {
+  const text = tableCellText(value).replace(/\s+/g, " ").trim();
+  let width = 0;
+  for (const ch of text) width += ch.codePointAt(0) >= 0x2e80 ? 1 : 0.55;
+  return width;
+}
+/** 每列的百分比宽度：取该列平均内容宽度的平方根来分配，避免长文本列把短列压成一两个字。 */
+function markdownColumnWidths(table) {
+  const count = table.header.length;
+  if (count < 2) return [];
+  const weights = [];
+  for (let index = 0; index < count; index += 1) {
+    const widths = table.rows.map((row) => markdownCellWidth(row[index] ?? ""));
+    widths.push(markdownCellWidth(table.header[index] ?? ""));
+    const mean = widths.reduce((sum, value) => sum + value, 0) / Math.max(1, widths.length);
+    weights.push(Math.sqrt(Math.max(3, mean)));
+  }
+  const total = weights.reduce((sum, value) => sum + value, 0);
+  const shares = weights.map((value) => Math.min(80, Math.max(8, Math.round((value / total) * 100))));
+  const drift = 100 - shares.reduce((sum, value) => sum + value, 0);
+  shares[shares.indexOf(Math.max(...shares))] += drift;
+  return shares;
+}
 function markdownTableMarkup(table) {
   const alignment = (index) => table.alignments[index] ? ` md-table-cell--${table.alignments[index]}` : "";
+  const widths = markdownColumnWidths(table);
+  const colgroup = widths.length ? `<colgroup>${widths.map((width) => `<col style="width:${width}%">`).join("")}</colgroup>` : "";
   const head = table.header.map((cell, index) => `<th class="md-table-cell${alignment(index)}">${mdInline(cell)}</th>`).join("");
   const body = table.rows.map((row) => `<tr>${table.header.map((_, index) => `<td class="md-table-cell${alignment(index)}">${mdInline(row[index] ?? "")}</td>`).join("")}</tr>`).join("");
   const csv = [table.header, ...table.rows].map((row) => table.header.map((_, index) => csvCell(row[index] ?? "")).join(",")).join("\n");
@@ -5510,7 +5536,7 @@ function markdownTableMarkup(table) {
   // CSV 随按钮保存，点击处理无需表格注册表：转义进属性后，它能在消息的每次重渲染中存活。
   // 换行变成字符引用，因为在这段标记恢复之后，消息渲染会把字面换行变成 <br>；DOM 会解码回来。
   const csvAttribute = escape(csv).replace(/\n/g, "&#10;").replace(/\r/g, "&#13;");
-  return `<div class="md-table-wrap"><div class="md-table-tools"><button class="md-table-export" type="button" data-export-table data-export-csv="${csvAttribute}" title="导出 CSV（Excel 可直接打开）" aria-label="导出这张表为 CSV">导出 CSV</button></div><div class="md-table-scroll"><table class="md-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div></div>`;
+  return `<div class="md-table-wrap"><div class="md-table-tools"><button class="md-table-export" type="button" data-export-table data-export-csv="${csvAttribute}" title="导出 CSV（Excel 可直接打开）" aria-label="导出这张表为 CSV">导出 CSV</button></div><div class="md-table-scroll"><table class="md-table">${colgroup}<thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div></div>`;
 }
 /**
  * A small, truthful diff renderer for fenced `diff` blocks. It marks added,
