@@ -45,3 +45,19 @@ test("runner rejects a LoCoMo file whose sha256 does not match the pinned digest
   await writeFile(fake, "[]", "utf8");
   await assert.rejects(loadVerifiedLocomo(spec, { dataPath: fake }), /SHA-256 mismatch/);
 });
+
+test("query-probe fixture loader deduplicates probes by question id", async () => {
+  const { loadSemanticQueryProbes } = await import("../benchmark/memory-public/run.ts");
+  const { mkdtemp, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "memory-probe-fixture-"));
+  const fixture = join(dir, "probes.json");
+  await writeFile(fixture, JSON.stringify({ rows: [
+    { id: "conv-47-q1", queries: ["James game", " James game ", "company headphones"] },
+    { id: "conv-47-q2", queries: ["   ", 42] },
+  ] }), "utf8");
+  const loaded = await loadSemanticQueryProbes(fixture);
+  assert.equal(loaded.count, 2);
+  assert.deepEqual(loaded.byId.get("conv-47-q1"), ["James game", "company headphones"]);
+});

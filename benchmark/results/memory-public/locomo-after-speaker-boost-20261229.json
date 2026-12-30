@@ -1,0 +1,161 @@
+{
+  "benchmark": "locomo-public-retrieval-and-readback",
+  "version": 1,
+  "dataset": {
+    "name": "locomo10",
+    "sha256": "79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4",
+    "sourceUrl": "https://raw.githubusercontent.com/snap-research/locomo/3eb6f2c585f5e1699204e3c3bdf7adc5c28cb376/data/locomo10.json",
+    "license": "CC BY-NC 4.0 (Attribution-NonCommercial 4.0 International; upstream content is fetched and verified at runtime, never redistributed in this MIT repository)",
+    "localFile": "/private/tmp/locomo10.json"
+  },
+  "provider": "no provider",
+  "params": {
+    "granularity": "turn",
+    "maxResults": [
+      6,
+      10,
+      16
+    ],
+    "minRatio": 0.2,
+    "readbackNeighbors": 1,
+    "readbackMaxItems": 24,
+    "seed": 0
+  },
+  "metrics": {
+    "all": {
+      "questions": 1444,
+      "recallAllAt6": 0.5367,
+      "recallAllAt10": 0.5796,
+      "recallAllAt16": 0.6212,
+      "recallAt6": 0.5889,
+      "recallAt10": 0.6369,
+      "recallAt16": 0.6826,
+      "readbackEvidenceAllAt16": 0.6565,
+      "readbackEvidenceRecallAt16": 0.7189,
+      "adversarialCat5": {
+        "questions": 446,
+        "trapInTop4Rate": 0.2982,
+        "trapInTop10Rate": 0.3924
+      }
+    },
+    "dev": {
+      "questions": 318,
+      "recallAllAt6": 0.5314,
+      "recallAllAt10": 0.5912,
+      "recallAllAt16": 0.6415,
+      "recallAt6": 0.5944,
+      "recallAt10": 0.655,
+      "recallAt16": 0.7039,
+      "readbackEvidenceAllAt16": 0.6698,
+      "readbackEvidenceRecallAt16": 0.7352,
+      "adversarialCat5": {
+        "questions": 88,
+        "trapInTop4Rate": 0.2727,
+        "trapInTop10Rate": 0.3523
+      }
+    },
+    "holdout": {
+      "questions": 1126,
+      "recallAllAt6": 0.5382,
+      "recallAllAt10": 0.5764,
+      "recallAllAt16": 0.6155,
+      "recallAt6": 0.5873,
+      "recallAt10": 0.6318,
+      "recallAt16": 0.6766,
+      "readbackEvidenceAllAt16": 0.6528,
+      "readbackEvidenceRecallAt16": 0.7144,
+      "adversarialCat5": {
+        "questions": 358,
+        "trapInTop4Rate": 0.3045,
+        "trapInTop10Rate": 0.4022
+      }
+    },
+    "feyaSix": {
+      "questions": 6,
+      "recallAllAt6": 0.5,
+      "recallAllAt10": 0.5,
+      "recallAllAt16": 0.5,
+      "recallAt6": 0.6111,
+      "recallAt10": 0.6111,
+      "recallAt16": 0.6111,
+      "readbackEvidenceAllAt16": 0.5,
+      "readbackEvidenceRecallAt16": 0.6111,
+      "adversarialCat5": {
+        "questions": 0,
+        "trapInTop4Rate": 0,
+        "trapInTop10Rate": 0
+      }
+    },
+    "feyaPerCase": [
+      {
+        "id": "conv-47-q32",
+        "question": "Where was James at on July 12, 2022?",
+        "gold": [
+          "D16:9"
+        ],
+        "k6Hits": 0,
+        "k16Hits": 0,
+        "readbackHits": 0
+      },
+      {
+        "id": "conv-47-q45",
+        "question": "What kind of beer does McGee's bar serve?",
+        "gold": [
+          "D21:15",
+          "D21:17",
+          "D23:3"
+        ],
+        "k6Hits": 2,
+        "k16Hits": 2,
+        "readbackHits": 2
+      },
+      {
+        "id": "conv-47-q120",
+        "question": "Which company's headphones did John choose for gaming?",
+        "gold": [
+          "D23:10"
+        ],
+        "k6Hits": 1,
+        "k16Hits": 1,
+        "readbackHits": 1
+      },
+      {
+        "id": "conv-48-q19",
+        "question": "How many times has Jolene been to France?",
+        "gold": [
+          "D2:24",
+          "D1:8"
+        ],
+        "k6Hits": 0,
+        "k16Hits": 0,
+        "readbackHits": 0
+      },
+      {
+        "id": "conv-48-q21",
+        "question": "When do Jolene and her partner plan to complete the game \"Walking Dead\"?",
+        "gold": [
+          "D2:30"
+        ],
+        "k6Hits": 1,
+        "k16Hits": 1,
+        "readbackHits": 1
+      },
+      {
+        "id": "conv-48-q115",
+        "question": "What activity does Deborah incorporate into her daily routine after going for a morning jog in the park?",
+        "gold": [
+          "D7:18"
+        ],
+        "k6Hits": 1,
+        "k16Hits": 1,
+        "readbackHits": 1
+      }
+    ],
+    "recallLatencyMs": {
+      "count": 1986,
+      "mean": 21.68,
+      "p50": 17.53,
+      "p95": 48.73
+    }
+  }
+}

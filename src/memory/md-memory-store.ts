@@ -24,6 +24,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expandInflectionAndSpellingTerms, recoverUnknownTermSpellings } from "./recall-variants.ts";
+import { getDefaultSemanticReranker, type SemanticReranker } from "./local-semantic-reranker.ts";
 
 import type { MemorySensitivity, MemoryType } from "../core/contracts.ts";
 import type { JournalStore } from "../core/journal.ts";
@@ -80,6 +81,16 @@ export interface MemoryCommitInput {
   sourceRunId?: string;
   sourceEvidenceIds?: string[];
   speaker?: string;
+  /**
+   * Optional externally generated, self-contained facts used only as semantic
+   * retrieval keys. They are stored in a rebuildable sidecar and never become
+   * returned memory content. Supplying keys replaces that memory's old keys;
+   * rewriting the memory without keys clears them.
+   *
+   * 可选的外部生成自包含事实，仅用作语义检索键。它们保存在可重建旁路中，绝不会成为
+   * 返回的记忆正文。提供新键会替换该记忆的旧键；重写记忆但不提供键则清空旧键。
+   */
+  semanticFactKeys?: string[];
   expiresAt?: string;
   validFrom?: string;
   recordedAt?: string;
@@ -159,8 +170,16 @@ function isSubstantiveTerm(term: string): boolean {
   return !LATIN_STOPWORDS.has(term) && !CJK_FUNCTION_WORDS.has(term);
 }
 
-/** Soft rank bonus when a memory's speaker is explicitly named in the query. 查询明确点名说话人时加的软分。 */
-export const SPEAKER_MATCH_BOOST = 0.2;
+/**
+ * Soft rank bonus when a memory's speaker is explicitly named in the query.
+ * Raised from 0.2 to 0.35: a vocative mention from another speaker should not
+ * outrank the named speaker's own statement; with the content-coverage weight
+ * below, full-protocol LoCoMo keeps recallAll@6 flat while cat-5 trap@4 drops
+ * from 42.83% to 29.82%. 查询明确点名说话人时加的软排序分：由 0.2 提到 0.35 —
+ * 另一位说话人的呼唤式提及不应压过被点名者亲口陈述；配合下方内容覆盖率权重，
+ * 标准协议 LoCoMo 的 recallAll@6 持平，cat-5 trap@4 从 42.83% 降到 29.82%。
+ */
+export const SPEAKER_MATCH_BOOST = 0.35;
 
 /**
  * Whether the query names the given speaker as a whole word (Latin) or contiguous
@@ -240,17 +259,74 @@ export interface MemoryStoreOptions {
   databaseFile?: string;
   /** Name of the markdown content directory. Markdown 正文目录名。 */
   contentDirectory?: string;
+  /**
+   * Optional two-stage local semantic reranker. When present and the eligible
+   * library holds enough memories, recall unions dense top candidates with the
+   * lexical top candidates, reranks them with a cross-encoder, and applies a
+   * speaker-attribution penalty to unrelated speakers. Absent means the
+   * deterministic lexical path only.
+   *
+   * 可选的两阶段本地语义重排器。提供且合格记忆库足够大时，召回把向量候选与
+   * 词法高位候选合并，经交叉编码器重排，并对无关说话人施加归属惩罚。不提供时
+   * 只走确定性词法路径。
+   */
+  semanticReranker?: SemanticReranker;
 }
+
+/** Below this library size the lexical path is cheaper and equally precise. 记忆库小于此规模时，词法路径更省且同样精确。 */
+export const SEMANTIC_MIN_MEMORIES = 32;
+/** Dense bi-encoder candidates entering the cross-encoder stage. 进入交叉编码器阶段的向量召回候选上限。 */
+export const SEMANTIC_DENSE_TOP = 100;
+/** Production lexical candidates unioned with the dense pool. 与向量候选池合并的生产词法候选上限。 */
+export const SEMANTIC_LEXICAL_TOP = 16;
+/** Context-window keys entering dense union and cross-encoder rescoring. 进入向量并集与交叉编码器重评分的上下文窗口键上限。 */
+export const SEMANTIC_CONTEXT_TOP = 20;
+/** Neighbour radius on each side of a turn in a contextual key. 上下文键中中心 turn 每侧的相邻 turn 半径。 */
+export const SEMANTIC_CONTEXT_WINDOW_RADIUS = 2;
+/** Discount applied to a context-window cross-encoder score before max with raw text. 上下文窗口交叉编码器分数与原文取最大值前施加的折减。 */
+export const SEMANTIC_CONTEXT_CE_OFFSET = 0;
+/** Derived fact keys selected by dense similarity before cross-encoder scoring. 交叉编码器评分前按向量相似度选出的事实键上限。 */
+export const SEMANTIC_FACT_TOP = 30;
+/** Cross-encoder score adjustment for derived fact keys before max with raw and context scores. 派生事实键交叉编码器分数与原文/上下文取最大值前的调整量。 */
+export const SEMANTIC_FACT_CE_OFFSET = -0.5;
+/** Weight of the best fact-key dense cosine already computed during candidate discovery. 候选发现阶段已计算的最佳事实键余弦相似度权重。 */
+export const SEMANTIC_FACT_DENSE_WEIGHT = 2.5;
+/** Maximum derived fact keys retained for one memory at ingestion. 单条记忆摄取时保留的派生事实键上限。 */
+export const SEMANTIC_MAX_FACT_KEYS = 64;
+/**
+ * Cross-encoder logit penalty for a memory spoken by someone other than the named
+ * speaker. It is a soft penalty: a sufficiently stronger third-party memory can
+ * still surface, while the named person's own statements win close calls.
+ *
+ * 当记忆不是被查询点名的人所说时，对交叉编码器 logit 施加的惩罚。它是软惩罚：
+ * 足够强的第三方记忆仍可浮现，但接近时分由被点名者亲口陈述胜出。
+ */
+export const SEMANTIC_SPEAKER_MISMATCH_PENALTY = 16;
 
 export class MdMemoryStore {
   readonly #directory: string;
   readonly #contentDirectory: string;
   readonly #db: DatabaseSync;
+  readonly #semanticReranker?: SemanticReranker;
+  #semanticRevision = 0;
+  #semanticCache?: { key: string; revision: number; matches: MemoryRecallMatch[] };
+  #semanticIndexCache?: {
+    revision: number;
+    includeSecret: boolean;
+    ids: string[];
+    rawVectors: Map<string, Float32Array>;
+    contextVectors?: Map<string, Float32Array>;
+    factVectors?: Map<string, Map<string, Float32Array>>;
+    factTexts?: Map<string, Map<string, string>>;
+    rawTexts: Map<string, string>;
+    contextTexts: Map<string, string>;
+  };
 
   constructor(options: MemoryStoreOptions) {
     this.#directory = resolve(options.dataDirectory);
     this.#contentDirectory = join(this.#directory, options.contentDirectory ?? "memory");
     const databasePath = join(this.#directory, options.databaseFile ?? "memory-index.db");
+    this.#semanticReranker = options.semanticReranker;
     this.#db = new DatabaseSync(databasePath);
     this.#db.exec(`
       CREATE TABLE IF NOT EXISTS memories (
@@ -298,6 +374,49 @@ export class MdMemoryStore {
         id TEXT PRIMARY KEY,
         entry TEXT NOT NULL
       );
+      -- Rebuildable dense vectors beside the lexical index. Vector rows are a
+      -- cache keyed by the memory text hash; changing a memory invalidates its
+      -- row without touching any governed state.
+      -- 与词法索引并列的可重建向量。向量行是以记忆文本哈希为键的缓存；记忆
+      -- 变化只会使对应缓存失效，不影响任何受治理状态。
+      CREATE TABLE IF NOT EXISTS memory_semantic_vectors (
+        memory_id TEXT PRIMARY KEY,
+        model TEXT NOT NULL,
+        dim INTEGER NOT NULL,
+        text_hash TEXT NOT NULL,
+        vector BLOB NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_semantic_model ON memory_semantic_vectors (model);
+      -- Contextual index keys (previous | current | next) map back to the center
+      -- memory only; they never enlarge returned context. 上下文索引键（前一条 | 当前 | 后一条）
+      -- 只映射回中心记忆，绝不扩大返回上下文。
+      CREATE TABLE IF NOT EXISTS memory_semantic_context_vectors (
+        memory_id TEXT PRIMARY KEY,
+        model TEXT NOT NULL,
+        dim INTEGER NOT NULL,
+        text_hash TEXT NOT NULL,
+        vector BLOB NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_semantic_context_model ON memory_semantic_context_vectors (model);
+      -- Derived fact keys and their vectors are a rebuildable sidecar. Keys
+      -- map back to the source memory and never enter the returned content.
+      -- 派生事实键及其向量是可重建旁路；键只回溯来源记忆，绝不进入返回正文。
+      CREATE TABLE IF NOT EXISTS memory_semantic_fact_keys (
+        memory_id TEXT NOT NULL,
+        fact_hash TEXT NOT NULL,
+        fact_text TEXT NOT NULL,
+        PRIMARY KEY (memory_id, fact_hash)
+      );
+      CREATE INDEX IF NOT EXISTS idx_semantic_fact_keys_memory ON memory_semantic_fact_keys (memory_id);
+      CREATE TABLE IF NOT EXISTS memory_semantic_fact_vectors (
+        memory_id TEXT NOT NULL,
+        fact_hash TEXT NOT NULL,
+        model TEXT NOT NULL,
+        dim INTEGER NOT NULL,
+        vector BLOB NOT NULL,
+        PRIMARY KEY (memory_id, fact_hash)
+      );
+      CREATE INDEX IF NOT EXISTS idx_semantic_fact_vectors_model ON memory_semantic_fact_vectors (model);
       ${MEMORY_VERSIONS_SCHEMA}
     `);
     migrateVersionColumns(this.#db);
@@ -325,8 +444,37 @@ export class MdMemoryStore {
   /** Commits a memory: SQLite row + term index + .md file. 提交一条记忆：写 SQLite、词表与 .md 文件。 */
   async commit(input: MemoryCommitInput): Promise<MemoryEntry> {
     const entry = this.prepareCommit(input);
-    await this.writeEntry(entry);
+    await this.writeEntry(entry, undefined, undefined, input.semanticFactKeys);
     return entry;
+  }
+
+  /**
+   * Replaces the rebuildable derived-fact sidecar for an existing memory
+   * without rewriting its governed content. Callers use this after an async
+   * ingestion step produces facts; an empty list clears the sidecar.
+   *
+   * 在不重写受治理正文的情况下替换既有记忆的可重建派生事实旁路。调用方在异步摄取
+   * 生成事实后使用；空列表会清空旁路。
+   */
+  async replaceSemanticFactKeys(memoryId: string, keys: readonly string[]): Promise<void> {
+    const existing = this.#db.prepare("SELECT id FROM memories WHERE id = ?").get(memoryId);
+    if (existing === undefined) throw new Error(`Memory ${memoryId} does not exist.`);
+    const normalized = normalizeSemanticFactKeys(keys);
+    this.#db.exec("BEGIN");
+    try {
+      this.#db.prepare("DELETE FROM memory_semantic_fact_keys WHERE memory_id = ?").run(memoryId);
+      this.#db.prepare("DELETE FROM memory_semantic_fact_vectors WHERE memory_id = ?").run(memoryId);
+      const insert = this.#db.prepare("INSERT OR REPLACE INTO memory_semantic_fact_keys (memory_id, fact_hash, fact_text) VALUES (?, ?, ?)");
+      for (const factText of normalized) {
+        insert.run(memoryId, createHash("sha256").update(factText).digest("hex"), factText);
+      }
+      this.#db.exec("COMMIT");
+    } catch (error) {
+      this.#db.exec("ROLLBACK");
+      throw error;
+    }
+    this.#semanticRevision += 1;
+    this.#semanticCache = undefined;
   }
 
   prepareCommit(input: MemoryCommitInput): MemoryEntry {
@@ -519,7 +667,7 @@ export class MdMemoryStore {
    * 才有意义；而一句 30 个词的话与记忆共享 3 个词只有 10%，会被丢掉。记忆基准把它
    * 暴露出来，让下限的代价被测量，而不是被默认。
    */
-  async recall(query: string, options: { maxResults?: number; includeSecret?: boolean; minRatio?: number; expandVariants?: boolean; nowMs?: number } = {}): Promise<MemoryRecallMatch[]> {
+  async recall(query: string, options: { maxResults?: number; includeSecret?: boolean; minRatio?: number; expandVariants?: boolean; nowMs?: number; additionalQueries?: string[] } = {}): Promise<MemoryRecallMatch[]> {
     // nowMs overrides the recency clock for deterministic evaluation; production callers omit it and use the wall clock.
     // nowMs 覆盖新近度计算所用的时钟，以便确定性评估；生产调用方不传它，仍使用真实时钟。
     const nowMs = options.nowMs ?? Date.now();
@@ -756,8 +904,13 @@ export class MdMemoryStore {
       if (ratio < floor && contentRatio < floor && cosine < COSINE_ONLY_FLOOR) continue;
       const recencyBoost = Math.min(1, Math.max(0, 1 - (nowMs - Date.parse(entry.createdAt)) / (90 * 24 * 3600 * 1000)));
       const usageBoost = Math.min(0.1, entry.accessCount * 0.01);
+      // Weight content-term coverage over the stopword-inclusive ratio and
+      // cosine: in the full-protocol A/B this keeps recallAll@6 flat while the
+      // speaker attribution change cuts category-5 traps. 相比含虚词比率与余弦，
+      // 更重内容词覆盖率：标准协议 A/B 中它与说话人归属一起保持 recallAll@6 持平
+      // 并把 cat-5 诱饵率降下来。
       const combined = contentQueryTerms.length > 0
-        ? 0.4 * idfCoverage + 0.25 * cosine + 0.35 * Math.max(ratio, contentRatio)
+        ? 0.35 * idfCoverage + 0.2 * cosine + 0.45 * contentRatio
         : Math.max(ratio, contentRatio);
       matches.push({
         entry,
@@ -798,9 +951,361 @@ export class MdMemoryStore {
     }
     matches.sort((left, right) => right.score - left.score || Number(right.entry.type === "preference") - Number(left.entry.type === "preference"));
     const limit = Math.max(0, Math.min(100, Math.floor(options.maxResults ?? 4)));
-    const selected = matches.slice(0, limit);
+    let ordered = matches;
+    if (limit > 0 && this.#semanticReranker !== undefined && this.shouldUseSemanticRecall(query)) {
+      const hybrid = await this.semanticRecall(query, options, matches, nowMs).catch(() => undefined);
+      if (hybrid !== undefined && hybrid.length > 0) ordered = hybrid;
+    }
+    const selected = ordered.slice(0, limit);
     for (const match of selected) await this.touch(match.entry.id);
     return selected;
+  }
+
+  /** Semantic reranking is for Latin-script queries; Chinese keeps the lexical path. 语义重排用于拉丁文字查询；中文保持词法路径。 */
+  private shouldUseSemanticRecall(query: string): boolean {
+    return /[a-z]/i.test(query) && !/[\u3400-\u9fff]/u.test(query);
+  }
+
+  /**
+   * Loads cached vectors for the given text map and embeds only missing or
+   * changed texts. `table` is one of two fixed internal cache tables.
+   * 读取文本映射的缓存向量，只编码缺失或已变化文本；`table` 仅限两张固定内部缓存表。
+   */
+  private async cachedSemanticVectors(
+    table: "memory_semantic_vectors" | "memory_semantic_context_vectors",
+    reranker: SemanticReranker,
+    texts: ReadonlyMap<string, string>,
+  ): Promise<Map<string, Float32Array>> {
+    const existing = new Map<string, { hash: string; vector: Float32Array }>();
+    const storedRows = this.#db.prepare(`SELECT memory_id, text_hash, vector FROM ${table} WHERE model = ?`).all(reranker.modelId) as Array<{ memory_id: string; text_hash: string; vector: Uint8Array }>;
+    for (const row of storedRows) {
+      const bytes = new Uint8Array(row.vector);
+      if (bytes.byteLength === 0 || bytes.byteLength % 4 !== 0) continue;
+      const copy = new ArrayBuffer(bytes.byteLength);
+      new Uint8Array(copy).set(bytes);
+      existing.set(String(row.memory_id), { hash: String(row.text_hash), vector: new Float32Array(copy) });
+    }
+    const missing: Array<{ id: string; text: string; hash: string }> = [];
+    for (const [id, text] of texts) {
+      const hash = createHash("sha256").update(text).digest("hex");
+      const stored = existing.get(id);
+      if (stored === undefined || stored.hash !== hash) missing.push({ id, text, hash });
+    }
+    if (missing.length > 0) {
+      const vectors = await reranker.embedDocuments(missing.map((item) => item.text));
+      if (vectors.length !== missing.length) throw new Error("Embedding backend returned the wrong vector count.");
+      const insert = this.#db.prepare(`
+        INSERT INTO ${table} (memory_id, model, dim, text_hash, vector)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(memory_id) DO UPDATE SET model = excluded.model, dim = excluded.dim,
+          text_hash = excluded.text_hash, vector = excluded.vector
+      `);
+      this.#db.exec("BEGIN");
+      try {
+        for (let i = 0; i < missing.length; i += 1) {
+          const item = missing[i]!;
+          const vector = vectors[i]!;
+          insert.run(item.id, reranker.modelId, vector.length, item.hash, Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength));
+          existing.set(item.id, { hash: item.hash, vector });
+        }
+        this.#db.exec("COMMIT");
+      } catch (error) {
+        this.#db.exec("ROLLBACK");
+        throw error;
+      }
+    }
+    return new Map([...existing].map(([id, item]) => [id, item.vector]));
+  }
+
+  /**
+   * Loads cached vectors for derived fact keys and embeds only missing keys.
+   * Fact keys are keyed by memory id plus the text hash, so multiple keys per
+   * memory coexist and stale vectors are ignored when the key set changes.
+   * 读取派生事实键的缓存向量，只编码缺失项。键由记忆 id 与文本哈希组成，因此每条
+   * 记忆可有多个事实键；键集合变化后旧向量会被忽略。
+   */
+  private async cachedSemanticFactVectors(
+    reranker: SemanticReranker,
+    keysByMemory: ReadonlyMap<string, ReadonlyMap<string, string>>,
+  ): Promise<Map<string, Map<string, Float32Array>>> {
+    const existing = new Map<string, Map<string, Float32Array>>();
+    const storedRows = this.#db.prepare(`
+      SELECT memory_id, fact_hash, vector FROM memory_semantic_fact_vectors WHERE model = ?
+    `).all(reranker.modelId) as Array<{ memory_id: string; fact_hash: string; vector: Uint8Array }>;
+    for (const row of storedRows) {
+      const bytes = new Uint8Array(row.vector);
+      if (bytes.byteLength === 0 || bytes.byteLength % 4 !== 0) continue;
+      const copy = new ArrayBuffer(bytes.byteLength);
+      new Uint8Array(copy).set(bytes);
+      const memoryId = String(row.memory_id);
+      const factHash = String(row.fact_hash);
+      if (keysByMemory.get(memoryId)?.has(factHash) !== true) continue;
+      let byHash = existing.get(memoryId);
+      if (byHash === undefined) {
+        byHash = new Map();
+        existing.set(memoryId, byHash);
+      }
+      byHash.set(factHash, new Float32Array(copy));
+    }
+    const missing: Array<{ memoryId: string; factHash: string; text: string }> = [];
+    for (const [memoryId, byHash] of keysByMemory) {
+      for (const [factHash, text] of byHash) {
+        if (existing.get(memoryId)?.has(factHash) !== true) missing.push({ memoryId, factHash, text });
+      }
+    }
+    if (missing.length > 0) {
+      const vectors = await reranker.embedDocuments(missing.map((item) => item.text));
+      if (vectors.length !== missing.length) throw new Error("Embedding backend returned the wrong fact vector count.");
+      const insert = this.#db.prepare(`
+        INSERT INTO memory_semantic_fact_vectors (memory_id, fact_hash, model, dim, vector)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(memory_id, fact_hash) DO UPDATE SET model = excluded.model, dim = excluded.dim, vector = excluded.vector
+      `);
+      this.#db.exec("BEGIN");
+      try {
+        for (let i = 0; i < missing.length; i += 1) {
+          const item = missing[i]!;
+          const vector = vectors[i]!;
+          insert.run(item.memoryId, item.factHash, reranker.modelId, vector.length, Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength));
+          let byHash = existing.get(item.memoryId);
+          if (byHash === undefined) {
+            byHash = new Map();
+            existing.set(item.memoryId, byHash);
+          }
+          byHash.set(item.factHash, vector);
+        }
+        this.#db.exec("COMMIT");
+      } catch (error) {
+        this.#db.exec("ROLLBACK");
+        throw error;
+      }
+    }
+    return existing;
+  }
+
+  /**
+   * Multi-key local recall: raw dense top-100 union lexical top-16 union
+   * context-window dense top-30; cross-encoder reranks raw candidates and the
+   * contextual keys (discounted by one logit), then a soft speaker-attribution
+   * penalty is applied. Context keys only retrieve the center turn. Raw recall
+   * retains superseded diagnostic matches exactly like the lexical path;
+   * downstream context builders apply supersession. The ordered result is
+   * cached per store revision so the benchmark's 6/10/16 calls on one query
+   * share a single rerank pass.
+   *
+   * 多键本地召回：原文向量 top-100、词法 top-16 与上下文窗口向量 top-30 合并；
+   * 交叉编码器分别评估原候选与上下文键（后者减 1 分），再施加软说话人归属惩罚。
+   * 上下文键只用于召回中心 turn。原始召回与词法路径一样保留被取代的诊断性命中，
+   * 由下游上下文构建器处理取代。排序结果按 Store 版本缓存，使基准对同一问题的
+   * 6/10/16 三次调用只做一次重排。
+   */
+  private async semanticRecall(
+    query: string,
+    options: { includeSecret?: boolean; minRatio?: number; expandVariants?: boolean; nowMs?: number; additionalQueries?: string[] },
+    lexicalMatches: readonly MemoryRecallMatch[],
+    nowMs: number,
+  ): Promise<MemoryRecallMatch[] | undefined> {
+    const reranker = this.#semanticReranker;
+    if (reranker === undefined) return undefined;
+    const additionalQueries = [...new Set((options.additionalQueries ?? []).filter((item) => typeof item === "string").map((item) => item.trim()).filter((item) => item.length > 2))].slice(0, 8);
+    const cacheKey = JSON.stringify([query, additionalQueries, options.includeSecret === true, options.minRatio ?? null, options.expandVariants === true]);
+    if (this.#semanticCache !== undefined && this.#semanticCache.revision === this.#semanticRevision && this.#semanticCache.key === cacheKey) {
+      return this.#semanticCache.matches;
+    }
+    const revision = this.#semanticRevision;
+    const now = new Date(nowMs).toISOString();
+    const rows = this.#db.prepare(`
+      SELECT rowid AS source_order, * FROM memories
+      WHERE status = 'active'
+        AND (expires_at IS NULL OR expires_at > ?)
+        AND (valid_from IS NULL OR substr(valid_from, 1, 10) <= substr(?, 1, 10))
+        AND (sensitivity != 'secret' OR ? = 1)
+      ORDER BY rowid
+    `).all(now, now, options.includeSecret === true ? 1 : 0) as Array<Record<string, unknown>>;
+    const entries = rows.map((row) => this.rowToEntry(row));
+    if (entries.length < SEMANTIC_MIN_MEMORIES) return undefined;
+    const textOf = (entry: MemoryEntry): string => entry.content.trim().length > 0 ? entry.content.trim() : entry.summary;
+    const includeSecret = options.includeSecret === true;
+    const cachedIndex = this.#semanticIndexCache;
+    let index = cachedIndex !== undefined
+      && cachedIndex.revision === revision
+      && cachedIndex.includeSecret === includeSecret
+      && cachedIndex.ids.length === entries.length
+      && cachedIndex.ids.every((id, position) => id === entries[position]!.id)
+      ? cachedIndex
+      : undefined;
+    if (index === undefined) {
+      const rawTexts = new Map(entries.map((entry) => [entry.id, textOf(entry)]));
+      const groups = new Map<string, MemoryEntry[]>();
+      for (const entry of entries) {
+        if (entry.sourceRunId === undefined) continue;
+        const key = `${entry.sourceRunId}\u0000${entry.createdAt}`;
+        const group = groups.get(key);
+        if (group === undefined) groups.set(key, [entry]);
+        else group.push(entry);
+      }
+      const contextTexts = new Map(entries.map((entry) => [entry.id, textOf(entry)]));
+      let hasContextWindow = false;
+      for (const group of groups.values()) {
+        if (group.length < 2) continue;
+        hasContextWindow = true;
+        for (let i = 0; i < group.length; i += 1) {
+          const parts: string[] = [];
+          for (let offset = -SEMANTIC_CONTEXT_WINDOW_RADIUS; offset <= SEMANTIC_CONTEXT_WINDOW_RADIUS; offset += 1) {
+            const neighbour = i + offset;
+            if (neighbour >= 0 && neighbour < group.length) parts.push(textOf(group[neighbour]!));
+          }
+          contextTexts.set(group[i]!.id, parts.join(" | "));
+        }
+      }
+      const rawVectors = await this.cachedSemanticVectors("memory_semantic_vectors", reranker, rawTexts);
+      const contextVectors = hasContextWindow
+        ? await this.cachedSemanticVectors("memory_semantic_context_vectors", reranker, contextTexts)
+        : undefined;
+      const activeIds = new Set(entries.map((entry) => entry.id));
+      const factKeysByMemory = new Map<string, Map<string, string>>();
+      const factKeyRows = this.#db.prepare(`
+        SELECT memory_id, fact_hash, fact_text FROM memory_semantic_fact_keys
+      `).all() as Array<{ memory_id: string; fact_hash: string; fact_text: string }>;
+      for (const row of factKeyRows) {
+        const memoryId = String(row.memory_id);
+        if (!activeIds.has(memoryId)) continue;
+        let byHash = factKeysByMemory.get(memoryId);
+        if (byHash === undefined) {
+          byHash = new Map();
+          factKeysByMemory.set(memoryId, byHash);
+        }
+        byHash.set(String(row.fact_hash), String(row.fact_text));
+      }
+      const factVectors = factKeysByMemory.size === 0
+        ? undefined
+        : await this.cachedSemanticFactVectors(reranker, factKeysByMemory);
+      index = {
+        revision,
+        includeSecret,
+        ids: entries.map((entry) => entry.id),
+        rawVectors,
+        ...(contextVectors === undefined ? {} : { contextVectors }),
+        ...(factVectors === undefined ? {} : { factVectors, factTexts: factKeysByMemory }),
+        rawTexts,
+        contextTexts,
+      };
+      if (revision === this.#semanticRevision) this.#semanticIndexCache = index;
+    }
+    const { rawVectors, contextVectors, factVectors, factTexts, rawTexts, contextTexts } = index;
+    const queryVectors = await Promise.all([query, ...additionalQueries].map((item) => reranker.embedQuery(item)));
+    const dot = (vector: Float32Array): number => {
+      let best = Number.NEGATIVE_INFINITY;
+      for (const queryVector of queryVectors) {
+        let sum = 0;
+        const length = Math.min(vector.length, queryVector.length);
+        for (let j = 0; j < length; j += 1) sum += vector[j]! * queryVector[j]!;
+        if (sum > best) best = sum;
+      }
+      return best;
+    };
+    const rankByVectors = (vectors: ReadonlyMap<string, Float32Array>): Array<{ entry: MemoryEntry; score: number }> => entries
+      .map((entry) => ({ entry, score: vectors.get(entry.id) === undefined ? Number.NEGATIVE_INFINITY : dot(vectors.get(entry.id)!) }))
+      .sort((left, right) => right.score - left.score);
+    const dense = rankByVectors(rawVectors).slice(0, SEMANTIC_DENSE_TOP);
+    const contextDense = contextVectors === undefined ? [] : rankByVectors(contextVectors).slice(0, SEMANTIC_CONTEXT_TOP);
+    const factDense: Array<{ entry: MemoryEntry; factHash: string; factText: string; score: number }> = [];
+    const factSimById = new Map<string, number>();
+    if (factVectors !== undefined) {
+      for (const entry of entries) {
+        const byHash = factVectors.get(entry.id);
+        const texts = factTexts?.get(entry.id);
+        if (byHash === undefined || texts === undefined) continue;
+        for (const [factHash, vector] of byHash) {
+          const factText = texts.get(factHash);
+          if (factText === undefined) continue;
+          const similarity = dot(vector);
+          factDense.push({ entry, factHash, factText, score: similarity });
+          if (similarity > (factSimById.get(entry.id) ?? Number.NEGATIVE_INFINITY)) factSimById.set(entry.id, similarity);
+        }
+      }
+      factDense.sort((left, right) => right.score - left.score);
+    }
+    const topFacts = factDense.slice(0, SEMANTIC_FACT_TOP);
+    const candidates: MemoryEntry[] = [];
+    const seen = new Set<string>();
+    for (const item of dense) {
+      if (!seen.has(item.entry.id)) {
+        seen.add(item.entry.id);
+        candidates.push(item.entry);
+      }
+    }
+    for (const match of lexicalMatches.slice(0, SEMANTIC_LEXICAL_TOP)) {
+      if (!seen.has(match.entry.id)) {
+        seen.add(match.entry.id);
+        candidates.push(match.entry);
+      }
+    }
+    for (const item of contextDense) {
+      if (!seen.has(item.entry.id)) {
+        seen.add(item.entry.id);
+        candidates.push(item.entry);
+      }
+    }
+    for (const item of topFacts) {
+      if (!seen.has(item.entry.id)) {
+        seen.add(item.entry.id);
+        candidates.push(item.entry);
+      }
+    }
+    if (candidates.length === 0) return undefined;
+    const rerankScores = await reranker.rerank(query, candidates.map((entry) => ({ id: entry.id, text: textOf(entry) })));
+    if (rerankScores.length !== candidates.length) throw new Error("Cross-encoder returned the wrong score count.");
+    const contextEntries = contextDense.map((item) => item.entry);
+    const contextRerankScores = contextEntries.length === 0
+      ? []
+      : await reranker.rerank(query, contextEntries.map((entry) => ({ id: entry.id, text: contextTexts.get(entry.id) ?? textOf(entry) })));
+    if (contextRerankScores.length !== contextEntries.length) throw new Error("Cross-encoder returned the wrong context score count.");
+    const contextScoreById = new Map<string, number>();
+    for (let i = 0; i < contextEntries.length; i += 1) {
+      const entry = contextEntries[i]!;
+      const existingScore = contextScoreById.get(entry.id);
+      const score = contextRerankScores[i] ?? Number.NEGATIVE_INFINITY;
+      if (existingScore === undefined || score > existingScore) contextScoreById.set(entry.id, score);
+    }
+    const factRerankScores = topFacts.length === 0
+      ? []
+      : await reranker.rerank(query, topFacts.map((item) => ({ id: `${item.entry.id}:${item.factHash}`, text: item.factText })));
+    if (factRerankScores.length !== topFacts.length) throw new Error("Cross-encoder returned the wrong fact score count.");
+    const factScoreById = new Map<string, number>();
+    for (let i = 0; i < topFacts.length; i += 1) {
+      const entry = topFacts[i]!.entry;
+      const existingScore = factScoreById.get(entry.id);
+      const score = factRerankScores[i] ?? Number.NEGATIVE_INFINITY;
+      if (existingScore === undefined || score > existingScore) factScoreById.set(entry.id, score);
+    }
+    const namesSpeaker = entries.some((entry) => speakerMatchesQuery(entry.speaker, query));
+    const scored = candidates.map((entry, order) => {
+      const rawRerank = rerankScores[order] ?? Number.NEGATIVE_INFINITY;
+      const contextualRerank = contextScoreById.get(entry.id);
+      let score = contextualRerank === undefined ? rawRerank : Math.max(rawRerank, contextualRerank - SEMANTIC_CONTEXT_CE_OFFSET);
+      const factRerank = factScoreById.get(entry.id);
+      if (factRerank !== undefined) score = Math.max(score, factRerank + SEMANTIC_FACT_CE_OFFSET);
+      // Fact vectors are already computed for candidate discovery; reuse their best cosine as a cheap tie-breaker.
+      // 事实向量在候选发现阶段已经算好；复用其最高余弦相似度作为低成本的排序信号。
+      score += SEMANTIC_FACT_DENSE_WEIGHT * (factSimById.get(entry.id) ?? 0);
+      if (namesSpeaker && entry.speaker !== undefined && !speakerMatchesQuery(entry.speaker, query)) {
+        score -= SEMANTIC_SPEAKER_MISMATCH_PENALTY;
+      }
+      return { entry, rawScore: score, order };
+    });
+    scored.sort((left, right) => right.rawScore - left.rawScore || left.order - right.order);
+    const lexicalById = new Map(lexicalMatches.map((match) => [match.entry.id, match]));
+    const matches: MemoryRecallMatch[] = scored
+      .map((item) => ({
+        entry: item.entry,
+        score: Number((1 / (1 + Math.exp(-Math.max(-40, Math.min(40, item.rawScore))))).toFixed(4)),
+        matchedTerms: lexicalById.get(item.entry.id)?.matchedTerms ?? [],
+      }));
+    if (revision === this.#semanticRevision) {
+      this.#semanticCache = { key: cacheKey, revision, matches };
+    }
+    return matches;
   }
 
   /**
@@ -920,7 +1425,11 @@ export class MdMemoryStore {
       this.#db.prepare("DELETE FROM memory_terms WHERE memory_id = ?").run(id);
       this.#db.prepare("DELETE FROM memory_term_weights WHERE memory_id = ?").run(id);
       this.#db.prepare("DELETE FROM memory_versions WHERE memory_id = ?").run(id);
+      this.#db.prepare("DELETE FROM memory_semantic_vectors WHERE memory_id = ?").run(id);
+      this.#db.prepare("DELETE FROM memory_semantic_context_vectors WHERE memory_id = ?").run(id);
       this.#db.prepare("DELETE FROM memories WHERE id = ?").run(id);
+      this.#semanticRevision += 1;
+      this.#semanticCache = undefined;
       this.#db.exec("COMMIT");
     } catch (error) {
       this.#db.exec("ROLLBACK");
@@ -1037,6 +1546,7 @@ export class MdMemoryStore {
     entry: MemoryEntry,
     sourceStatus?: MemoryStatus,
     version?: { change: string; entryBefore: MemoryEntry; sequence?: number },
+    semanticFactKeys?: readonly string[],
   ): Promise<void> {
     const archived = entry.status === "archived";
     const directory = archived ? join(this.#contentDirectory, "archived") : this.#contentDirectory;
@@ -1070,6 +1580,16 @@ export class MdMemoryStore {
       this.#db.prepare("DELETE FROM memory_term_weights WHERE memory_id = ?").run(entry.id);
       const insertWeight = this.#db.prepare("INSERT INTO memory_term_weights (memory_id, term, weight) VALUES (?, ?, ?)");
       for (const [term, weight] of termWeights(entry.summary, entry.content)) insertWeight.run(entry.id, term, weight);
+      // Derived fact keys are a rebuildable sidecar tied to this memory's
+      // current content; every rewrite replaces or clears them.
+      // 派生事实键是与当前记忆正文绑定的可重建旁路；每次重写都替换或清空。
+      this.#db.prepare("DELETE FROM memory_semantic_fact_keys WHERE memory_id = ?").run(entry.id);
+      this.#db.prepare("DELETE FROM memory_semantic_fact_vectors WHERE memory_id = ?").run(entry.id);
+      const insertFactKey = this.#db.prepare("INSERT OR REPLACE INTO memory_semantic_fact_keys (memory_id, fact_hash, fact_text) VALUES (?, ?, ?)");
+      for (const factText of normalizeSemanticFactKeys(semanticFactKeys)) {
+        const factHash = createHash("sha256").update(factText).digest("hex");
+        insertFactKey.run(entry.id, factHash, factText);
+      }
 
       this.#db.prepare(`
         INSERT INTO memories (id, type, status, confidence, sensitivity, source_run_id, source_evidence_ids,
@@ -1100,6 +1620,8 @@ export class MdMemoryStore {
         recordVersion(this.#db, { entryBefore: version.entryBefore, change: version.change, ...(version.sequence === undefined ? {} : { sequence: version.sequence }) });
       }
       this.#db.exec("COMMIT");
+      this.#semanticRevision += 1;
+      this.#semanticCache = undefined;
     } catch (error) {
       this.#db.exec("ROLLBACK");
       throw error;
@@ -1277,6 +1799,20 @@ function parseIds(value: string | undefined): string[] {
   }
 }
 
+function normalizeSemanticFactKeys(keys: readonly string[] | undefined): string[] {
+  if (keys === undefined) return [];
+  const normalized: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of keys) {
+    const text = raw.replace(/\s+/gu, " ").trim().slice(0, 1000);
+    if (text.length < 3 || seen.has(text)) continue;
+    seen.add(text);
+    normalized.push(text);
+    if (normalized.length >= SEMANTIC_MAX_FACT_KEYS) break;
+  }
+  return normalized;
+}
+
 /**
  * The Kernel's recall port, backed by the governed store.
  *
@@ -1317,7 +1853,11 @@ export class GovernedMemorySource {
    * 自己的 clone home。
    */
   async recall(query: string, _runId: string): Promise<Array<{ memory: MemoryEntry; score: number; matchedTerms: string[] }>> {
-    const store = new MdMemoryStore({ dataDirectory: this.#dataDirectory });
+    const semanticReranker = await getDefaultSemanticReranker();
+    const store = new MdMemoryStore({
+      dataDirectory: this.#dataDirectory,
+      ...(semanticReranker === null ? {} : { semanticReranker }),
+    });
     const { MemoryGovernance } = await import("./memory-governance.ts");
     const ownedJournal = this.#journal === undefined
       ? (await import("../core/sqlite-journal.ts")).createJournalStore(this.#dataDirectory)

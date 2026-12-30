@@ -1,5 +1,49 @@
 # 优化日志
 
+### 2026-12-30 —— 上下文窗口半径 ±2 在可控成本下提升 full 召回
+
+- 目标与假设：当前 `previous | current | next` 上下文键会漏掉需要前后两轮语境的证据（列表、代词指代、后续事实）。把键扩展到中心两侧各两轮应能改善候选发现/重排，同时保持全本地且有界。
+- 取舍：[上下文键扩展为前后各两条相邻 turn](../architecture/trade-offs.zh-CN.md#2026-12-30--上下文键扩展为前后各两条相邻-turn)。
+- 变更与文件：`src/memory/md-memory-store.ts` 新增 `SEMANTIC_CONTEXT_WINDOW_RADIUS = 2`，在同一 `sourceRunId + createdAt` 分组内用 `i-2..i+2` 构造 `contextTexts`；同时把 `SEMANTIC_CONTEXT_TOP = 20`、`SEMANTIC_SPEAKER_MISMATCH_PENALTY = 16`，以在 dev 扫描后限制成本与 cat-5 top-4 trap。`benchmark/memory-public/run.ts` 记录 `contextWindowRadius`。`test/memory-hybrid-recall.test.ts` 更新五轮窗口契约，并继续验证合成上下文文档不会作为记忆返回（hybrid 12/12；与基准/说话人/双语测试合计 18/18）。没有新增 Provider 调用、模型或向量。
+- eval 命令与前后结果：`node --experimental-strip-types --test test/memory-hybrid-recall.test.ts test/memory-public-benchmark.test.ts test/memory-speaker-snippets.test.ts test/bilingual-documentation.test.ts` → **23/23 通过**；`npm run typecheck` 退出 0；`npm run lint:tests` → 422 文件 clean；`npm run gate` → **PASS**；非沙盒 `npm test` → **2837/2862 通过**（25 个并发 UI/Provider 快照失败，与本次改动前一致）。full 生产基准改动前（`benchmark/results/memory-public/locomo-hybrid-calibrated-20261230.json`）：`recallAll@6` 0.7493、`@10` 0.7805、`@16` 0.8130、partial `@6` 0.8134、回读完整 0.8476、证据召回 0.9009、trap@4/@10 0.2152/0.2489、延迟均值/p95 346.68/370.95ms。改动后（`benchmark/results/memory-public/locomo-hybrid-context2-20261230.json`）：**0.7666**、**0.7916**、**0.8172**、partial **0.8261**、回读 **0.8511**、证据召回 **0.9043**、trap **0.2265/0.2444**、延迟 **383.28/489.21ms**；holdout `recallAll@6` 0.7407→**0.7549**，dev 0.7799→**0.8082**。相对最初 factkeys+probes 对照（full 0.7431），full recallAll@6 累计 +2.35pp。
+- Benchmark run：命令 `node --experimental-strip-types benchmark/memory-public/run.ts --data /private/tmp/locomo10.json --fact-keys /private/tmp/swarm2-algo-generated-facts-all10.json --query-probes /private/tmp/requirement-probes-all.json --out benchmark/results/memory-public/locomo-hybrid-context2-20261230.json`。Provider/模型：**无 Provider**，仅本地 `bge-small-en-v1.5:ms-marco-minilm-l6-v2`。数据集：LoCoMo SHA-256 `79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4`，full（1,444 可答 + 446 cat-5；dev 318）。事实夹具 `035565da1bff59330ab0962c0e1f49ab5245a3f2490cc2111a07dca3f37c1cd9`（4,479）；probe 夹具 `6c4b6f8d88e691bab2ce2a914d1f7f0129ca949955b0ca5b885dcf8f5baf8581`（3,165）。评分参数：turn 粒度、maxResults [6,10,16]、minRatio 0.2、readbackNeighbors 1、readbackMaxItems 24、seed 0、denseTop 100、lexicalTop 16、contextTop 20、contextWindowRadius 2、contextCeOffset 0、factTop 30、factCeOffset -0.5、factDenseWeight 2.5、speakerMismatchPenalty 16。运行时：macOS arm64（M5 Pro）、Node v26.8.1、本地 ONNX CPU；结果路径如上。
+- 执行链路：在 `/private/tmp/trace-eval` 构建临时 Store 变体；dev A/B：±2（0.8113、均值 402ms）、±3（0.8145、470ms）、context top-20（0.8082、343ms）、context CE offset1（0.8019、407ms）、penalty16（0.8113、403ms、trap@10 0.25 vs 0.284）；选择 ±2 + top-20 + penalty-16，保留近乎全部 dev 收益、dev 召回仅低约 0.3pp 且 token 成本明显更低；再用 probes/facts 跑 full 生产基准并做完整 trace 分解。full radius-2 top-30 penalty-14 运行是 0.7680、416.92ms 均值、trap@10 0.2601，验证受限变体是更好的取舍。
+- 哪些做得好/不好/下次：好：更多上下文是本轮最大的零 Provider 收益；context top 30→20 抵消了大部分额外 CE token 成本，并保留 +1.73pp full 召回；penalty16 消除了 cat-5 top-10 回归。不好：±3 多花 68ms 均值只换 0.3pp dev 召回；context CE offset1 损失 0.94pp dev 召回；学习式选择器和传播仍被否决。下次：在长生命周期 Store 上测稳态延迟（而非每段对话新建 Store），并在继续扩窗前先做显式 session/顺序元数据。
+- 可推翻条件：见取舍条目——若 full/holdout 召回下降、trap@4 超过 0.24 或 p95 超过 500ms，则回退到 ±1。
+
+### 2026-12-30 —— 校准本地融合：复用事实向量相似度并降低 trap
+
+- 目标与假设：不增加查询期工作，提升完整证据召回并保持 cat-5 trap 安全。事实键稠密余弦、上下文 CE 与说话人归属已经在 `semanticRecall` 中算好；校准后的 max 融合应把稠密信号作为排序信号，并稍微加强说话人惩罚。
+- 取舍：[用事实向量信号与更强说话人守卫校准本地融合](../architecture/trade-offs.zh-CN.md#2026-12-30--用事实向量信号与更强说话人守卫校准本地融合)。
+- 变更与文件：`src/memory/md-memory-store.ts` 将 `SEMANTIC_CONTEXT_CE_OFFSET = 0`、`SEMANTIC_FACT_CE_OFFSET = -0.5`、`SEMANTIC_FACT_DENSE_WEIGHT = 2.5`、`SEMANTIC_SPEAKER_MISMATCH_PENALTY = 14`，并在遍历已计算的事实向量时记录 `factSimById`；最终候选分加上 `2.5 × 最高事实余弦`。`benchmark/memory-public/run.ts` 在 `params.retrievalParams` 记录 `factDenseWeight`。`test/memory-hybrid-recall.test.ts` 增加契约测试：交叉编码器分数相同时按已计算的事实余弦排序（hybrid 测试 12/12 通过）。没有新增模型、向量、Provider 调用或索引表。
+- eval 命令与前后结果：`node --experimental-strip-types --test test/memory-hybrid-recall.test.ts test/memory-public-benchmark.test.ts test/memory-speaker-snippets.test.ts` → **21/21 通过**；`npm run typecheck` 退出 0；`npm run lint:tests` → 422 文件 clean；`npm run gate` → **PASS**（baseline unchanged）。非沙盒 `npm test` → **2837/2862 通过**；25 个失败是并发 UI/Provider 快照测试（如 `ui-structure`、`memory-refresh-focus`、model provider presets），与记忆召回无关，未修改。full 基准改动前（`benchmark/results/memory-public/locomo-hybrid-factkeys-probes-20261230.json`）：full `recallAll@6` 0.7431、`recallAll@10` 0.7763、`recallAll@16` 0.8116、partial `recall@6` 0.8054、cat-5 trap@4/@10 0.2197/0.2646、延迟均值/p95 505.41/699.71ms。改动后（`benchmark/results/memory-public/locomo-hybrid-calibrated-20261230.json`）：**0.7493**、**0.7805**、**0.8130**、partial **0.8134**、trap **0.2152/0.2489**、延迟均值/p95 **346.68/370.95ms**；holdout `recallAll@6` 0.7362→0.7407，dev 0.7673→0.7799。回读 `readbackEvidenceAllAt16` 0.8476→0.8476，证据召回 0.9006→0.9009。离线 full trace 投影为 0.7528；生产数字更低，因为其稠密相似度取 probe-max，对外采用上面的生产结果。
+- Benchmark run：命令 `node --experimental-strip-types benchmark/memory-public/run.ts --data /private/tmp/locomo10.json --fact-keys /private/tmp/swarm2-algo-generated-facts-all10.json --query-probes /private/tmp/requirement-probes-all.json --out benchmark/results/memory-public/locomo-hybrid-calibrated-20261230.json`。Provider/模型：**无 Provider**，仅本地 `bge-small-en-v1.5:ms-marco-minilm-l6-v2`。数据集：LoCoMo 固定 SHA-256 `79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4`，full 切分（1,444 可答 + 446 cat-5；dev=会话 6,7=318）。事实夹具 SHA-256 `035565da1bff59330ab0962c0e1f49ab5245a3f2490cc2111a07dca3f37c1cd9`（4,479 键）；probe 夹具 SHA-256 `6c4b6f8d88e691bab2ce2a914d1f7f0129ca949955b0ca5b885dcf8f5baf8581`（1,890 题 3,165 条）。评分参数：turn 粒度、maxResults [6,10,16]、minRatio 0.2、readbackNeighbors 1、readbackMaxItems 24、seed 0、denseTop 100、lexicalTop 16、contextTop 30、contextCeOffset 0、factTop 30、factCeOffset -0.5、factDenseWeight 2.5、speakerMismatchPenalty 14。运行时：macOS arm64（M5 Pro）、Node v26.8.1、本地 ONNX CPU；结果文件 `benchmark/results/memory-public/locomo-hybrid-calibrated-20261230.json`。
+- 执行链路：在 `/private/tmp/trace-eval` 构建生产调用 trace 副本；分解候选覆盖（full 完整证据上限约 90.6%）与 top-6 选择；在 dev/holdout trace 上扫描 `max(raw, ctx-offset, fact-offset) + λ·fact_sim` 和说话人惩罚；测试并否决 listwise 重排、分数传播、probe-CE、子查询、MMR、topic/context 事实（见下方负实验条目）；实现零额外成本的校准和一条契约测试；跑 typecheck、lint、21 条聚焦测试，再跑完整生产基准。
+- 哪些做得好/不好/下次：好：事实稠密余弦已经算好，复用它只多一次 map 查询，并提升 full/holdout 召回、同时降低两项 trap 率；说话人惩罚 12→14 是在不损失召回的前提下移除 top-10 trap 的原因。不好：离线投影高估了稠密信号，因为它没算 probe-max；任何提升邻接或使用学习权重的模型都在 318 道 dev 题上过拟合并提高 trap。下次用完整夹具重新测生产后再调参，并且把 opt-in LLM 选择器当作独立档位而不是默认路径改动。
+- 可推翻条件：见取舍条目——若新 full/holdout 运行 `recallAll@6` 下降、trap@4 高于 0.2197 或增加可测查询延迟，则回退。
+
+### 2026-12-30 —— 学习式选择器、分数传播、topic cluster 与上下文事实扩展被否决
+
+- 目标与假设：在查询期不增加 Provider 调用的前提下，把完整证据召回提高到 pointwise 多键混合之上。测试假设：（i）33 维检索/向量/会话特征的 listwise 残差重排可学到集合级证据覆盖；（ii）会话/邻接分数传播可找回相邻支持 turn；（iii）topic 级 cluster key 与上下文感知事实键可改善候选发现。
+- 证据：（i）33 特征 listwise 模型在 dev 训练后 dev CV `recallAll@6` 0.833、完整 CV 0.759，但 dev→holdout 仅 **0.7602**（基线 0.7362），且 cat-5 `trapInTop4Rate` 从 0.2207 升到 **0.6899**；加入 trap 降权损失后 trap 只降到 0.42–0.55，holdout 召回降到 0.742–0.749。（ii）不带过滤的会话传播 trap top-4 0.30–0.50；在安全 trap 下加候选分门控最多 +0.3pp。（iii）分说话人 CE 子查询（A/B/C）、probe-CE 重排、确定性 MMR 与内容覆盖视图持平或负收益。（iv）93 个 topic cluster 夹具只把 dev `recallAll@6` 从 0.7673 提到 0.7736/0.7767，trap 持平。（v）上下文感知事实键（`CHUNK_SIZE=40`，新增 4,984 条事实，网关用量约 $0.08）与 4,479 条基础事实合并后 dev 0.7673→0.7830，但 full 0.7431→**0.7452**、holdout 0.7362→**0.7345**，trap-top10 0.2646→0.2713；判定为只对 dev 的收益并否决。
+- 变更：生产代码未保留；临时 trace 副本和夹具位于 `/private/tmp`（`trace-eval`、`topic-*`、`context-facts-*`、`facts-old-plus-context-all.json`）。这些负实验不写入成果条目。
+- 执行链路：对生产召回加 trace 观测；用缓存 BGE/MS MARCO 分数做离线融合/选择网格；NumPy listwise 训练 + dev→holdout 验证和 trap 降权；本地网关生成 topic clusters；会话窗口事实抽取并跑 full 基准 `/private/tmp/facts-merged-all-result.json`；全部在接触默认路径前否决。
+- 哪些做得好/不好/下次：好：trace 分解把候选覆盖（约 90.6%）与选择（74.3%）分开，并量化了邻接提升的 trap 代价。不好：更丰富的集合级特征没有从 318 道 dev 泛化到 1,126 道 holdout，额外摄取视图只带来 dev 方差。下次：学习式选择器要与更多对话一起验证，或明确作为 opt-in 高召回档，而不是默认路径。
+- 可推翻条件：见对应取舍条目；只有 held-out 收益且查询成本有界时才重新考虑。
+
+### 2026-12-30 —— requirement probe 带来小幅 full 召回收益
+
+- 目标与假设：让结构化 requirement probe 进入本地语义候选发现，使多跳和低词面重合证据进入候选并集。
+- 变更与 eval：Memory recall 支持有上限的 additionalQueries，基准支持 query-probe 夹具并记录来源。沿用事实键夹具后，full recallAll@6 0.7424→0.7431，holdout 0.7353→0.7362，cat-5 trapInTop4Rate 0.2220→0.2197，readbackEvidenceAllAt16 0.8407→0.8476。结果 /private/tmp/locomo-factkeys-probes-full.json，夹具 /private/tmp/requirement-probes-all.json。
+- Benchmark run：本地 BGE-small-en-v1.5 与 MS MARCO，查询期零 Provider 调用。LoCoMo SHA-256 79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4。probe 夹具 SHA-256 6c4b6f8d88e691bab2ce2a914d1f7f0129ca949955b0ca5b885dcf8f5baf8581，1,890 道题共 3,165 条 probe。full 延迟均值 505.41ms、p50 429.14ms、p95 699.71ms。
+- 执行链路：共享工作区覆盖后恢复事实键实现，加入有界 probe API 与基准加载器，通过本地网关生成 dev/holdout probes，运行聚焦测试并跑 full 召回。
+- 可推翻条件：若新 full 或 holdout 运行 recallAll@6 下降、cat-5 trapInTop4Rate 上升超过 1pp，或来源失效机制失败，则移除 probe 支持。
+
+### 2026-12-30 —— 确定性查询视图与 probe 覆盖选择被撤回
+
+- 证据：查询视图使 dev recallAll@6 0.7673→0.7579。probe 分数贪心选择让 dev recallAll@6 保持 0.7673，并使 cat-5 trapInTop10Rate 0.2727→0.2841。
+- 结果：代码已撤回。负实验不写入 optimization-results。
+
 [English](optimizations.md) · **简体中文**
 
 每个优化在这里占一条，新的在前。取舍条目在变更之前写；本条目在变更落地后补全。

@@ -269,6 +269,9 @@ export class MemoryGovernance {
         decidedAt: new Date().toISOString(),
       },
     });
+    if (candidate.semanticFactKeys !== undefined && candidate.semanticFactKeys.length > 0) {
+      await this.#store.replaceSemanticFactKeys(entry.id, candidate.semanticFactKeys);
+    }
     if (supersededEntry !== undefined) {
       await this.applyRecorded(supersededEntry, {
         type: "memory.archived",

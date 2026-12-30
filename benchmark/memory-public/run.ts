@@ -20,7 +20,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { MdMemoryStore } from "../../src/memory/md-memory-store.ts";
+import {
+  MdMemoryStore,
+  SEMANTIC_CONTEXT_CE_OFFSET,
+  SEMANTIC_CONTEXT_TOP,
+  SEMANTIC_CONTEXT_WINDOW_RADIUS,
+  SEMANTIC_DENSE_TOP,
+  SEMANTIC_FACT_CE_OFFSET,
+  SEMANTIC_FACT_DENSE_WEIGHT,
+  SEMANTIC_FACT_TOP,
+  SEMANTIC_LEXICAL_TOP,
+  SEMANTIC_SPEAKER_MISMATCH_PENALTY,
+} from "../../src/memory/md-memory-store.ts";
+import { getDefaultSemanticReranker } from "../../src/memory/local-semantic-reranker.ts";
 import { createJournalStore } from "../../src/core/sqlite-journal.ts";
 import { readSourceContext } from "../../src/main-agent/tools/read-source-context.ts";
 
@@ -135,6 +147,59 @@ export async function loadVerifiedLocomo(spec: PublicSourceSpec, options: { data
   return { raw: JSON.parse(bytes.toString("utf8")), path: target };
 }
 
+interface GeneratedFactFile {
+  facts?: Array<{ ci?: unknown; dia?: unknown; key?: unknown; fact?: unknown }>;
+}
+
+interface QueryProbeFile {
+  rows?: Array<{ id?: unknown; queries?: unknown }>;
+}
+
+/** Loads an external fact-key fixture (derived from raw turns, never shipped in this repo). 读取仓库外的派生事实键夹具。 */
+export async function loadSemanticFactKeys(path: string): Promise<{ byDia: Map<string, string[]>; count: number; sha256: string }> {
+  const buffer = await readFile(path);
+  const parsed = JSON.parse(buffer.toString("utf8")) as GeneratedFactFile;
+  if (!Array.isArray(parsed.facts)) throw new Error(`Fact-key fixture at ${path} must contain a facts array.`);
+  const byDia = new Map<string, string[]>();
+  const seen = new Set<string>();
+  let count = 0;
+  for (const item of parsed.facts) {
+    const ci = Number(item.ci);
+    const dia = typeof item.dia === "string" ? item.dia.trim() : "";
+    const keyText = typeof item.key === "string" ? item.key : typeof item.fact === "string" ? item.fact : "";
+    const text = keyText.replace(/\s+/gu, " ").trim();
+    if (!Number.isInteger(ci) || dia.length === 0 || text.length < 3) continue;
+    const mapKey = `${ci}\u0000${dia}`;
+    const unique = `${mapKey}\u0000${text}`;
+    if (seen.has(unique)) continue;
+    seen.add(unique);
+    let keys = byDia.get(mapKey);
+    if (keys === undefined) {
+      keys = [];
+      byDia.set(mapKey, keys);
+    }
+    keys.push(text);
+    count += 1;
+  }
+  return { byDia, count, sha256: sha256(buffer) };
+}
+
+export async function loadSemanticQueryProbes(path: string): Promise<{ byId: Map<string, string[]>; count: number; sha256: string }> {
+  const buffer = await readFile(path);
+  const parsed = JSON.parse(buffer.toString("utf8")) as QueryProbeFile;
+  if (!Array.isArray(parsed.rows)) throw new Error("Query-probe fixture at " + path + " must contain a rows array.");
+  const byId = new Map<string, string[]>();
+  let count = 0;
+  for (const row of parsed.rows) {
+    if (typeof row.id !== "string" || !Array.isArray(row.queries)) continue;
+    const queries = [...new Set(row.queries.filter((item): item is string => typeof item === "string").map((item) => item.replace(/\s+/gu, " ").trim()).filter((item) => item.length > 2))].slice(0, 4);
+    if (queries.length === 0) continue;
+    byId.set(row.id, queries);
+    count += queries.length;
+  }
+  return { byId, count, sha256: sha256(buffer) };
+}
+
 interface SplitAccumulator {
   questions: number;
   complete6: number;
@@ -170,19 +235,27 @@ function finalize(acc: SplitAccumulator) {
   };
 }
 
-export async function runMemoryPublicEval(options: { dataPath?: string; cacheDir?: string; download?: boolean } = {}) {
+export async function runMemoryPublicEval(options: { dataPath?: string; cacheDir?: string; download?: boolean; factKeysPath?: string; queryProbesPath?: string; conversations?: number[] } = {}) {
   const spec: PublicSourceSpec = JSON.parse(await readFile(join(here, "source.json"), "utf8"));
   const { raw, path: dataPath } = await loadVerifiedLocomo(spec, options);
+  const factFixture = options.factKeysPath === undefined ? undefined : await loadSemanticFactKeys(options.factKeysPath);
+  const probeFixture = options.queryProbesPath === undefined ? undefined : await loadSemanticQueryProbes(options.queryProbesPath);
   const splits = { all: newAccumulator(), dev: newAccumulator(), holdout: newAccumulator() };
   const feyaSix = newAccumulator();
   const feyaPerCase: any[] = [];
   const latencies: number[] = [];
+  const semanticReranker = await getDefaultSemanticReranker();
 
-  for (let ci = 0; ci < raw.length; ci += 1) {
+  const conversationIndices = options.conversations ?? raw.map((_, index) => index);
+  for (const ci of conversationIndices) {
+    if (!Number.isInteger(ci) || ci < 0 || ci >= raw.length) throw new Error(`Conversation index out of range: ${ci}`);
     const sample = raw[ci];
     const turns = flattenConversation(sample.conversation);
     const dir = await mkdtemp(join(tmpdir(), "clone-ai-locomo-eval-"));
-    const store = new MdMemoryStore({ dataDirectory: dir });
+    const store = new MdMemoryStore({
+      dataDirectory: dir,
+      ...(semanticReranker === null ? {} : { semanticReranker }),
+    });
     const journal = createJournalStore(dir);
     const evidenceIdByDia = new Map<string, string>();
     const diaByEvidenceId = new Map<string, string>();
@@ -205,6 +278,7 @@ export async function runMemoryPublicEval(options: { dataPath?: string; cacheDir
       for (let index = 0; index < turns.length; index += 1) {
         const turn = turns[index]!;
         const summary = turn.text.trim().length >= 3 ? turn.text.slice(0, 280) : `${turn.speaker} said: ${turn.text}`.slice(0, 280);
+        const factKeys = factFixture?.byDia.get(`${ci}\u0000${turn.id}`);
         const entry = await store.commit({
           summary,
           content: `${turn.date} ${turn.speaker}: ${turn.text}`,
@@ -215,6 +289,7 @@ export async function runMemoryPublicEval(options: { dataPath?: string; cacheDir
           speaker: turn.speaker,
           sourceEvidenceIds: [`ev-${sample.sample_id}-${index}`],
           occurredAt: turn.occurredAt,
+          ...(factKeys === undefined ? {} : { semanticFactKeys: factKeys }),
         });
         evidenceIdByDia.set(turn.id, `ev-${sample.sample_id}-${index}`);
         diaByEvidenceId.set(`ev-${sample.sample_id}-${index}`, turn.id);
@@ -223,11 +298,13 @@ export async function runMemoryPublicEval(options: { dataPath?: string; cacheDir
       for (let qi = 0; qi < sample.qa.length; qi += 1) {
         const qa = sample.qa[qi];
         const question = String(qa.question);
+        const probeQueries = probeFixture?.byId.get(sample.sample_id + "-q" + qi) ?? [];
         const t0 = performance.now();
-        const r6 = await store.recall(question, { maxResults: 6 });
+        const recallOptions = probeQueries.length === 0 ? { maxResults: 6 } : { maxResults: 6, additionalQueries: probeQueries };
+        const r6 = await store.recall(question, recallOptions);
         latencies.push(performance.now() - t0);
-        const r10 = await store.recall(question, { maxResults: 10 });
-        const r16 = await store.recall(question, { maxResults: 16 });
+        const r10 = await store.recall(question, { ...recallOptions, maxResults: 10 });
+        const r16 = await store.recall(question, { ...recallOptions, maxResults: 16 });
         const idSet = (rows: typeof r6) => rows.map((item) => item.entry.sourceEvidenceIds[0]).filter((x): x is string => typeof x === "string").map((eid) => diaByEvidenceId.get(eid) ?? "");
 
         if (qa.category === 5) {
@@ -291,7 +368,28 @@ export async function runMemoryPublicEval(options: { dataPath?: string; cacheDir
     version: 1,
     dataset: { name: spec.dataset, sha256: spec.sha256, sourceUrl: spec.upstreamUrl, license: spec.license, localFile: dataPath },
     provider: "no provider",
-    params: { granularity: "turn", maxResults: [6, 10, 16], minRatio: 0.2, readbackNeighbors: 1, readbackMaxItems: 24, seed: 0 },
+    params: {
+      granularity: "turn", maxResults: [6, 10, 16], minRatio: 0.2, readbackNeighbors: 1, readbackMaxItems: 24, seed: 0,
+      retrieval: semanticReranker === null ? "lexical" : semanticReranker.modelId,
+      retrievalParams: {
+        denseTop: SEMANTIC_DENSE_TOP,
+        lexicalTop: SEMANTIC_LEXICAL_TOP,
+        contextTop: SEMANTIC_CONTEXT_TOP,
+        contextWindowRadius: SEMANTIC_CONTEXT_WINDOW_RADIUS,
+        contextCeOffset: SEMANTIC_CONTEXT_CE_OFFSET,
+        factTop: SEMANTIC_FACT_TOP,
+        factCeOffset: SEMANTIC_FACT_CE_OFFSET,
+        factDenseWeight: SEMANTIC_FACT_DENSE_WEIGHT,
+        speakerMismatchPenalty: SEMANTIC_SPEAKER_MISMATCH_PENALTY,
+      },
+      conversations: conversationIndices,
+      semanticFactKeys: factFixture === undefined
+        ? null
+        : { file: options.factKeysPath, sha256: factFixture.sha256, count: factFixture.count },
+      semanticQueryProbes: probeFixture === undefined
+        ? null
+        : { file: options.queryProbesPath, sha256: probeFixture.sha256, count: probeFixture.count },
+    },
     metrics: {
       all: finalize(splits.all),
       dev: finalize(splits.dev),
@@ -306,13 +404,19 @@ export async function runMemoryPublicEval(options: { dataPath?: string; cacheDir
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   if (args.includes("--help")) {
-    console.log("Usage: node --experimental-strip-types benchmark/memory-public/run.ts [--data FILE] [--download] [--out FILE]");
+    console.log("Usage: node --experimental-strip-types benchmark/memory-public/run.ts [--data FILE] [--download] [--fact-keys FILE] [--query-probes FILE] [--conversations 6,7] [--out FILE]");
     return;
   }
   const value = (flag: string) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : undefined; };
+  const conversationsRaw = value("--conversations");
   const report = await runMemoryPublicEval({
     ...(value("--data") !== undefined ? { dataPath: value("--data") } : {}),
     ...(value("--cache-dir") !== undefined ? { cacheDir: value("--cache-dir") } : {}),
+    ...(value("--fact-keys") !== undefined ? { factKeysPath: value("--fact-keys") } : {}),
+    ...(value("--query-probes") !== undefined ? { queryProbesPath: value("--query-probes") } : {}),
+    ...(conversationsRaw !== undefined
+      ? { conversations: conversationsRaw.split(",").map((item) => Number(item.trim())).filter((item) => Number.isInteger(item)) }
+      : {}),
     download: args.includes("--download"),
   });
   const out = value("--out");
