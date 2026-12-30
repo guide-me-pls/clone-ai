@@ -20,6 +20,17 @@
 - **哪些做得好 / 不好 / 下次：** 做得好：先量 Journal 就把目标指向 guard 而不是 walker；改动集中在一个源文件，既有 `ssh-link` 保护测试仍通过；guard（14×）与读取流水线（4×）的收益可分别看到。不足：第一版用固定 8 路窗口，对端侧产品不合适——所有者指出 2 核／4 GB 或慢盘机器上的问题后，改为按机器上限并在延迟反馈下自适应的窗口（从 1 开始；≤2 核、load ≥ 核数或每槽位 <1 GB 时串行；慢读取立即退让）。在 693k 文件的检出目录上无命中 `search_text` 仍需约 4.5 秒（100k 条目上限前读 88k 个文件）；沙盒内 `npm test` 无法传递 `workspace-watch` 的 FSEvents。下次：考虑 `search_text` 上限按文件数而非条目数计算；只有本次修复后 profile 仍显示遍历占主导，才评估原生（Rust／ripgrep）walker。
 - **推翻条件：** 见取舍条目：若开始跟随符号链接或词法快路径被判定不足，回退逐目录 realpath；若顺序或提前停止变化，移除预读；只有遍历（而非 guard 或读取）占主导才换原生 walker。
 
+### 2026-12-29 —— 定时自检接入 GitHub Actions
+
+- **目标 / 假设：** 让确定性自检不依赖某台机器人工安装 launchd 就能运行，同时把实况模型质量回归留到后续。假设：在干净的 Ubuntu runner 上新增定时 GitHub Actions 工作流并调用既有 `npm run selfcheck -- --full`，就足以每天捕获探针、gate 与测试回归，且不需要 Provider 凭据、不拖慢 PR CI。
+- **取舍：** [定时自检接入 GitHub Actions](../architecture/trade-offs.zh-CN.md#2026-12-29--定时自检接入-github-actions)。
+- **变更与文件：** `.github/workflows/selfcheck.yml` 增加每天 cron `0 2 * * *`（北京时间 10:00）、`workflow_dispatch`、只读 contents 权限、不取消进行中运行的并发组、45 分钟超时的 Ubuntu 作业、Node 26、Python 3.12 与 `requirements-dev.txt`、`npm ci`、`CLONE_AI_DATA_DIR=${{ github.workspace }}/.automation/selfcheck`、`npm run selfcheck -- --full`，以及带 `if: always()` 的 `actions/upload-artifact@v4` 上传本轮报告、脱敏失败轨迹与 SQLite Journal；没有 `--repair`、没有密钥、没有基准调用。新增 `test/selfcheck-workflow.test.ts`（2 条契约）与 `docs/nightly-rsi.md` 双语段落；同步更新取舍、本日志、成果与 CHANGELOG。
+- **eval 命令与前后结果：** `node --experimental-strip-types --test test/selfcheck-workflow.test.ts` → 改动前 **0/2**（工作流文件不存在，ENOENT）→ 改动后 **2/2 通过**；与 `test/self-check.test.ts` 和 `test/bilingual-documentation.test.ts` 合计 **8/8 通过**；`npm run lint:tests` → clean；Ruby YAML 解析 → `jobs: selfcheck`；`CLONE_AI_DATA_DIR=/private/tmp/clone-ai-selfcheck-pr-data npm run selfcheck -- --full` → **绿色**，探针 **11/11**、gate 退出 0、测试 **2778/2778**（60.8 秒），报告 `/private/tmp/clone-ai-selfcheck-pr-data/selfcheck/round-20261229T064422.json`；`npm run typecheck` 退出 0；`npm run gate` **PASS**（17/17 verdict、34/34 policy，baseline 未变）。
+- **Benchmark run：** 无 Provider／模型／强度、数据集／版本／切分／种子或模型裁判——这是确定性自检接线，零模型调用。运行时：本机命令在 macOS arm64（M5 Pro）、Node v26.8.1；工作流目标为 ubuntu-latest、Node 26 与 Python 3.12。结果文件：上面的 JSON 回合报告；制品路径为 `.automation/selfcheck/selfcheck/`、`.automation/selfcheck/failed-traces/` 与 `.automation/selfcheck/journal.sqlite3*`。合并前尚未观察到 GitHub 托管 runner 的首次定时执行。
+- **执行链路：** 阅读 `ci.yml`、`scripts/selfcheck.mjs`、`src/eval/self-check.ts`、`docs/nightly-rsi.md` 与 launchd 示例；先写双语取舍；新增会失败的契约测试（**0/2**）；新增 `.github/workflows/selfcheck.yml`；重跑聚焦测试、lint 与 YAML 解析；在干净的 PR 分支运行 `npm run selfcheck -- --full`，结果绿色（探针 11/11、gate ok、测试 2778/2778）；运行 typecheck 与 gate。随后按所有者要求把 cron 改为北京时间 10:00 并复跑契约测试 **8/8**。无 Provider 调用、无子 Agent、无提交；保留并发工作区改动；约 35 分钟墙钟。
+- **哪些做得好 / 不好 / 下次：** 做得好：复用既有 `--full` 自检，无需新测试运行器或 Provider 依赖；工作流契约钉住 cron、手动触发、命令、目录隔离与制品上传；制品上传用 `if: always()`，红色回合也留证据。不足：第一次本地受限沙箱运行时在依赖 loopback／FSEvents 的测试上卡住（`CONTRIBUTING` 已记录的 `npm test` 限制）；尚无 GitHub 托管运行，所以定时本身要等合并后才能观察。下次观察 main 上首次定时运行及其制品；只有在明确配置 Worker／Provider 凭据与分支／PR 权限后才加 `--repair`。
+- **推翻条件：** 见取舍：若 Actions 分钟数、排队延迟或制品保留不可接受，就迁到自托管 runner 或 launchd 并删除工作流；只有在凭据／权限配置且稳定绿色一段时间后才加 `--repair`；实况模型质量回归放在单独的预算受控工作流。
+
 ### 2026-12-29 —— 邮箱连接向导：Provider 登录链接与本地密钥表
 
 - **目标 / 假设：** 让 SMTP 动作连接器无需终端配置即可在桌面使用：设置 → 工具提供 Gmail/Google、Outlook/Microsoft、QQ 邮箱、163 邮箱、iCloud 与自定义 SMTP 预设，打开服务商登录／授权码页面，收集邮箱与 SMTP 配置，并让授权码绝不进入 `connectors.json` 与 API 响应。
