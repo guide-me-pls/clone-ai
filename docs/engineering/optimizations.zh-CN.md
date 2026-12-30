@@ -42,6 +42,17 @@
 - **做得好 / 不足 / 下次：** 做得好：截图的两个症状分别落到两处小代码路径（未按会话过滤的问题停靠栏 + 续接线索路由忽略活动回合）；服务端 `activeTurnInput` 是权威，即使客户端 `routeContext` 过期也有效；既有流式／ask-owner 浏览器检查仍通过。不足：欢迎页不再展示其他任务的待审批／待复核／待回答问题，发现性改由侧栏标记与打开所属对话承担。下次若欢迎页发现性不足，加紧凑不阻塞的摘要条而不是恢复完整停靠栏；若所有者想从新请求续接忙碌对话，为无附件消息增加显式排队动作。
 - **可推翻条件：** 见链接取舍——若欢迎页需要直接发现决定，加紧凑摘要条；若明确要从新请求续接忙碌对话，仅对无附件消息允许 `continue` 并提供显式排队入口；若侧栏标记被漏看，在顶栏／新请求旁增加计数提示。
 
+### 2026-12-29 —— 只在必须由所有者决定时才提问；常规设计选择自主完成
+
+- **目标 / 假设：** 所有者 2026-12-29 要求：“另外不要什么都这样选择，让ai自己发散思维选择更好的设计方案，尽量少让人工介入”。假设：Main Agent 过度使用 `ask_owner`，是因为 Charter（“需要所有者选择才能继续时——尤其当计划形状取决于它时——就调用 ask_owner”）和工具说明（“Ask the owner to choose before you continue”）都在只要存在选择时鼓励提问；同时收紧两处为“只有所有者能做的决定”，并要求内部发散比较，应能减少打断且在真正阻塞时保留工具。
+- **取舍：** [只在必须由所有者决定时才提问；常规设计选择由 AI 自主拍板](../architecture/trade-offs.zh-CN.md#2026-12-29--只在必须由所有者决定时才提问常规设计选择由-ai-自主拍板)。
+- **变更与文件：** `src/main-agent/prompt.ts` 把 ask_owner 的 Charter 句子替换为“Prefer momentum over interrogation”：对于可逆的设计、命名、风格、解释与实现选择，自行发散比较 2–3 个可行方案，按所有者目标选择最强的，简短说明假设并继续；只有不可逆／对外动作、只有所有者能提供的事实或私人偏好、阻塞选择的冲突需求、范围扩张，或检查文件／历史／记忆后仍无法理解的请求，才使用 `ask_owner`。`find_project` 行改为先 `search_history` 并查看候选，再向所有者做聚焦提问。`MAIN_AGENT_CHARTER_VERSION` 33 → 34。`src/main-agent/native-runtime.ts` 让 `ask_owner` 工具说明采用同样窄的门槛，并明确不得对可逆设计选择提问。新增 `test/regression/ask-owner-autonomy.test.ts`（2 条 Prompt／工具契约测试）；更新 `test/worker-brief.test.ts` 与 `test/memory-prompt-isolation.test.ts` 的版本断言。
+- **eval 命令与前后结果：** 改前 `node --experimental-strip-types --test test/regression/ask-owner-autonomy.test.ts` → **0/2 通过、2 失败**（Charter 版本 33，Charter 与工具说明仍是旧的宽泛措辞）。改后同一测试 **2/2 通过**；聚焦 `node --experimental-strip-types --test test/regression/ask-owner-autonomy.test.ts test/worker-brief.test.ts test/memory-prompt-isolation.test.ts test/main-agent-prompt-briefing.test.ts test/owner-question-runtime.test.ts` → **33/33 通过**；`npm run typecheck` 退出 0；`npm run lint:tests` → **398 文件 clean**；`npm run gate` → **PASS**（baseline 未变）；非沙盒全量 `npm test` → **2778/2778 通过**（56.1 秒，日志 `/private/tmp/npm-test-pr-ask-owner.log`）。**没有运行真实模型 A/B**；行为效果仍为**假设**，因此不写 `optimization-results.md` 条目。
+- **Benchmark run：** 无 Provider／模型／强度、数据集／版本／切分／种子或模型裁判。仅确定性 Node v26.8.1（macOS arm64，M5 Pro）契约测试；日志 `/private/tmp/npm-test-pr-ask-owner.log`；无结果文件。
+- **执行链路：** 阅读所有者消息、2026-11-25 `ask_owner` 旧取舍（其推翻条件已预警滥用）、`src/main-agent/prompt.ts`、`src/main-agent/native-runtime.ts` 与相关提示词测试；先写双语取舍（标为假设）；新增失败的 2 条契约测试（**0/2**）；替换 Charter 规则与工具说明；Charter 版本升到 34 并同步两处版本断言与注释；运行聚焦测试（**33/33**）、typecheck、lint、gate 与非沙盒全量 `npm test`（**2778/2778**）。无 Provider 调用、无子 Agent、无提交；保留并发工作区改动；约 25 分钟墙钟。
+- **做得好 / 不足 / 下次：** 做得好：过度提问在 Charter 与工具说明两处都有明确 Prompt 成因，同时收紧能从源头改变行为；`ask_owner` 与独立于审批的经纪人逻辑保持不变。不足：没有实况模型证据——措辞可能矫枉过正导致该问时猜测，或模型忽略较软的规则；下一步应针对“模糊设计请求 + 真正阻塞请求”做小规模配对实况 eval。推翻条件见链接取舍。
+- **可推翻条件：** 见链接取舍——若实况使用显示对真正只有所有者能做的决定发生猜测，就补充示例并扩大“该问”清单；若仍被滥用，就按回合类型或每回合上限做确定性限制，而不是删除 `ask_owner`。
+
 ### 2026-12-29 —— 邮箱连接向导：Provider 登录链接与本地密钥表
 
 - **目标 / 假设：** 让 SMTP 动作连接器无需终端配置即可在桌面使用：设置 → 工具提供 Gmail/Google、Outlook/Microsoft、QQ 邮箱、163 邮箱、iCloud 与自定义 SMTP 预设，打开服务商登录／授权码页面，收集邮箱与 SMTP 配置，并让授权码绝不进入 `connectors.json` 与 API 响应。
