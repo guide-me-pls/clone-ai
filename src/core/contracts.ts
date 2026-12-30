@@ -363,6 +363,12 @@ export interface MemoryCandidate {
    * 安排生效时间的显式 ISO 或 YYYY-MM-DD 字符串，仅在原话明确给出时填写。
    */
   validFrom?: string;
+  /**
+   * Optional generated fact keys used only as local semantic retrieval keys
+   * after promotion; they never replace the candidate's summary or content.
+   * 可选生成事实键，仅在提升后用作本地语义检索键，绝不替代候选摘要或正文。
+   */
+  semanticFactKeys?: string[];
 }
 
 export type JournalEventType =

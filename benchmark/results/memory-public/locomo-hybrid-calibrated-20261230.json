@@ -1,0 +1,194 @@
+{
+  "benchmark": "locomo-public-retrieval-and-readback",
+  "version": 1,
+  "dataset": {
+    "name": "locomo10",
+    "sha256": "79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4",
+    "sourceUrl": "https://raw.githubusercontent.com/snap-research/locomo/3eb6f2c585f5e1699204e3c3bdf7adc5c28cb376/data/locomo10.json",
+    "license": "CC BY-NC 4.0 (Attribution-NonCommercial 4.0 International; upstream content is fetched and verified at runtime, never redistributed in this MIT repository)",
+    "localFile": "/private/tmp/locomo10.json"
+  },
+  "provider": "no provider",
+  "params": {
+    "granularity": "turn",
+    "maxResults": [
+      6,
+      10,
+      16
+    ],
+    "minRatio": 0.2,
+    "readbackNeighbors": 1,
+    "readbackMaxItems": 24,
+    "seed": 0,
+    "retrieval": "bge-small-en-v1.5:ms-marco-minilm-l6-v2",
+    "retrievalParams": {
+      "denseTop": 100,
+      "lexicalTop": 16,
+      "contextTop": 30,
+      "contextCeOffset": 0,
+      "factTop": 30,
+      "factCeOffset": -0.5,
+      "factDenseWeight": 2.5,
+      "speakerMismatchPenalty": 14
+    },
+    "conversations": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "semanticFactKeys": {
+      "file": "/private/tmp/swarm2-algo-generated-facts-all10.json",
+      "sha256": "035565da1bff59330ab0962c0e1f49ab5245a3f2490cc2111a07dca3f37c1cd9",
+      "count": 4479
+    },
+    "semanticQueryProbes": {
+      "file": "/private/tmp/requirement-probes-all.json",
+      "sha256": "6c4b6f8d88e691bab2ce2a914d1f7f0129ca949955b0ca5b885dcf8f5baf8581",
+      "count": 3165
+    }
+  },
+  "metrics": {
+    "all": {
+      "questions": 1444,
+      "recallAllAt6": 0.7493,
+      "recallAllAt10": 0.7805,
+      "recallAllAt16": 0.813,
+      "recallAt6": 0.8134,
+      "recallAt10": 0.8432,
+      "recallAt16": 0.8699,
+      "readbackEvidenceAllAt16": 0.8476,
+      "readbackEvidenceRecallAt16": 0.9009,
+      "adversarialCat5": {
+        "questions": 446,
+        "trapInTop4Rate": 0.2152,
+        "trapInTop10Rate": 0.2489
+      }
+    },
+    "dev": {
+      "questions": 318,
+      "recallAllAt6": 0.7799,
+      "recallAllAt10": 0.8145,
+      "recallAllAt16": 0.8616,
+      "recallAt6": 0.8528,
+      "recallAt10": 0.8773,
+      "recallAt16": 0.9035,
+      "readbackEvidenceAllAt16": 0.8962,
+      "readbackEvidenceRecallAt16": 0.9332,
+      "adversarialCat5": {
+        "questions": 88,
+        "trapInTop4Rate": 0.2159,
+        "trapInTop10Rate": 0.25
+      }
+    },
+    "holdout": {
+      "questions": 1126,
+      "recallAllAt6": 0.7407,
+      "recallAllAt10": 0.7709,
+      "recallAllAt16": 0.7993,
+      "recallAt6": 0.8022,
+      "recallAt10": 0.8336,
+      "recallAt16": 0.8604,
+      "readbackEvidenceAllAt16": 0.8339,
+      "readbackEvidenceRecallAt16": 0.8917,
+      "adversarialCat5": {
+        "questions": 358,
+        "trapInTop4Rate": 0.2151,
+        "trapInTop10Rate": 0.2486
+      }
+    },
+    "feyaSix": {
+      "questions": 6,
+      "recallAllAt6": 1,
+      "recallAllAt10": 1,
+      "recallAllAt16": 1,
+      "recallAt6": 1,
+      "recallAt10": 1,
+      "recallAt16": 1,
+      "readbackEvidenceAllAt16": 1,
+      "readbackEvidenceRecallAt16": 1,
+      "adversarialCat5": {
+        "questions": 0,
+        "trapInTop4Rate": 0,
+        "trapInTop10Rate": 0
+      }
+    },
+    "feyaPerCase": [
+      {
+        "id": "conv-47-q32",
+        "question": "Where was James at on July 12, 2022?",
+        "gold": [
+          "D16:9"
+        ],
+        "k6Hits": 1,
+        "k16Hits": 1,
+        "readbackHits": 1
+      },
+      {
+        "id": "conv-47-q45",
+        "question": "What kind of beer does McGee's bar serve?",
+        "gold": [
+          "D21:15",
+          "D21:17",
+          "D23:3"
+        ],
+        "k6Hits": 3,
+        "k16Hits": 3,
+        "readbackHits": 3
+      },
+      {
+        "id": "conv-47-q120",
+        "question": "Which company's headphones did John choose for gaming?",
+        "gold": [
+          "D23:10"
+        ],
+        "k6Hits": 1,
+        "k16Hits": 1,
+        "readbackHits": 1
+      },
+      {
+        "id": "conv-48-q19",
+        "question": "How many times has Jolene been to France?",
+        "gold": [
+          "D2:24",
+          "D1:8"
+        ],
+        "k6Hits": 2,
+        "k16Hits": 2,
+        "readbackHits": 2
+      },
+      {
+        "id": "conv-48-q21",
+        "question": "When do Jolene and her partner plan to complete the game \"Walking Dead\"?",
+        "gold": [
+          "D2:30"
+        ],
+        "k6Hits": 1,
+        "k16Hits": 1,
+        "readbackHits": 1
+      },
+      {
+        "id": "conv-48-q115",
+        "question": "What activity does Deborah incorporate into her daily routine after going for a morning jog in the park?",
+        "gold": [
+          "D7:18"
+        ],
+        "k6Hits": 1,
+        "k16Hits": 1,
+        "readbackHits": 1
+      }
+    ],
+    "recallLatencyMs": {
+      "count": 1986,
+      "mean": 346.68,
+      "p50": 317.75,
+      "p95": 370.95
+    }
+  }
+}

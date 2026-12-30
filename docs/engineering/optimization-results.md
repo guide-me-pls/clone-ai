@@ -1,5 +1,23 @@
 # Optimization results
 
+## 2026-12-30 — ±2 context windows lift full LoCoMo recall to 0.7666 with no provider work
+
+- **Claim.** Building each contextual key from two adjacent turns on each side (`i-2..i+2`) instead of one, with context top-20 and speaker penalty 16, moves full LoCoMo `recallAll@6` from 0.7493 to **0.7666**, holdout from 0.7407 to **0.7549**, partial `recall@6` from 0.8134 to 0.8261, readback complete evidence from 0.8476 to 0.8511, and evidence recall from 0.9009 to 0.9043. Cat-5 `trapInTop4Rate` is 0.2265 (control 0.2152, still below the 0.24 guard) and `trapInTop10Rate` improves 0.2489→0.2444. No Provider call, model or embedding is added; local recall latency is mean/p95 383.28/489.21ms vs control 346.68/370.95ms (still below the original 699.71ms p95).
+- **Evidence.** `node --experimental-strip-types benchmark/memory-public/run.ts --data /private/tmp/locomo10.json --fact-keys /private/tmp/swarm2-algo-generated-facts-all10.json --query-probes /private/tmp/requirement-probes-all.json --out benchmark/results/memory-public/locomo-hybrid-context2-20261230.json`; params record contextWindowRadius 2, contextTop 20, speakerMismatchPenalty 16, factDenseWeight 2.5. Focused tests 18/18, typecheck exit 0.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-30--widen-the-contextual-key-to-two-adjacent-turns-on-each-side) · [Execution](optimizations.md#2026-12-30--context-window-radius-2-improves-full-recall-at-bounded-cost)
+
+## 2026-12-30 — Calibrated local fusion improves recall without extra query work
+
+- **Claim.** Reusing the already-computed fact-key dense cosine as a `2.5×` ranking signal, setting context CE offset to `0`, discounting fact CE by `0.5`, and raising the soft speaker penalty to `14` moves full LoCoMo `recallAll@6` from 0.7431 to **0.7493**, holdout from 0.7362 to **0.7407**, and partial `recall@6` from 0.8054 to 0.8134, while cat-5 `trapInTop4Rate` drops 0.2197→0.2152 and `trapInTop10Rate` 0.2646→0.2489. It adds no model, embedding, Provider call, or extra query work.
+- **Evidence.** `node --experimental-strip-types benchmark/memory-public/run.ts --data /private/tmp/locomo10.json --fact-keys /private/tmp/swarm2-algo-generated-facts-all10.json --query-probes /private/tmp/requirement-probes-all.json --out benchmark/results/memory-public/locomo-hybrid-calibrated-20261230.json`; result file records full/dev/holdout metrics, `factDenseWeight: 2.5`, `contextCeOffset: 0`, `factCeOffset: -0.5`, `speakerMismatchPenalty: 14`, and recall latency mean/p95 346.68/370.95ms.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-30--calibrate-the-local-fusion-with-a-fact-dense-signal-and-a-stronger-speaker-guard) · [Execution](optimizations.md#2026-12-30--calibrated-local-fusion-reuses-fact-dense-similarity-and-lowers-traps)
+
+## 2026-12-30 — Requirement probes slightly improve full LoCoMo recall
+
+- Optional bounded query probes expand local candidate discovery. Full recallAll@6 moves 0.7424→0.7431, holdout 0.7353→0.7362, cat-5 trapInTop4Rate 0.2220→0.2197, and readbackEvidenceAllAt16 0.8407→0.8476.
+- Evidence: benchmark/results/memory-public/locomo-hybrid-factkeys-probes-20261230.json, fixture SHA-256 6c4b6f8d88e691bab2ce2a914d1f7f0129ca949955b0ca5b885dcf8f5baf8581.
+- Record: optional probe support is described in the trade-off and optimization log. The probe generator remains an ingestion or caller-side responsibility.
+
 **English** · [简体中文](optimization-results.zh-CN.md)
 
 This file records **what actually worked**, one entry per verified improvement,

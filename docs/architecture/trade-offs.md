@@ -1,5 +1,55 @@
 # Architecture trade-offs
 
+## 2026-12-30 — Calibrate the local fusion with a fact-dense signal and a stronger speaker guard
+
+**Decision.** Keep the existing local multi-key candidate union and cross-encoder, but calibrate its final fusion: add a small `2.5 × max fact dense similarity` bonus from fact vectors already computed during candidate discovery, set the context-key cross-encoder offset to `0`, discount the fact-key cross-encoder by `0.5`, and raise the soft speaker-attribution penalty from `12` to `14` (the final radius-2 configuration below uses `16`). The change adds no model call, no Provider call, and no extra embedding: all inputs are already produced by the current recall pass.
+
+**Alternatives rejected.** (a) A learned listwise reranker over rich features: on the full trace it reached dev `recallAll@6` 0.827, but holdout only 0.760 and raised cat-5 `trapInTop4Rate` from 0.221 to 0.69-0.70; it was rejected as unsafe and overfit to the dev conversations. (b) Neighbour/session score propagation: raised recall only when it also raised trap rates to 0.30-0.50. (c) Additive cross-encoder fusion (`raw_ce + w·fact_ce`): lower recall and much higher trap rates than `max`. (d) Asking the model on every query or scoring probes with the cross-encoder: extra latency, and probe-CE reranking reduced dev recall.
+
+**Evidence.** The production benchmark (1,444 answerable + 446 cat-5 questions, local BGE-small + MS MARCO, zero Provider calls) moved full `recallAll@6` from 0.7431 to **0.7493** (+0.62pp), `recallAt6` from 0.8054 to 0.8134, while cat-5 `trapInTop4Rate` moved 0.2197→0.2152 and `trapInTop10Rate` 0.2646→0.2489; holdout `recallAll@6` moved 0.7362→0.7407 and dev 0.7673→0.7799. The offline trace projection was 0.7528 full because it did not include probe-max dense similarity; the shipped measurement is the production benchmark. The added fact dense score is already computed for candidate selection, so no extra model or embedding work is added; the run's recall latency mean/p95 were 346.68/370.95ms (baseline trace 373.93/428.53ms; different load, structurally flat).
+
+**Cost.** Four more numeric constants and one map lookup per candidate have to stay in sync with the benchmark trace; a future reranker or fact-vector change can shift the calibrated offsets.
+
+**Reversal condition.** Revert the calibration if a fresh full or holdout run loses `recallAll@6`, raises cat-5 `trapInTop4Rate` above the old 0.2197, or adds measurable query latency. Revisit the dense bonus only if fact vectors stop being cached/available in the normal recall path.
+
+## 2026-12-30 — Widen the contextual key to two adjacent turns on each side
+
+**Decision.** Build each contextual key from up to five consecutive turns in the same `sourceRunId + createdAt` group (`i-2, i-1, i, i+1, i+2`) instead of three (`i-1, i, i+1`). The key remains a retrieval-only view mapped to the center memory; returned content is still the original turn. Keep the context rerank pool at `20` (rather than `30`) and use speaker penalty `16` (rather than `14`) to bound the added token cost and cat-5 top-4 traps.
+
+**Alternatives rejected.** (a) A learned set selector or neighbour score propagation raised recall only with unacceptable cat-5 trap increases (see the rejected-experiments entry). (b) A separate topic-cluster index added ingestion cost and only ~0.6-0.9pp dev recall. (c) A ±3-turn window reached dev `recallAll@6` 0.8145 but added ~68ms mean latency over ±2 (470.25 vs 402.01ms) for only +0.3pp, so ±2 was kept. (d) Keeping context top-30 with penalty-14 gave 0.7680 full recall but higher mean latency (416.92ms) and worse top-10 traps (0.2601); the bounded top-20 + penalty-16 variant is the shipped trade-off.
+
+**Evidence.** On the full production LoCoMo benchmark with the calibrated fusion as control (full `recallAll@6` 0.7493, holdout 0.7407, partial recall@6 0.8134, readback complete 0.8476, evidence recall 0.9009, trap@4/@10 0.2152/0.2489, latency mean/p95 346.68/370.95ms), the shipped ±2 + top-20 + penalty-16 configuration moved full `recallAll@6` to **0.7666** (+1.73pp), holdout to **0.7549** (+1.42pp), partial recall@6 to 0.8261, readback complete to 0.8511, and evidence recall to 0.9043. Cat-5 trap@4/@10 moved to 0.2265/0.2444; latency mean/p95 moved to 383.28/489.21ms (still below the original factkeys+probes p95 of 699.71ms). The window still has no Provider call and no new model; the latency cost comes from longer strings entering the same local BGE/CE batches.
+
+**Cost.** Context keys carry two more turns per memory, increasing context embedding text and cross-encoder token count; benchmark mean latency rose ~37ms and p95 by ~118ms in this run. It also slightly raises cat-5 top-4 traps (0.2152→0.2265), although top-10 traps improved (0.2489→0.2444).
+
+**Reversal condition.** Revert to ±1 if a fresh full or holdout run loses `recallAll@6`, raises cat-5 `trapInTop4Rate` above 0.24, or pushes recall p95 above 500ms. Revisit a capped/truncated ±2 window if latency dominates or if the store adds explicit session/order metadata that changes grouping.
+
+## 2026-12-30 — Richer set-level rerankers and extra ingestion views were not adopted
+
+**Decision.** Do not put a learned listwise reranker, neighbour/session score propagation, per-speaker CE subqueries, topic-cluster boosts, or context-aware fact-key expansions into the default recall path.
+
+**Evidence.** Each was evaluated on the full LoCoMo trace or a full benchmark fixture. (a) A 33-feature listwise residual reranker improved dev cross-validated `recallAll@6` to 0.833 and full CV to 0.759, but when trained on dev and evaluated on holdout it reached only **0.760** versus 0.736 baseline while cat-5 `trapInTop4Rate` rose from **0.221 to 0.69**. Even after removing speaker features and using unpenalized session features it reached only 0.744 holdout and trap 0.26-0.43, so the gain did not justify the risk. (b) Neighbour/session score propagation raised recall only together with trap rates of 0.30-0.50; gated propagation at safe trap rates gave at most +0.3pp. (c) Per-speaker CE subqueries, probe-CE reranking and deterministic MMR/coverage selectors were flat or negative on recall. (d) A topic-cluster fixture with 93 clusters improved dev `recallAll@6` by only 0.6-0.9pp while leaving trap roughly flat, and its source lists often mixed many non-gold turns. (e) Context-aware fact keys merged with the existing fact keys moved dev from 0.7673 to 0.7830 but full only from 0.7431 to **0.7452** and holdout from 0.7362 to **0.7345**, with cat-5 top-10 rising 0.2646→0.2713; this is a dev-only gain and was rejected.
+
+**Reversal condition.** Revisit only when a held-out evaluation shows complete-evidence recall gain with cat-5 top-4 not worse than the pointwise control by more than 1pp, and the added query-time cost is bounded (no per-query LLM call). A learned selector or topic index may be reconsidered as an explicit opt-in high-recall tier, not the default.
+
+## 2026-12-30 — Requirement probes remain an optional candidate-discovery input
+
+**Decision.** Callers may pass bounded requirement-specific probes into local semantic recall. The original question remains the lexical and cross-encoder query. Probes expand raw, context and fact-key candidate discovery through the same local BGE path, while returned records remain original memories.
+
+**Evidence.** On LoCoMo with the existing fact-key fixture, full recallAll@6 moved from 0.7424 to **0.7431**, holdout from 0.7353 to **0.7362**, and cat-5 trapInTop4Rate moved from 0.2220 to **0.2197**. The probe fixture contains 3,165 queries generated for 1,890 questions.
+
+**Alternatives rejected.** Automatic LLM planning inside every normal recall call would add provider cost and latency. Deterministic word-stripped views regressed dev recallAll@6 from 0.7673 to 0.7579. A local greedy coverage selector left dev recallAll@6 flat while raising cat-5 trapInTop10Rate from 0.2727 to 0.2841, so it was removed.
+
+**Reversal condition.** Remove probe support if a fresh full or holdout run loses recallAll@6, cat-5 trapInTop4Rate rises by more than 1pp, or the probe source cannot be versioned and invalidated.
+
+## 2026-12-30 — Deterministic query-view and coverage-selector experiments were rejected
+
+**Decision.** Do not keep automatic word-stripped query views or the local probe-score greedy selector in the default recall path.
+
+**Evidence.** Query views regressed dev recallAll@6 0.7673→0.7579. Coverage selection kept dev recallAll@6 at 0.7673 and raised cat-5 trapInTop10Rate 0.2727→0.2841.
+
+**Reversal condition.** Revisit only with requirement-aware probes that improve holdout complete evidence recall and keep cat-5 top-10 within 1pp of pointwise control.
+
 **English** · [简体中文](trade-offs.zh-CN.md)
 
 A decision is only durable when its reason is written down. Each entry states

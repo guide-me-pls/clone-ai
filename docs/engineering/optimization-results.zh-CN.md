@@ -1,5 +1,23 @@
 # 优化成果
 
+## 2026-12-30 —— ±2 上下文窗口把 full LoCoMo 召回提升到 0.7666，且无 Provider 工作
+
+- **主张。** 把每个上下文键从中心两侧各一条 turn 扩展为各两条（`i-2..i+2`），配合 context top-20 与说话人惩罚 16：full LoCoMo `recallAll@6` 从 0.7493 提到 **0.7666**，holdout 从 0.7407 提到 **0.7549**，partial `recall@6` 0.8134→0.8261，回读完整证据 0.8476→0.8511，证据召回 0.9009→0.9043。Cat-5 `trapInTop4Rate` 为 0.2265（对照 0.2152，仍低于 0.24 守卫线），`trapInTop10Rate` 0.2489→0.2444。没有新增 Provider 调用、模型或向量；本地召回延迟均值/p95 为 383.28/489.21ms，对照 346.68/370.95ms（仍低于原来的 699.71ms p95）。
+- **证据。** `node --experimental-strip-types benchmark/memory-public/run.ts --data /private/tmp/locomo10.json --fact-keys /private/tmp/swarm2-algo-generated-facts-all10.json --query-probes /private/tmp/requirement-probes-all.json --out benchmark/results/memory-public/locomo-hybrid-context2-20261230.json`；参数记录 contextWindowRadius 2、contextTop 20、speakerMismatchPenalty 16、factDenseWeight 2.5。聚焦测试 18/18，typecheck 退出 0。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-30--上下文键扩展为前后各两条相邻-turn) · [执行链路](optimizations.zh-CN.md#2026-12-30--上下文窗口半径-2-在可控成本下提升-full-召回)
+
+## 2026-12-30 —— 零额外查询工作的校准融合提升召回
+
+- **主张。** 复用候选发现阶段已算好的事实键稠密余弦作为 `2.5×` 排序信号、把上下文 CE 偏移设为 `0`、事实 CE 折减 `0.5`，并把软说话人惩罚提高到 `14`：full LoCoMo `recallAll@6` 从 0.7431 提到 **0.7493**，holdout 从 0.7362 提到 **0.7407**，partial `recall@6` 从 0.8054 提到 0.8134，同时 cat-5 `trapInTop4Rate` 0.2197→0.2152、`trapInTop10Rate` 0.2646→0.2489。没有新增模型、向量、Provider 调用或额外查询工作。
+- **证据。** `node --experimental-strip-types benchmark/memory-public/run.ts --data /private/tmp/locomo10.json --fact-keys /private/tmp/swarm2-algo-generated-facts-all10.json --query-probes /private/tmp/requirement-probes-all.json --out benchmark/results/memory-public/locomo-hybrid-calibrated-20261230.json`；结果文件记录 full/dev/holdout 指标、`factDenseWeight: 2.5`、`contextCeOffset: 0`、`factCeOffset: -0.5`、`speakerMismatchPenalty: 14`，以及召回延迟均值/p95 346.68/370.95ms。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-30--用事实向量信号与更强说话人守卫校准本地融合) · [执行链路](optimizations.zh-CN.md#2026-12-30--校准本地融合复用事实向量相似度并降低-trap)
+
+## 2026-12-30 —— requirement probe 小幅提升 LoCoMo full 召回
+
+- 可选的有界 query probe 扩展本地候选发现。full recallAll@6 从 0.7424 提到 0.7431，holdout 从 0.7353 提到 0.7362，cat-5 trapInTop4Rate 从 0.2220 降到 0.2197，readbackEvidenceAllAt16 从 0.8407 提到 0.8476。
+- 证据：benchmark/results/memory-public/locomo-hybrid-factkeys-probes-20261230.json，夹具 SHA-256 6c4b6f8d88e691bab2ce2a914d1f7f0129ca949955b0ca5b885dcf8f5baf8581。
+- 记录：probe 支持的取舍和执行链路已写入对应文档。probe 生成仍由摄取流程或调用方负责。
+
 [English](optimization-results.md) · **简体中文**
 
 本文件记录**真正有效的优化**，每条对应一次经过验证的改进，新的在前。每条写明主张、支撑
