@@ -23,6 +23,12 @@
 - **证据。** 新增 `test/selfcheck-workflow.test.ts` **0/2 → 2/2 通过**；与 `test/self-check.test.ts` 和 `test/bilingual-documentation.test.ts` 合计 **8/8 通过**；`npm run lint:tests` clean；Ruby YAML 解析报告 `jobs: selfcheck`；精确命令 `CLONE_AI_DATA_DIR=/private/tmp/clone-ai-selfcheck-pr-data npm run selfcheck -- --full` → 绿色，探针 **11/11**、gate ok、测试 **2778/2778**（60.8 秒，报告 `/private/tmp/clone-ai-selfcheck-pr-data/selfcheck/round-20261229T064422.json`）；`npm run typecheck` 退出 0；`npm run gate` PASS（17/17 verdict、34/34 policy，baseline 未变）。无 Provider 调用。合并前尚未观察到 GitHub 托管 runner 的首次定时执行；工作流契约与本地执行已验证。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-29--定时自检接入-github-actions) · [执行链路](optimizations.zh-CN.md#2026-12-29--定时自检接入-github-actions)
 
+## 2026-12-29 —— 新请求不再混入旧任务的待回答问题与被路由进忙碌回合
+
+- **主张。** 在空白的「新请求」界面发起新请求时，不再显示上一个任务的「需要你选择 · 回答后继续」问题卡片：欢迎面不渲染决定停靠栏，问题按当前查看的对话／任务按 `conversationId` 过滤（在已有对话里，外部问题会标注「来自其他任务」并提供「打开那个对话」），原对话在侧栏显示「待回答」标记。路由也不再沿用仍登记在 `activeTurnInput` 中的活动回合对话；「刚才」续接线索与模型裁决都会让位于新对话（`decision: "new"`、`source: "rule"`），因此带附件的新请求会发往新的 Main Agent，而不是触发「当前回合仍在处理中；附件请等它结束后再发送。」。
+- **证据。** 新增确定性用例 `test/regression/ui-question-scope-and-busy-route.test.ts` 与 `test/conversation-router.test.ts` 的活动回合用例 **10/13 → 13/13**（新用例 0/3 → 3/3）；聚焦命令 `node --check apps/desktop/ui/app.js && node --experimental-strip-types --test test/regression/ui-question-scope-and-busy-route.test.ts test/conversation-router.test.ts test/ui-structure.test.ts test/ui-locale.test.ts` → **79/79 通过**；`npm run typecheck`、`npm run lint:tests`（398 文件 clean）与 `npm run gate` 通过；真实 Chrome `npm run browser:e2e -- --out /private/tmp/clone-browser-pr-question` → **48/48 检查、41 张截图、40.4 秒、0 runtime error**；非沙盒全量 `npm test` **2779/2779 通过**（`/private/tmp/npm-test-pr-question.log`）。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-29--待回答问题留在原任务新请求不再路由进忙碌回合) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-29--待回答问题留在原任务新请求避开忙碌回合)
+
 ## 2026-12-29 —— 邮箱连接向导：Provider 预设与本地密钥表
 
 - **主张。** 设置 → 工具 现在包含 **连接邮箱** 向导，支持 Gmail/Google、Outlook/Microsoft、QQ 邮箱、163 邮箱、iCloud 与自定义 SMTP。每个预设通过原生 `openURL` 桥打开服务商登录与授权码页面，预填 SMTP host/port/TLS，把动作声明保存到 `connectors.json`，并把授权码存入 0600 的 `connectors-secrets.json` 密钥表。`/api/connectors/email` 只返回脱敏状态；Runtime 解析 `passwordEnv` 时先看环境变量，再看本地密钥表。
