@@ -45,7 +45,12 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 
 const mcpFile = join(cloneHome, "mcp.json");
 const policiesFile = join(cloneHome, "policies.json");
-const server = browserMcpServer(workspace, port, { interactive });
+const server = browserMcpServer(workspace, port, {
+  interactive,
+  // Keep the browser profile in this clone home so one turn's login survives.
+  // 把浏览器 profile 保存在该 clone home 中，某一回合的登录态因此得以保留。
+  profileDir: join(cloneHome, "browser-profiles", "playwright-preview"),
+});
 const policy = browserMcpPolicy();
 
 async function readJson(path) {

@@ -2,12 +2,12 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { chmod, mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { chmod, mkdir, rm } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 
+import { resolveClonePaths } from "../config/clone-home.ts";
 import { annotatePointerCrosshair } from "./png-overlay.ts";
 
 const PROTOCOL_VERSION = "2025-06-18";
@@ -76,6 +76,8 @@ export interface IsolatedBrowserConfig {
   height?: number;
   chromePath?: string;
   settleMs?: number;
+  /** Persistent Chrome profile directory; defaults to the clone home. 持久 Chrome profile 目录；默认在 clone home。 */
+  profileDir?: string;
 }
 
 export interface IsolatedToolResult {
@@ -462,8 +464,18 @@ export async function launchIsolatedBrowser(config: IsolatedBrowserConfig): Prom
   if (config.startUrl !== undefined && !isAllowedBrowserUrl(config.startUrl, allowedOrigins)) {
     throw new Error("The start URL must use an allowed origin.");
   }
-  const profileDirectory = await mkdtemp(join(tmpdir(), "clone-ai-computer-use-browser-"));
+  // Keep the profile under the clone home instead of a temp directory so a
+  // login made in one turn still applies after the MCP server restarts.
+  // 把 profile 放在 clone home 下而不是临时目录，因此某一回合的登录态在 MCP 服务器重启后仍然有效。
+  const profileDirectory = config.profileDir ?? join(resolveClonePaths().dataDirectory, "browser-profiles", "computer-use");
+  await mkdir(profileDirectory, { recursive: true, mode: 0o700 });
   await chmod(profileDirectory, 0o700);
+  // A persistent profile keeps the previous run's DevToolsActivePort file; remove
+  // only that stale port file so a restart never connects to a dead port.
+  // 持久 profile 会残留上次运行的 DevToolsActivePort 文件；只清掉这个过期端口文件，
+  // 避免重启时连到一个已经不存在的端口。
+  const portFile = join(profileDirectory, "DevToolsActivePort");
+  await rm(portFile, { force: true });
   const browserArguments = [
     "--headless=new",
     "--disable-gpu",
@@ -484,7 +496,6 @@ export async function launchIsolatedBrowser(config: IsolatedBrowserConfig): Prom
   const child = spawn(binary, browserArguments, { stdio: "ignore" });
   let spawnError: Error | undefined;
   child.once("error", (error) => { spawnError = error; });
-  const portFile = join(profileDirectory, "DevToolsActivePort");
   let port: number | undefined;
   for (let attempt = 0; attempt < 120; attempt += 1) {
     if (spawnError !== undefined) break;
@@ -500,7 +511,8 @@ export async function launchIsolatedBrowser(config: IsolatedBrowserConfig): Prom
   }
   if (port === undefined) {
     if (child.exitCode === null) child.kill("SIGKILL");
-    await rm(profileDirectory, { recursive: true, force: true }).catch(() => undefined);
+    // Keep the persistent profile so a later start reuses the same login state.
+    // 保留持久 profile，下次启动继续使用同一份登录态。
     throw new Error(spawnError?.message ?? "The isolated headless browser did not expose a DevTools port.");
   }
   let cdp: CdpConnection | undefined;
@@ -531,7 +543,8 @@ export async function launchIsolatedBrowser(config: IsolatedBrowserConfig): Prom
           await Promise.race([closed, sleep(1_200)]);
           clearTimeout(timeout);
         }
-        await rm(profileDirectory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }).catch(() => undefined);
+        // The profile directory is persistent and intentionally kept on disk.
+        // profile 目录是持久的，刻意保留在磁盘上。
       },
     };
     if (config.startUrl !== undefined) await navigateIsolatedBrowser(session, config.startUrl);
@@ -539,7 +552,8 @@ export async function launchIsolatedBrowser(config: IsolatedBrowserConfig): Prom
   } catch (error) {
     cdp?.close();
     if (child.exitCode === null) child.kill("SIGKILL");
-    await rm(profileDirectory, { recursive: true, force: true }).catch(() => undefined);
+    // Do not delete the profile on failure: it holds the owner's login state.
+    // 失败时不删除 profile：它保存着所有者的登录态。
     throw error;
   }
 }
@@ -2056,6 +2070,7 @@ export interface ParsedIsolatedServerArgs {
   width: number;
   height: number;
   chromePath?: string;
+  profileDir?: string;
 }
 
 export function parseIsolatedServerArgs(argv: readonly string[]): ParsedIsolatedServerArgs {
@@ -2085,12 +2100,14 @@ export function parseIsolatedServerArgs(argv: readonly string[]): ParsedIsolated
   const height = Number(single("--height") ?? DEFAULT_HEIGHT);
   if (!Number.isInteger(width) || !Number.isInteger(height)) throw new Error("--width and --height must be integers.");
   const chromePath = single("--chrome");
+  const profileDir = single("--profile-dir");
   return {
     ...(startUrl === "about:blank" || startUrl === undefined ? {} : { startUrl }),
     allowedOrigins,
     width,
     height,
     ...(chromePath === undefined ? {} : { chromePath }),
+    ...(profileDir === undefined ? {} : { profileDir }),
   };
 }
 
