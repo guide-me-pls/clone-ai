@@ -40,6 +40,53 @@ function killTestProcessTree(child: ChildProcess): void {
 }
 
 /**
+ * Watch the owner of a detached test process group so the group dies even when
+ * the owner disappears without running its timeout or abort cleanup (SIGKILL,
+ * crash, a killed runner). POSIX has no parent-death signal, so a tiny detached
+ * watchdog polls both pids and exits on its own once either one is gone.
+ * 看护独立测试进程组的拥有者：即使拥有者未经超时或 abort 清理就消失（SIGKILL、崩溃、
+ * 运行器被杀），进程组也会被杀死。POSIX 没有父进程死亡信号，因此用一个极小的独立
+ * 看门狗进程轮询两个 pid，任意一方消失后便自行退出。
+ */
+function spawnTestGroupWatchdog(child: ChildProcess): ChildProcess | undefined {
+  if (process.platform === "win32" || child.pid === undefined) return undefined;
+  const groupId = child.pid;
+  const script = [
+    `const ownerPid = ${process.pid};`,
+    `const groupId = ${groupId};`,
+    "const alive = (pid, wholeGroup) => { try { process.kill(wholeGroup ? -pid : pid, 0); return true; } catch { return false; } };",
+    "setInterval(() => {",
+    "  if (!alive(ownerPid, false)) {",
+    "    try { process.kill(-groupId, 'SIGKILL'); } catch {}",
+    "    process.exit(0);",
+    "  }",
+    "  if (!alive(groupId, true)) process.exit(0);",
+    "}, 250);",
+  ].join("\n");
+  try {
+    const watchdog = spawn(process.execPath, ["-e", script], {
+      env: { PATH: process.env.PATH ?? "" },
+      detached: true,
+      stdio: "ignore",
+    });
+    watchdog.on("error", () => { /* Best effort; 尽力而为。 */ });
+    // Detached and unref'd so the owner's event loop can exit normally.
+    // 独立且 unref，让拥有者的事件循环可以正常退出。
+    watchdog.unref();
+    return watchdog;
+  } catch {
+    return undefined;
+  }
+}
+
+// Stop the watchdog on a normal finish so no helper process is left behind.
+// 正常结束时停止看门狗，避免留下辅助进程。
+function stopTestGroupWatchdog(watchdog: ChildProcess | undefined): void {
+  if (watchdog?.pid === undefined) return;
+  try { process.kill(watchdog.pid, "SIGKILL"); } catch { /* Watchdog already exited; 看门狗已退出。 */ }
+}
+
+/**
  * Minimal environment for a test subprocess: no ambient credentials, a marker so
  * the tests can tell they run under this runner, and a dead proxy unless the
  * owner explicitly allows network access.
@@ -180,6 +227,7 @@ function runNodeTests(
       detached: process.platform !== "win32",
       stdio: ["ignore", "pipe", "pipe"],
     });
+    const watchdog = spawnTestGroupWatchdog(child);
     let output = "";
     const collect = (chunk: Buffer): void => { output = (output + chunk.toString("utf8")).slice(-limit); };
     child.stdout.on("data", collect);
@@ -192,6 +240,7 @@ function runNodeTests(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      stopTestGroupWatchdog(watchdog);
       signal?.removeEventListener("abort", onAbort);
       const label = requested.length > 0 ? requested.join(" ") : "(discovered)";
       resolvePromise({ exitCode, output: `node --test ${label}\nexit ${exitCode}${note === undefined ? "" : ` (${note})`}\n${output}` });
@@ -307,6 +356,7 @@ function runPytest(
       detached: process.platform !== "win32",
       stdio: ["ignore", "pipe", "pipe"],
     });
+    const watchdog = spawnTestGroupWatchdog(child);
     let output = "";
     const collect = (chunk: Buffer): void => { output = (output + chunk.toString("utf8")).slice(-limit); };
     child.stdout.on("data", collect);
@@ -319,6 +369,7 @@ function runPytest(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      stopTestGroupWatchdog(watchdog);
       signal?.removeEventListener("abort", onAbort);
       const label = requested.length > 0 ? requested.join(" ") : "(discovered)";
       resolvePromise({ exitCode, output: `python3 -m pytest ${label}\nexit ${exitCode}${note === undefined ? "" : ` (${note})`}\n${output}` });

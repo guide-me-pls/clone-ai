@@ -24,9 +24,19 @@ describe("browser MCP declaration", () => {
     assert.ok(server.args?.includes("--headless"));
     assert.ok(server.args?.includes("chrome"));
     assert.ok(server.args?.includes("http://127.0.0.1:8135"));
-    assert.ok(server.args?.includes("--isolated"));
+    assert.equal(server.args?.includes("--isolated"), false, "the profile must persist instead of living in memory");
+    assert.ok(server.args?.includes("--user-data-dir"));
+    const profileIndex = server.args?.indexOf("--user-data-dir") ?? -1;
+    assert.match(server.args?.[profileIndex + 1] ?? "", /browser-profiles[\\/]playwright-preview$/);
     assert.ok(server.args?.includes("--ignore-roots"));
     assert.ok(server.args?.includes("--output-dir"));
+  });
+
+  test("an explicit profile directory is passed through after --user-data-dir", () => {
+    const server = browserMcpServer("/tmp/project", 8135, { profileDir: "/tmp/x-profile" });
+    const profileIndex = server.args?.indexOf("--user-data-dir") ?? -1;
+    assert.ok(profileIndex >= 0);
+    assert.equal(server.args?.[profileIndex + 1], "/tmp/x-profile");
   });
 
   test("only the observation subset is declared", () => {

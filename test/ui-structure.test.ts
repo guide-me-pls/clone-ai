@@ -902,8 +902,8 @@ test("decisions are confirmed on the task record that owns the run", async () =>
   // Decisions that belong to another task record are docked in this
   // conversation too: the notification banner is not the only way to find them.
   // 属于其他任务记录的决定也固定在本对话里：通知横幅不再是找到它们的唯一途径。
-  assert.match(app, /function questionMarkup\(\)/);
-  assert.match(app, /\$\{questionMarkup\(\)\}/);
+  assert.match(app, /function questionMarkup\(session\)/);
+  assert.match(app, /\$\{questionMarkup\(session\)\}/);
   assert.match(app, /state\.dashboard\?\.questions/);
   assert.match(app, /function globalApprovalMarkup\(session\)/);
   assert.match(app, /function globalReviewMarkup\(session\)/);
@@ -1048,6 +1048,7 @@ test("a Markdown table renders as a table and carries its CSV", async () => {
 
   const html = richText("今天的情况：\n\n| 位置 | 状态 |\n| :--- | ---: |\n| `src/a.js` | **已修改** |\n| b | c |\n\n结束。");
   assert.match(html, /<table class="md-table">/);
+  assert.match(html, /<table class="md-table"><colgroup><col style="width:\d+%"><col style="width:\d+%"><\/colgroup><thead>/);
   assert.match(html, /<th class="md-table-cell md-table-cell--left">位置<\/th>/);
   assert.match(html, /<th class="md-table-cell md-table-cell--right">状态<\/th>/);
   assert.match(html, /<td class="md-table-cell md-table-cell--left"><code class="md-inline">src\/a\.js<\/code><\/td>/);
@@ -2142,7 +2143,7 @@ test("decisions from other tasks are docked in the current conversation", async 
 
 test("a model question renders choice buttons in the chat dock", async () => {
   const app = await read("app.js");
-  const start = app.indexOf("function questionMarkup()");
+  const start = app.indexOf("function questionMarkup(session)");
   const end = app.indexOf("/**\n * Pending decisions that belong to other task records", start);
   assert.ok(start >= 0 && end > start, "questionMarkup must exist");
   const state = {
@@ -2166,8 +2167,9 @@ test("a model question renders choice buttons in the chat dock", async () => {
       escape: (value: unknown) => String(value ?? "")
         .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"),
     },
-  ) as () => string;
-  const html = markup();
+  ) as (session: unknown) => string;
+  const session = { id: "main-agent-conversation", kind: "conversation" };
+  const html = markup(session);
   assert.match(html, /要我派这个任务吗/);
   assert.match(html, /data-answer-question="question-1"/);
   assert.match(html, /data-question-choice="choice-1"/);
@@ -2178,9 +2180,9 @@ test("a model question renders choice buttons in the chat dock", async () => {
   // No free-text path when the question forbids it.
   // 问题禁止自由文本时不显示输入入口。
   state.dashboard.questions[0]!.allowOther = false;
-  assert.doesNotMatch(markup(), /data-question-other=/);
+  assert.doesNotMatch(markup(session), /data-question-other=/);
   state.dashboard.questions = [];
-  assert.equal(markup(), "");
+  assert.equal(markup(session), "");
 });
 
 test("the conversation outline toggle fits the reading column's gutter", async () => {

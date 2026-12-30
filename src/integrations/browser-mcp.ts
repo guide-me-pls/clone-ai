@@ -13,9 +13,11 @@
  * 暴露哪些工具、各自的风险等级、浏览器从哪个工作区启动。默认安装只暴露观察子集——导航、
  * 控制台、快照、求值、截图、键盘——绝不暴露 `browser_run_code_unsafe` 或文件上传。
  */
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { StandingPolicy } from "../authority/standing-policy-store.ts";
+import { resolveClonePaths } from "../config/clone-home.ts";
 import type { McpServerConfig, McpToolDeclaration } from "../workers/mcp-client.ts";
 
 export const BROWSER_MCP_SERVER_ID = "playwright";
@@ -26,21 +28,33 @@ export const BROWSER_MCP_POLICY_ID = "browser-mcp-local-observation";
 /**
  * The browser server, rooted at the project workspace. `--allowed-origins`
  * keeps the intended destination local; file:// is deliberately not enabled,
- * so the page cannot read arbitrary files from the machine.
+ * so the page cannot read arbitrary files from the machine. The browser profile
+ * lives under the clone home (`--user-data-dir`) instead of memory, so a login
+ * made in one turn survives the MCP server closing at the end of that turn.
  *
  * 浏览器服务器，根目录为项目工作区。`--allowed-origins` 把预期目的地限制在本机；刻意不开启
- * file://，因此页面读不到机器上的任意文件。
+ * file://，因此页面读不到机器上的任意文件。浏览器 profile 通过 `--user-data-dir` 落在 clone
+ * home 下而不是内存里，因此某一回合的登录态在该回合结束、MCP 服务器关闭后仍保留。
  */
-export function browserMcpServer(workspace: string, port = BROWSER_MCP_DEFAULT_PORT, options: { version?: string; interactive?: boolean } = {}): McpServerConfig {
+export function browserMcpServer(
+  workspace: string,
+  port = BROWSER_MCP_DEFAULT_PORT,
+  options: { version?: string; interactive?: boolean; profileDir?: string } = {},
+): McpServerConfig {
   const version = options.version ?? BROWSER_MCP_VERSION;
   const interactive = options.interactive === true;
+  // Chrome creates the user-data-dir itself; do not mkdir here so unit tests
+  // never touch the owner's real clone home.
+  // Chrome 会自行创建 user-data-dir；这里不 mkdir，避免单测触碰所有者真实的 clone home。
+  const profileDirectory = options.profileDir ?? join(resolveClonePaths().dataDirectory, "browser-profiles", "playwright-preview");
   const args = [
     "--yes",
     `@playwright/mcp@${version}`,
     "--headless",
     "--browser",
     "chrome",
-    "--isolated",
+    "--user-data-dir",
+    profileDirectory,
     "--ignore-roots",
     "--console-level",
     "error",

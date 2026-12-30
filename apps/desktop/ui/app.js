@@ -1592,12 +1592,16 @@ function sessionMarkup(session, options = {}) {
   // Waiting for the owner is a state, not a footnote: a task that needs a
   // decision says so in the row, not only in its title.
   // 等待所有者是一种状态，不是脚注：需要决定的任务在行内明说，而不只写在标题里。
+  const pendingQuestion = session.kind === "conversation"
+    && (state.dashboard?.questions || []).some((question) => question.conversationId === session.id);
   const flag = session.status === "waiting_approval"
     ? `<span class="session-flag session-flag-approval">${escape(t("session-flag-approval"))}</span>`
     : session.status === "waiting_review"
       ? `<span class="session-flag session-flag-review">${escape(t("session-flag-review"))}</span>`
-      : "";
-  const needs = session.status === "waiting_approval" || session.status === "waiting_review";
+      : pendingQuestion
+        ? `<span class="session-flag session-flag-question">${escape(t("session-flag-question"))}</span>`
+        : "";
+  const needs = session.status === "waiting_approval" || session.status === "waiting_review" || pendingQuestion;
   const conversation = session.kind === "conversation";
   const pinned = conversation && session.pinned === true;
   const unread = conversation && typeof state.unreadSessions?.has === "function" && state.unreadSessions.has(session.id);
@@ -1657,6 +1661,10 @@ function renderSessions(rawSessions) {
     state.selectedId,
     [state.sessionTitleEditor?.id ?? null, state.sessionTitleEditor?.origin ?? null],
     state.unreadSessions ? [...state.unreadSessions].sort() : [],
+    (state.dashboard?.questions || [])
+      .map((question) => question.conversationId)
+      .filter((id) => typeof id === "string" && id.length > 0)
+      .sort(),
     rawSessions.map((session) => [
       session.id, session.title, session.status,
       session.updatedAt, session.kind, session.parentId, session.pinned === true,
@@ -5498,8 +5506,34 @@ function csvCell(value) {
   const text = tableCellText(value);
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
+/** 单元格内容的视觉宽度：中日韩/全角字符记 1，其余字符约记 0.55（供列宽分配用）。 */
+function markdownCellWidth(value) {
+  const text = tableCellText(value).replace(/\s+/g, " ").trim();
+  let width = 0;
+  for (const ch of text) width += ch.codePointAt(0) >= 0x2e80 ? 1 : 0.55;
+  return width;
+}
+/** 每列的百分比宽度：取该列平均内容宽度的平方根来分配，避免长文本列把短列压成一两个字。 */
+function markdownColumnWidths(table) {
+  const count = table.header.length;
+  if (count < 2) return [];
+  const weights = [];
+  for (let index = 0; index < count; index += 1) {
+    const widths = table.rows.map((row) => markdownCellWidth(row[index] ?? ""));
+    widths.push(markdownCellWidth(table.header[index] ?? ""));
+    const mean = widths.reduce((sum, value) => sum + value, 0) / Math.max(1, widths.length);
+    weights.push(Math.sqrt(Math.max(3, mean)));
+  }
+  const total = weights.reduce((sum, value) => sum + value, 0);
+  const shares = weights.map((value) => Math.min(80, Math.max(8, Math.round((value / total) * 100))));
+  const drift = 100 - shares.reduce((sum, value) => sum + value, 0);
+  shares[shares.indexOf(Math.max(...shares))] += drift;
+  return shares;
+}
 function markdownTableMarkup(table) {
   const alignment = (index) => table.alignments[index] ? ` md-table-cell--${table.alignments[index]}` : "";
+  const widths = markdownColumnWidths(table);
+  const colgroup = widths.length ? `<colgroup>${widths.map((width) => `<col style="width:${width}%">`).join("")}</colgroup>` : "";
   const head = table.header.map((cell, index) => `<th class="md-table-cell${alignment(index)}">${mdInline(cell)}</th>`).join("");
   const body = table.rows.map((row) => `<tr>${table.header.map((_, index) => `<td class="md-table-cell${alignment(index)}">${mdInline(row[index] ?? "")}</td>`).join("")}</tr>`).join("");
   const csv = [table.header, ...table.rows].map((row) => table.header.map((_, index) => csvCell(row[index] ?? "")).join(",")).join("\n");
@@ -5510,7 +5544,7 @@ function markdownTableMarkup(table) {
   // CSV 随按钮保存，点击处理无需表格注册表：转义进属性后，它能在消息的每次重渲染中存活。
   // 换行变成字符引用，因为在这段标记恢复之后，消息渲染会把字面换行变成 <br>；DOM 会解码回来。
   const csvAttribute = escape(csv).replace(/\n/g, "&#10;").replace(/\r/g, "&#13;");
-  return `<div class="md-table-wrap"><div class="md-table-tools"><button class="md-table-export" type="button" data-export-table data-export-csv="${csvAttribute}" title="导出 CSV（Excel 可直接打开）" aria-label="导出这张表为 CSV">导出 CSV</button></div><div class="md-table-scroll"><table class="md-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div></div>`;
+  return `<div class="md-table-wrap"><div class="md-table-tools"><button class="md-table-export" type="button" data-export-table data-export-csv="${csvAttribute}" title="导出 CSV（Excel 可直接打开）" aria-label="导出这张表为 CSV">导出 CSV</button></div><div class="md-table-scroll"><table class="md-table">${colgroup}<thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div></div>`;
 }
 /**
  * A small, truthful diff renderer for fenced `diff` blocks. It marks added,
@@ -6190,16 +6224,23 @@ function reviewMarkup(session) {
  * 模型正阻塞在这个问题上。把问题渲染成按钮，把所有者必须打字的一条回复变成一次点击，
  * 回合带着这个答案继续。
  */
-function questionMarkup() {
+function questionMarkup(session) {
   const questions = state.dashboard?.questions || [];
-  if (questions.length === 0) return "";
+  if (!session || questions.length === 0) return "";
+  const ownConversationId = session.kind === "conversation"
+    ? session.id
+    : session.conversationId ?? session.parentId ?? "";
   return questions.map((question) => {
+    const foreign = ownConversationId.length === 0 || question.conversationId !== ownConversationId;
     const choiceItems = Array.isArray(question.choices) ? question.choices : [];
     const choices = choiceItems.map((choice) => `<button class="question-choice" type="button" data-answer-question="${escape(question.id)}" data-question-choice="${escape(choice.id)}"><b>${escape(choice.label)}</b>${choice.description ? `<span>${escape(choice.description)}</span>` : ""}</button>`).join("");
     const other = question.allowOther
       ? `<button class="question-other-toggle" type="button" data-question-other="${escape(question.id)}">其他答案…</button><div class="question-other" data-question-other-box="${escape(question.id)}" hidden><input type="text" data-question-other-input="${escape(question.id)}" placeholder="输入你的答案" aria-label="输入你的答案"/><button class="secondary" type="button" data-question-other-submit="${escape(question.id)}">发送</button></div>`
       : "";
-    return `<section class="question-card" data-question="${escape(question.id)}"><div class="question-kicker">需要你选择 · 回答后继续</div><h2>${escape(question.question)}</h2><div class="question-choices" data-count="${choiceItems.length}">${choices}</div>${other}</section>`;
+    const openConversation = foreign && typeof question.conversationId === "string" && question.conversationId.length > 0
+      ? `<button class="question-other-toggle" type="button" data-open-conversation="${escape(question.conversationId)}">打开那个对话</button>`
+      : "";
+    return `<section class="question-card" data-question="${escape(question.id)}"${foreign ? ' data-question-foreign="true"' : ""}><div class="question-kicker">${foreign ? "需要你选择 · 来自其他任务" : "需要你选择 · 回答后继续"}</div><h2>${escape(question.question)}</h2><div class="question-choices" data-count="${choiceItems.length}">${choices}</div>${openConversation}${other}</section>`;
   }).join("");
 }
 
@@ -6495,7 +6536,8 @@ function decisionDock(session) {
   // auto-scroll could leave it off-screen.
   // 等待中的决定属于面板顶部，并在滚动时留在那里：放在长日志底部容易被错过，
   // 自动滚动也可能把它留在视口之外。
-  const cards = `${questionMarkup()}${approvalMarkup(session)}${globalApprovalMarkup(session)}${reviewMarkup(session)}${globalReviewMarkup(session)}`;
+  if (!session) return "";
+  const cards = `${questionMarkup(session)}${approvalMarkup(session)}${globalApprovalMarkup(session)}${reviewMarkup(session)}${globalReviewMarkup(session)}`;
   return cards.length === 0 ? "" : `<div class="decision-dock">${cards}</div>`;
 }
 function renderDecisionDock(session) {
@@ -6689,6 +6731,9 @@ async function selectSession(id, { quiet = false, scrollToBottom = false, epoch 
   if (!quiet) notifyDesktopNavigation("conversation");
   if (state.selectedId !== id) {
     if (state.selectedId) state.drafts.set(state.selectedId, $("query").value);
+    // Switching away from an unsent new request stages its text in memory only.
+    // 从尚未发送的新请求切走时，只在内存中暂存它的文字。
+    else state.drafts.set("__new-request__", $("query").value);
     $("query").value = state.drafts.get(id) || "";
     resizeComposer();
     rememberCurrentScroll();
@@ -7799,6 +7844,9 @@ async function createSession(query) { const button = $("submit"); button.disable
   state.attachments = [];
   renderAttachments();
   $("query").value = ""; resizeComposer();
+  // Sending a new request consumes the staged new-request draft.
+  // 发送新请求会消耗已暂存的新请求草稿。
+  if (state.composingNew) state.drafts.delete("__new-request__");
   closeMentionMenu();
   document.body.classList.remove("empty-conversation");
   const inner = $("conversation-inner");
@@ -9778,7 +9826,7 @@ document.addEventListener("click", (event) => {
   selectSettingsSection("context");
 });
 $("memory-search-form").addEventListener("submit", (event) => { event.preventDefault(); const query = $("memory-search-query").value.trim(); if (query.length === 0) { announce("请输入内容来测试检索。", true); return; } void searchMemories(query); });
-$("new-session").addEventListener("click", () => { if (state.sessionTitleEditor) void finishSessionTitleEdit(false); if (voiceInput.state !== "idle") cancelVoiceInput({ restore: false }); closeSlashMenu(); closeComposerChoice({ focus: false }); closeContextPopover({ focus: false }); state.sessionEpoch += 1; notifyDesktopNavigation("conversation"); closeWorkbench(); closeSchedules(); closeSettings(); setSidebarOpen(false); rememberCurrentScroll(); const selected = (state.dashboard?.sessions || []).find((session) => session.id === state.selectedId); const selectedConversation = state.selectedId === MAIN_CONVERSATION_ID || (state.selectedId?.startsWith("conversation-") ?? false) || (state.selectedId?.startsWith("whatsapp:") ?? false) ? state.selectedId : selected?.conversationId ?? selected?.parentId; state.routeContext = selectedConversation ? { kind: "conversation", id: selectedConversation } : null; state.routing = false; if (state.selectedId) state.drafts.set(state.selectedId, $("query").value); state.composingNew = true; state.newConversationId = null; $("query").value = ""; resizeComposer(); state.selectedId = null; state.contextLedger = null; state.contextLedgerConversation = ""; renderContextTrigger(); localStorage.removeItem("clone-ai:selected-session"); syncComposer(); renderSessions(state.dashboard?.sessions || []); renderSession(null); $("query").focus(); });
+$("new-session").addEventListener("click", () => { if (state.sessionTitleEditor) void finishSessionTitleEdit(false); if (voiceInput.state !== "idle") cancelVoiceInput({ restore: false }); closeSlashMenu(); closeComposerChoice({ focus: false }); closeContextPopover({ focus: false }); state.sessionEpoch += 1; notifyDesktopNavigation("conversation"); closeWorkbench(); closeSchedules(); closeSettings(); setSidebarOpen(false); rememberCurrentScroll(); const selected = (state.dashboard?.sessions || []).find((session) => session.id === state.selectedId); const selectedConversation = state.selectedId === MAIN_CONVERSATION_ID || (state.selectedId?.startsWith("conversation-") ?? false) || (state.selectedId?.startsWith("whatsapp:") ?? false) ? state.selectedId : selected?.conversationId ?? selected?.parentId; state.routeContext = selectedConversation ? { kind: "conversation", id: selectedConversation } : null; state.routing = false; if (state.selectedId) state.drafts.set(state.selectedId, $("query").value); else state.drafts.set("__new-request__", $("query").value); state.composingNew = true; state.newConversationId = null; $("query").value = state.drafts.get("__new-request__") || ""; resizeComposer(); state.selectedId = null; state.contextLedger = null; state.contextLedgerConversation = ""; renderContextTrigger(); localStorage.removeItem("clone-ai:selected-session"); syncComposer(); renderSessions(state.dashboard?.sessions || []); renderSession(null); $("query").focus(); });
 $("submit").addEventListener("click", handleComposerActionClick);
 startComputerUseHudPolling();
 document.addEventListener("click", async (event) => {

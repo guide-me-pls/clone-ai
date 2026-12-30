@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 
 import { createJournalStore } from "../src/core/sqlite-journal.ts";
+import { registerActiveTurnInput } from "../src/main-agent/active-turn-input.ts";
 import { routeConversation } from "../src/main-agent/conversation-router.ts";
 import { appendMainAgentTurnRecord } from "../src/main-agent/turn-audit.ts";
 
@@ -63,6 +64,25 @@ test("an explicit continuation reuses the selected conversation by rule", async 
   const events = await routedEvents(directory);
   assert.equal(events.length, 1);
   assert.equal((events[0]!.payload as { turnId: string }).turnId, route.turnId);
+});
+
+test("a new request does not continue a conversation whose turn is still running", async (t) => {
+  const directory = await tempDir(t);
+  await turn(directory, "turn-a", "conversation-a", "整理报告", "已整理。");
+  const active = registerActiveTurnInput(directory, "conversation-a", "turn-running");
+  t.after(() => active.unregister());
+  const route = await routeConversation({
+    dataDirectory: directory,
+    text: "继续刚才的报告",
+    context: { kind: "conversation", id: "conversation-a" },
+    environment,
+    fetchImpl: (async () => { throw new Error("a busy conversation must not be continued by routing"); }) as unknown as typeof fetch,
+  });
+  assert.equal(route.decision, "new");
+  assert.equal(route.source, "rule");
+  assert.match(route.conversationId, /^conversation-/);
+  assert.notEqual(route.conversationId, "conversation-a");
+  assert.equal(route.candidateConversationId, "conversation-a");
 });
 
 test("a new request with no continuation cue starts a new Main Agent", async (t) => {

@@ -1,0 +1,47 @@
+name: selfcheck
+
+on:
+  schedule:
+    # 10:00 Asia/Shanghai (02:00 UTC).
+    # 北京时间 10:00（当天 02:00 UTC）。
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: selfcheck-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  selfcheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CLONE_AI_DATA_DIR: ${{ github.workspace }}/.automation/selfcheck
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --disable-pip-version-check --requirement requirements-dev.txt
+      - run: npm ci
+      - name: Run deterministic full self-check
+        run: npm run selfcheck -- --full
+      - name: Upload self-check evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selfcheck-${{ github.run_id }}
+          path: |
+            .automation/selfcheck/selfcheck/
+            .automation/selfcheck/failed-traces/
+            .automation/selfcheck/journal.sqlite3
+            .automation/selfcheck/journal.sqlite3-*
+          if-no-files-found: warn
+          retention-days: 30

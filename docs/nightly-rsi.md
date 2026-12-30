@@ -33,14 +33,14 @@ npm run repair                    # repair as a Kernel Run in an isolated worktr
 node scripts/nightly-rsi.mjs --dry-run   # the script entry point, kept for existing schedulers
 ```
 
-The nightly schedule runs `scripts/selfcheck.mjs --full --repair`: the agent
-attacks its own boundaries, records the round, and only when something is red
-does the gated repair lane turn the failure into a draft PR. A red round exports
-its traces itself, so the job never reads an empty directory.
+The launchd nightly schedule runs `scripts/selfcheck.mjs --full --repair`: the
+agent attacks its own boundaries, records the round, and only when something is
+red does the gated repair lane turn the failure into a draft PR. A red round
+exports its traces itself, so the job never reads an empty directory.
 
-夜间计划运行 `scripts/selfcheck.mjs --full --repair`：Agent 先攻击自己的边界并记录这一轮，
-只有出现红色探针时，带闸门的修复通道才把失败变成草稿 PR。红色的一轮会自己导出轨迹，
-因此任务不会读到空目录。
+launchd 夜间计划运行 `scripts/selfcheck.mjs --full --repair`：Agent 先攻击自己的边界并
+记录这一轮，只有出现红色探针时，带闸门的修复通道才把失败变成草稿 PR。红色的一轮会自己
+导出轨迹，因此任务不会读到空目录。
 
 ## What a trace contains / 轨迹里有什么
 
@@ -141,6 +141,22 @@ is reachable from a script.
 
 把 `RSI_NOTIFY_URL` 指向任何接受 `POST {"text": "..."}` 的端点即可收到晨间消息；等 WhatsApp
 桥的发送器能被脚本调用后，接上它只是改一行。
+
+## GitHub Actions scheduled self-check / GitHub Actions 定时自检
+
+`.github/workflows/selfcheck.yml` runs the deterministic self-check every day at
+10:00 Asia/Shanghai (`0 2 * * *` UTC) and on `workflow_dispatch`. It runs
+`npm run selfcheck -- --full` on an Ubuntu runner with Node 26 and Python 3.12,
+points `CLONE_AI_DATA_DIR` at `.automation/selfcheck`, and uploads the round
+report, failed traces and Journal even when the job is red. It does not pass
+`--repair` and needs no repository secrets; automatic repair and live
+model-quality regression remain separate opt-in jobs.
+
+`.github/workflows/selfcheck.yml` 每天北京时间 10:00（UTC `0 2 * * *`）及手动
+`workflow_dispatch` 时运行确定性自检：在 Ubuntu runner 上用 Node 26 与 Python 3.12 执行
+`npm run selfcheck -- --full`，把 `CLONE_AI_DATA_DIR` 指向 `.automation/selfcheck`，并在
+作业红色时仍上传本轮报告、失败轨迹与 Journal。它不传 `--repair`，也不需要仓库密钥；
+自动修复与实况模型质量回归仍是独立的显式启用作业。
 
 ## What it does not do / 它不做什么
 

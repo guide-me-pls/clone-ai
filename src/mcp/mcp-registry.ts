@@ -174,6 +174,10 @@ export const MCP_REGISTRY: readonly McpRegistryEntry[] = Object.freeze([
     defaultRisk: "network",
     tags: ["浏览器", "自动化", "截图", "页面", "browser", "playwright", "automation", "screenshot", "web"],
     inputs: [],
+    // Without a persistent profile Playwright MCP starts from a fresh browser
+    // on every turn, so a login made in one turn never reaches the next.
+    // 没有持久 profile 时 Playwright MCP 每个回合都从全新浏览器开始，上一回合的登录态传不到下一回合。
+    fixedArgs: ["--user-data-dir", "{dataDir}/browser-profiles/playwright"],
     docs: "https://github.com/microsoft/playwright-mcp",
   },
   {
@@ -242,7 +246,7 @@ export function resolveRegistryServer(options: {
   const entry = registryEntry(options.entryId);
   if (entry === undefined) throw new Error(`No MCP marketplace entry is named "${options.entryId}".`);
   const values = readInputValues(entry, options.inputs);
-  const args = buildArgs(entry, values);
+  const args = buildArgs(entry, values, options.dataDirectory);
   const env = buildEnv(entry, options.dataDirectory);
   return {
     entry,
@@ -284,8 +288,11 @@ function readInputValues(entry: McpRegistryEntry, input: unknown): Record<string
   return values;
 }
 
-function buildArgs(entry: McpRegistryEntry, values: Record<string, string | boolean>): string[] {
-  const args = [...(entry.fixedArgs ?? [])];
+function buildArgs(entry: McpRegistryEntry, values: Record<string, string | boolean>, dataDirectory: string): string[] {
+  // Fixed args may reference the clone home with `{dataDir}`, the same rule as
+  // env, so a persistent path never lands in the npx cache or a temp folder.
+  // 固定参数可用 `{dataDir}` 引用 clone home，规则与 env 相同，持久路径因此不会落进 npx 缓存或临时目录。
+  const args = (entry.fixedArgs ?? []).map((arg) => arg.replace(/\{dataDir\}/g, dataDirectory));
   for (const item of entry.inputs) {
     const value = values[item.key];
     if ((item.kind ?? "text") === "toggle") {
